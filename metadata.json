@@ -1,0 +1,6 @@
+{
+  "name": "IOU",
+  "description": "Simple and lightweight debt manager to track who owes whom, partial payments, recurring dues, with search, PDF export, and backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
