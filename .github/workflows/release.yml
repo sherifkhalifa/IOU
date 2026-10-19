@@ -1,0 +1,107 @@
+name: Build and Release Compact APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Restore Signing Keystores
+        run: |
+          # Restore release keystore if present as base64
+          if [ -f "my-upload-key.jks.base64" ]; then
+            echo "Decoding my-upload-key.jks from base64..."
+            base64 -d my-upload-key.jks.base64 > my-upload-key.jks
+          fi
+          # Restore debug keystore if present as base64
+          if [ -f "debug.keystore.base64" ]; then
+            echo "Decoding debug.keystore from base64..."
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Release APK
+        env:
+          KEYSTORE_PATH: my-upload-key.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleRelease --stacktrace
+          else
+            gradle :app:assembleRelease --stacktrace
+          fi
+
+      - name: Locate and Rename APK
+        id: package_apk
+        run: |
+          RELEASE_DIR="app/build/outputs/apk/release"
+          APK_FILE=$(find "$RELEASE_DIR" -type f -name "*.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "Error: Release APK not found in $RELEASE_DIR"
+            exit 1
+          fi
+
+          echo "Found generated APK: $APK_FILE"
+          APK_SIZE=$(ls -lh "$APK_FILE" | awk '{print $5}')
+          echo "APK Size: $APK_SIZE"
+
+          # Create standardized APK names for Obtainium
+          cp "$APK_FILE" ./IOU.apk
+          cp "$APK_FILE" "./IOU-v1.0.${{ github.run_number }}.apk"
+
+          TAG_NAME="v1.0.${{ github.run_number }}"
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "apk_size=$APK_SIZE" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package_apk.outputs.tag_name }}
+          name: "IOU ${{ steps.package_apk.outputs.tag_name }}"
+          body: |
+            ### IOU Update ${{ steps.package_apk.outputs.tag_name }}
+            
+            - **Commit**: `${{ github.sha }}`
+            - **Package**: `com.aistudio.debtmanager.lxkzrq`
+            - **Version Code**: `${{ github.run_number }}`
+            - **Version Name**: `1.0.${{ github.run_number }}`
+            - **APK Size**: `${{ steps.package_apk.outputs.apk_size }}`
+            - **Signing Key**: Consistent release key (`upload` / `SHA256: D9:A6:D0:26...`)
+            
+            #### Obtainium Compatibility:
+            Obtainium will automatically detect this release, download **`IOU.apk`**, and seamlessly install the update over previous versions without signature mismatch.
+          files: |
+            ./IOU.apk
+            ./IOU-v1.0.${{ github.run_number }}.apk
+          draft: false
+          prerelease: false

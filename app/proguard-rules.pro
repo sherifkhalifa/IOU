@@ -12,10 +12,14 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep Room Entities and Database
+-keep class com.example.data.model.** { *; }
+-keep class com.example.data.db.** { *; }
+-keep interface com.example.data.db.** { *; }
+-keep class * extends androidx.room.RoomDatabase
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Coroutines and Kotlin Reflection if needed
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Optimize size
+-repackageclasses
