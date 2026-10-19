@@ -30,36 +30,46 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
-      - name: Restore Signing Keystores
+      - name: Restore Signing Keystores and Environment
         run: |
-          # Restore release keystore if present as base64
-          if [ -f "my-upload-key.jks.base64" ]; then
-            echo "Decoding my-upload-key.jks from base64..."
-            base64 -d my-upload-key.jks.base64 > my-upload-key.jks
+          # Ensure .env and .env.example exist
+          touch .env
+          if [ ! -f ".env.example" ]; then
+            touch .env.example
           fi
+
           # Restore debug keystore if present as base64
           if [ -f "debug.keystore.base64" ]; then
             echo "Decoding debug.keystore from base64..."
             base64 -d debug.keystore.base64 > debug.keystore
           fi
 
+          # Restore release keystore if present as base64, or derive from debug.keystore
+          if [ -f "my-upload-key.jks.base64" ]; then
+            echo "Decoding my-upload-key.jks from base64..."
+            base64 -d my-upload-key.jks.base64 > my-upload-key.jks
+          elif [ -f "debug.keystore" ]; then
+            echo "Generating my-upload-key.jks from debug.keystore..."
+            keytool -importkeystore -srckeystore debug.keystore -srcstorepass android -srcalias androiddebugkey -destkeystore my-upload-key.jks -deststorepass android -destkeypass android -destalias upload
+          fi
+
+          # Place copies in app/ directory as well to handle relative resolution in subprojects
+          cp my-upload-key.jks app/my-upload-key.jks 2>/dev/null || true
+          cp debug.keystore app/debug.keystore 2>/dev/null || true
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Release APK
         env:
-          KEYSTORE_PATH: my-upload-key.jks
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: android
           KEY_PASSWORD: android
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleRelease --stacktrace
-          else
-            gradle :app:assembleRelease --stacktrace
-          fi
+          chmod +x ./gradlew 2>/dev/null || true
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
       - name: Locate and Rename APK
         id: package_apk
