@@ -1,7 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,7 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material3.AlertDialog
@@ -31,11 +35,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.model.DebtPaybackEntity
 import com.example.util.CalculatorEngine
 import com.example.util.CurrencyHelper
@@ -51,7 +52,7 @@ fun AddPaymentDialog(
 ) {
     var amountText by remember { mutableStateOf("") }
     var noteText by remember { mutableStateOf("Payment") }
-    var showCalculator by remember { mutableStateOf(false) }
+    var isCalculatorVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val debtAmount = kotlin.math.abs(targetDebt.amount)
@@ -73,7 +74,11 @@ fun AddPaymentDialog(
             }
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
@@ -100,7 +105,7 @@ fun AddPaymentDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Quick amount chips
                 Row(
@@ -122,45 +127,54 @@ fun AddPaymentDialog(
                             label = { Text("50% (${CurrencyHelper.formatAmountRaw(half)})") }
                         )
                     }
-                    listOf(50.0, 100.0, 200.0, 500.0).forEach { preset ->
-                        if (preset <= debtAmount) {
-                            FilterChip(
-                                selected = amountText == preset.toInt().toString(),
-                                onClick = { amountText = preset.toInt().toString() },
-                                label = { Text("+${preset.toInt()}") }
-                            )
-                        }
-                    }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Amount Field: Allows zero, strictly blocks letters/text!
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { input ->
-                        if (input.isEmpty() || input.matches("^\\d*\\.?\\d*$".toRegex())) {
-                            amountText = input
-                            errorMessage = null
-                        }
-                    },
-                    label = { Text("Payment Amount (${currency.symbol}) *") },
-                    placeholder = { Text("0") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = {
-                        IconButton(onClick = { showCalculator = true }) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = "Open Calculator",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    },
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
-                    singleLine = true
-                )
+                // Amount Field: Read-only so keyboard never opens.
+                // Clicking this field toggles the on-screen calculator!
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = amountText.ifEmpty { "0" },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Payment Amount (${currency.symbol}) * (tap to calculate)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = { isCalculatorVisible = !isCalculatorVisible }) {
+                                Icon(
+                                    imageVector = Icons.Default.Calculate,
+                                    contentDescription = "Toggle Calculator",
+                                    tint = if (isCalculatorVisible) MaterialTheme.colorScheme.primary else Color.Gray
+                                )
+                            }
+                        },
+                        isError = errorMessage != null,
+                        supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                        singleLine = true
+                    )
+
+                    // Click overlay ensuring calculator opens on tap anywhere on field
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable { isCalculatorVisible = !isCalculatorVisible }
+                    )
+                }
+
+                // Calculator appears ONLY when the amount field is clicked
+                AnimatedVisibility(visible = isCalculatorVisible) {
+                    Column {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        CalculatorKeypad(
+                            amountText = amountText,
+                            onAmountChange = {
+                                amountText = it
+                                errorMessage = null
+                            }
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -178,7 +192,6 @@ fun AddPaymentDialog(
             Button(
                 onClick = {
                     val amount = amountText.toDoubleOrNull()
-                    // Allow zero entry (amount >= 0.0)
                     if (amount == null || amount < 0.0) {
                         errorMessage = "Please enter a valid amount (0 or positive number)"
                         return@Button
@@ -196,16 +209,4 @@ fun AddPaymentDialog(
             }
         }
     )
-
-    if (showCalculator) {
-        CalculatorDialog(
-            initialValue = amountText,
-            onDismiss = { showCalculator = false },
-            onConfirmResult = { calculated ->
-                amountText = calculated
-                showCalculator = false
-                errorMessage = null
-            }
-        )
-    }
 }

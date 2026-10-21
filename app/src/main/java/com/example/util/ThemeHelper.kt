@@ -20,8 +20,10 @@ object ThemeHelper {
     val THEME_NAVY = AppThemeOption("Deep Navy", Color(0xFF1E3A8A), "#1E3A8A")
     val THEME_PURPLE = AppThemeOption("Royal Purple", Color(0xFF7C3AED), "#7C3AED")
     val THEME_CHARCOAL = AppThemeOption("Charcoal Slate", Color(0xFF334155), "#334155")
+    val THEME_CORAL = AppThemeOption("Coral Red", Color(0xFFFF5252), "#FF5252")
+    val THEME_AMOLED = AppThemeOption("Dark AMOLED", Color(0xFF121212), "#121212")
 
-    val ALL_THEMES = listOf(THEME_BLUE, THEME_EMERALD, THEME_NAVY, THEME_PURPLE, THEME_CHARCOAL)
+    val ALL_THEMES = listOf(THEME_BLUE, THEME_EMERALD, THEME_NAVY, THEME_PURPLE, THEME_CHARCOAL, THEME_CORAL, THEME_AMOLED)
 
     private fun getPrefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -43,7 +45,6 @@ object ThemeHelper {
     }
 
     fun getDefaultDebtType(context: Context): String {
-        // User requested: "make the default i owe and a setting to change the default"
         return getPrefs(context).getString(KEY_DEFAULT_DEBT_TYPE, "I_OWE") ?: "I_OWE"
     }
 
@@ -54,12 +55,132 @@ object ThemeHelper {
     private const val KEY_SHOW_BALANCE_SUMMARY = "show_balance_summary"
 
     fun getShowBalanceSummary(context: Context): Boolean {
-        // User requested: "dont want net balance or total they owe or total i owe or at least show an x on top and a setting to restore"
-        return getPrefs(context).getBoolean(KEY_SHOW_BALANCE_SUMMARY, false)
+        return getPrefs(context).getBoolean(KEY_SHOW_BALANCE_SUMMARY, true)
     }
 
     fun setShowBalanceSummary(context: Context, show: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SHOW_BALANCE_SUMMARY, show).apply()
+    }
+
+    private const val KEY_CUSTOM_BACKUP_URI = "custom_backup_uri"
+
+    fun getCustomBackupUri(context: Context): String? {
+        return getPrefs(context).getString(KEY_CUSTOM_BACKUP_URI, null)
+    }
+
+    fun setCustomBackupUri(context: Context, uriString: String?) {
+        getPrefs(context).edit().putString(KEY_CUSTOM_BACKUP_URI, uriString).apply()
+    }
+
+    // --- View Mode (Square Grid, Dialer Rounded, List View) ---
+    private const val KEY_VIEW_MODE = "contact_view_mode"
+    const val VIEW_MODE_SQUARE = "SQUARE"
+    const val VIEW_MODE_DIALER = "DIALER"
+    const val VIEW_MODE_LIST = "LIST"
+
+    fun getViewMode(context: Context): String {
+        return getPrefs(context).getString(KEY_VIEW_MODE, VIEW_MODE_SQUARE) ?: VIEW_MODE_SQUARE
+    }
+
+    fun setViewMode(context: Context, mode: String) {
+        getPrefs(context).edit().putString(KEY_VIEW_MODE, mode).apply()
+    }
+
+    // --- App Lock & Biometrics ---
+    private const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+    private const val KEY_APP_LOCK_PIN = "app_lock_pin"
+    private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
+
+    fun isAppLockEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_APP_LOCK_ENABLED, false)
+    }
+
+    fun setAppLockEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_APP_LOCK_ENABLED, enabled).apply()
+    }
+
+    fun getAppLockPin(context: Context): String {
+        return getPrefs(context).getString(KEY_APP_LOCK_PIN, "1234") ?: "1234"
+    }
+
+    fun setAppLockPin(context: Context, pin: String) {
+        getPrefs(context).edit().putString(KEY_APP_LOCK_PIN, pin).apply()
+    }
+
+    fun isBiometricEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_BIOMETRIC_ENABLED, true)
+    }
+
+    fun setBiometricEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_BIOMETRIC_ENABLED, enabled).apply()
+    }
+
+    // --- Sync Settings ---
+    private const val KEY_SYNC_APP_START = "sync_on_app_start"
+    private const val KEY_SYNC_DAILY = "sync_daily"
+
+    fun isSyncOnAppStart(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_SYNC_APP_START, true)
+    }
+
+    fun setSyncOnAppStart(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SYNC_APP_START, enabled).apply()
+    }
+
+    fun isDailySync(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_SYNC_DAILY, true)
+    }
+
+    fun setDailySync(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SYNC_DAILY, enabled).apply()
+    }
+
+    // --- Backup Settings Option ---
+    private const val KEY_INCLUDE_SETTINGS_BACKUP = "include_settings_in_backup"
+
+    fun isIncludeSettingsInBackup(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_INCLUDE_SETTINGS_BACKUP, true)
+    }
+
+    fun setIncludeSettingsInBackup(context: Context, include: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_INCLUDE_SETTINGS_BACKUP, include).apply()
+    }
+
+    // Collect ALL settings into a key-value map for full database backup
+    fun getAllSettingsMap(context: Context): Map<String, String> {
+        val prefs = getPrefs(context)
+        val map = mutableMapOf<String, String>()
+        prefs.all.forEach { (k, v) ->
+            if (v != null) map[k] = v.toString()
+        }
+        // Also include currency preference
+        map["currency_code"] = CurrencyHelper.getSelectedCurrency(context).code
+        return map
+    }
+
+    // Restore settings from key-value map
+    fun restoreSettingsFromMap(context: Context, map: Map<String, String>) {
+        val editor = getPrefs(context).edit()
+        map.forEach { (k, v) ->
+            when (k) {
+                KEY_SHOW_BALANCE_SUMMARY, KEY_APP_LOCK_ENABLED, KEY_BIOMETRIC_ENABLED,
+                KEY_SYNC_APP_START, KEY_SYNC_DAILY, KEY_INCLUDE_SETTINGS_BACKUP -> {
+                    editor.putBoolean(k, v.toBoolean())
+                }
+                "currency_code" -> {
+                    val curr = CurrencyHelper.POPULAR_CURRENCIES.find { it.code.equals(v, ignoreCase = true) }
+                    if (curr != null) {
+                        CurrencyHelper.setCurrency(context, curr)
+                    } else {
+                        CurrencyHelper.setCurrency(context, CurrencyOption(v, v, v))
+                    }
+                }
+                else -> {
+                    editor.putString(k, v)
+                }
+            }
+        }
+        editor.apply()
     }
 }
 

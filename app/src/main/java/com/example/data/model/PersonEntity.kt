@@ -27,5 +27,8 @@ data class PersonEntity(
     val address: String? = null,
 
     @ColumnInfo(name = "phone")
-    val phone: String? = null
+    val phone: String? = null,
+
+    @ColumnInfo(name = "folder_id", defaultValue = "0")
+    val folderId: Long = 0
 )

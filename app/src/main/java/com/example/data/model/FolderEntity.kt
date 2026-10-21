@@ -1,0 +1,21 @@
+package com.example.data.model
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "iou_folder")
+data class FolderEntity(
+    @PrimaryKey(autoGenerate = true)
+    @ColumnInfo(name = "id")
+    val id: Long = 0,
+
+    @ColumnInfo(name = "name")
+    val name: String,
+
+    @ColumnInfo(name = "color_index")
+    val colorIndex: Int = 0,
+
+    @ColumnInfo(name = "parent_folder_id")
+    val parentFolderId: Long? = null
+)

@@ -5,19 +5,22 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.example.data.model.DebtPaybackEntity
+import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 
 @Database(
     entities = [
         PersonEntity::class,
-        DebtPaybackEntity::class
+        DebtPaybackEntity::class,
+        FolderEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun personDao(): PersonDao
     abstract fun debtPaybackDao(): DebtPaybackDao
+    abstract fun folderDao(): FolderDao
 
     companion object {
         const val DB_NAME = "iou_backup.sqlite"

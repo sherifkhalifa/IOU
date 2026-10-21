@@ -1,13 +1,17 @@
 package com.example.util
 
 import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import com.example.data.db.AppDatabase
 import com.example.data.model.DebtPaybackEntity
+import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -40,11 +44,12 @@ object SqliteBackupHelper {
         val destFile = File(backupDir, filename)
 
         val db = AppDatabase.getInstance(context)
-        // Read directly from Room DAOs to generate clean SQLite file
         val persons = db.personDao().getAllPersons()
         val debts = db.debtPaybackDao().getAllItems()
+        val folders = db.folderDao().getAllFolders()
 
-        // Create new SQLite file with exact schema matching user's .sqlite
+        val includeSettings = ThemeHelper.isIncludeSettingsInBackup(context)
+
         if (destFile.exists()) destFile.delete()
         val outDb = SQLiteDatabase.openOrCreateDatabase(destFile, null)
         try {
@@ -55,7 +60,8 @@ object SqliteBackupHelper {
                     "name" TEXT NOT NULL,
                     "profile_img_color_index" INTEGER NOT NULL,
                     "address" TEXT,
-                    "phone" TEXT
+                    "phone" TEXT,
+                    "folder_id" INTEGER DEFAULT 0
                 );
                 """.trimIndent()
             )
@@ -72,6 +78,28 @@ object SqliteBackupHelper {
                 );
                 """.trimIndent()
             )
+            outDb.execSQL(
+                """
+                CREATE TABLE "iou_folder" (
+                    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    "name" TEXT NOT NULL,
+                    "color_index" INTEGER DEFAULT 0,
+                    "parent_folder_id" INTEGER
+                );
+                """.trimIndent()
+            )
+
+            if (includeSettings) {
+                outDb.execSQL(
+                    """
+                    CREATE TABLE "app_settings" (
+                        "key" TEXT PRIMARY KEY NOT NULL,
+                        "value" TEXT NOT NULL
+                    );
+                    """.trimIndent()
+                )
+            }
+
             outDb.execSQL("CREATE INDEX idx_person_search ON person (phone, address);")
             outDb.execSQL("CREATE INDEX idx_debt_payback_perf ON debt_payback (person_id, is_debt, date);")
             outDb.execSQL("CREATE INDEX idx_debt_payback_person ON debt_payback (person_id);")
@@ -80,13 +108,23 @@ object SqliteBackupHelper {
             // Insert records
             outDb.beginTransaction()
             try {
+                folders.forEach { f ->
+                    val stmt = outDb.compileStatement("INSERT INTO iou_folder (id, name, color_index, parent_folder_id) VALUES (?, ?, ?, ?)")
+                    stmt.bindLong(1, f.id)
+                    stmt.bindString(2, f.name)
+                    stmt.bindLong(3, f.colorIndex.toLong())
+                    if (f.parentFolderId != null) stmt.bindLong(4, f.parentFolderId) else stmt.bindNull(4)
+                    stmt.executeInsert()
+                }
+
                 persons.forEach { p ->
-                    val stmt = outDb.compileStatement("INSERT INTO person (id, name, profile_img_color_index, address, phone) VALUES (?, ?, ?, ?, ?)")
+                    val stmt = outDb.compileStatement("INSERT INTO person (id, name, profile_img_color_index, address, phone, folder_id) VALUES (?, ?, ?, ?, ?, ?)")
                     stmt.bindLong(1, p.id)
                     stmt.bindString(2, p.name)
                     stmt.bindLong(3, p.profileImgColorIndex.toLong())
                     if (p.address != null) stmt.bindString(4, p.address) else stmt.bindNull(4)
                     if (p.phone != null) stmt.bindString(5, p.phone) else stmt.bindNull(5)
+                    stmt.bindLong(6, p.folderId)
                     stmt.executeInsert()
                 }
 
@@ -100,6 +138,17 @@ object SqliteBackupHelper {
                     if (d.note != null) stmt.bindString(6, d.note) else stmt.bindNull(6)
                     stmt.executeInsert()
                 }
+
+                if (includeSettings) {
+                    val settings = ThemeHelper.getAllSettingsMap(context)
+                    settings.forEach { (k, v) ->
+                        val stmt = outDb.compileStatement("INSERT OR REPLACE INTO app_settings (\"key\", \"value\") VALUES (?, ?)")
+                        stmt.bindString(1, k)
+                        stmt.bindString(2, v)
+                        stmt.executeInsert()
+                    }
+                }
+
                 outDb.setTransactionSuccessful()
             } finally {
                 outDb.endTransaction()
@@ -109,6 +158,34 @@ object SqliteBackupHelper {
         }
 
         pruneOldBackups(context)
+
+        // Save to custom backup URI if configured
+        val customUriStr = ThemeHelper.getCustomBackupUri(context)
+        if (customUriStr != null) {
+            try {
+                val treeUri = Uri.parse(customUriStr)
+                val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                    treeUri,
+                    android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                )
+                val newDocUri = android.provider.DocumentsContract.createDocument(
+                    context.contentResolver,
+                    docUri,
+                    "application/x-sqlite3",
+                    filename
+                )
+                if (newDocUri != null) {
+                    context.contentResolver.openOutputStream(newDocUri)?.use { out ->
+                        FileInputStream(destFile).use { input ->
+                            input.copyTo(out)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
         destFile
     }
 
@@ -138,22 +215,46 @@ object SqliteBackupHelper {
             }
     }
 
-    suspend fun restoreFromSqliteFile(context: Context, sqliteFile: File): Boolean = withContext(Dispatchers.IO) {
+    suspend fun restoreFromSqliteFile(
+        context: Context,
+        sqliteFile: File,
+        merge: Boolean = false,
+        restoreSettings: Boolean = true
+    ): Boolean = withContext(Dispatchers.IO) {
         val inDb = SQLiteDatabase.openDatabase(sqliteFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
         val personList = mutableListOf<PersonEntity>()
         val debtList = mutableListOf<DebtPaybackEntity>()
+        val folderList = mutableListOf<FolderEntity>()
+        val settingsMap = mutableMapOf<String, String>()
 
         try {
-            // Read person table
-            inDb.rawQuery("SELECT id, name, profile_img_color_index, address, phone FROM person", null).use { cursor ->
+            // Check person table columns
+            var hasFolderIdCol = false
+            inDb.rawQuery("PRAGMA table_info(person)", null).use { cursor ->
                 while (cursor.moveToNext()) {
+                    val colName = cursor.getString(1)
+                    if (colName == "folder_id") hasFolderIdCol = true
+                }
+            }
+
+            // Read person table
+            val personQuery = if (hasFolderIdCol) {
+                "SELECT id, name, profile_img_color_index, address, phone, folder_id FROM person"
+            } else {
+                "SELECT id, name, profile_img_color_index, address, phone FROM person"
+            }
+
+            inDb.rawQuery(personQuery, null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val folderId = if (hasFolderIdCol && !cursor.isNull(5)) cursor.getLong(5) else 0L
                     personList.add(
                         PersonEntity(
                             id = cursor.getLong(0),
                             name = cursor.getString(1) ?: "Contact",
                             profileImgColorIndex = cursor.getInt(2),
                             address = if (cursor.isNull(3)) null else cursor.getString(3),
-                            phone = if (cursor.isNull(4)) null else cursor.getString(4)
+                            phone = if (cursor.isNull(4)) null else cursor.getString(4),
+                            folderId = folderId
                         )
                     )
                 }
@@ -174,6 +275,37 @@ object SqliteBackupHelper {
                     )
                 }
             }
+
+            // Check if iou_folder table exists
+            val hasFolderTable = inDb.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='iou_folder'", null).use { it.moveToFirst() }
+            if (hasFolderTable) {
+                inDb.rawQuery("SELECT id, name, color_index, parent_folder_id FROM iou_folder", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        folderList.add(
+                            FolderEntity(
+                                id = cursor.getLong(0),
+                                name = cursor.getString(1) ?: "Folder",
+                                colorIndex = cursor.getInt(2),
+                                parentFolderId = if (cursor.isNull(3)) null else cursor.getLong(3)
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Check if app_settings table exists
+            val hasSettingsTable = inDb.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'", null).use { it.moveToFirst() }
+            if (hasSettingsTable) {
+                inDb.rawQuery("SELECT \"key\", \"value\" FROM app_settings", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val k = cursor.getString(0)
+                        val v = cursor.getString(1)
+                        if (k != null && v != null) {
+                            settingsMap[k] = v
+                        }
+                    }
+                }
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             return@withContext false
@@ -182,37 +314,267 @@ object SqliteBackupHelper {
         }
 
         val appDb = AppDatabase.getInstance(context)
-        appDb.runInTransaction {
-            kotlinx.coroutines.runBlocking {
-                appDb.debtPaybackDao().clearAll()
-                appDb.personDao().clearAll()
-                appDb.personDao().insertAll(personList)
-                appDb.debtPaybackDao().insertAll(debtList)
+
+        if (!merge) {
+            // Standard Replace Mode
+            appDb.runInTransaction {
+                kotlinx.coroutines.runBlocking {
+                    appDb.debtPaybackDao().clearAll()
+                    appDb.personDao().clearAll()
+                    appDb.folderDao().clearAll()
+
+                    if (folderList.isNotEmpty()) {
+                        appDb.folderDao().insertAll(folderList)
+                    }
+                    appDb.personDao().insertAll(personList)
+                    appDb.debtPaybackDao().insertAll(debtList)
+                }
+            }
+        } else {
+            // Merge Mode: Combine with existing data without deleting
+            appDb.runInTransaction {
+                kotlinx.coroutines.runBlocking {
+                    val existingPersons = appDb.personDao().getAllPersons()
+                    val personIdMap = mutableMapOf<Long, Long>()
+
+                    personList.forEach { incomingPerson ->
+                        val matched = existingPersons.find { it.name.trim().equals(incomingPerson.name.trim(), ignoreCase = true) }
+                        if (matched != null) {
+                            personIdMap[incomingPerson.id] = matched.id
+                        } else {
+                            val newPerson = incomingPerson.copy(id = 0)
+                            val insertedId = appDb.personDao().insert(newPerson)
+                            personIdMap[incomingPerson.id] = insertedId
+                        }
+                    }
+
+                    val existingDebts = appDb.debtPaybackDao().getAllItems()
+                    val debtsToInsert = mutableListOf<DebtPaybackEntity>()
+
+                    debtList.forEach { incomingDebt ->
+                        val mappedPersonId = personIdMap[incomingDebt.personId] ?: incomingDebt.personId
+                        val isDuplicate = existingDebts.any {
+                            it.personId == mappedPersonId &&
+                                    it.amount == incomingDebt.amount &&
+                                    it.date == incomingDebt.date &&
+                                    it.isDebt == incomingDebt.isDebt &&
+                                    it.note == incomingDebt.note
+                        }
+                        if (!isDuplicate) {
+                            debtsToInsert.add(incomingDebt.copy(id = 0, personId = mappedPersonId))
+                        }
+                    }
+
+                    if (debtsToInsert.isNotEmpty()) {
+                        appDb.debtPaybackDao().insertAll(debtsToInsert)
+                    }
+                }
             }
         }
+
+        // Restore settings if present and requested
+        if (restoreSettings && settingsMap.isNotEmpty()) {
+            ThemeHelper.restoreSettingsFromMap(context, settingsMap)
+        }
+
         true
     }
 
-    suspend fun exportToUri(context: Context, uri: Uri) = withContext(Dispatchers.IO) {
-        // First generate fresh backup file
-        val tempBackup = createBackup(context)
-        FileInputStream(tempBackup).use { input ->
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                input.copyTo(output)
-            }
+    suspend fun restoreFromAnyUri(
+        context: Context,
+        uri: Uri,
+        merge: Boolean = false,
+        restoreSettings: Boolean = true
+    ): Boolean = withContext(Dispatchers.IO) {
+        val tempFile = File(context.cacheDir, "temp_restore_${System.currentTimeMillis()}.sqlite")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    input.copyTo(output)
+                }
+            } ?: return@withContext false
+
+            val success = restoreFromSqliteFile(context, tempFile, merge = merge, restoreSettings = restoreSettings)
+            tempFile.delete()
+            success
+        } catch (e: Exception) {
+            e.printStackTrace()
+            tempFile.delete()
+            false
         }
     }
 
-    suspend fun importFromUri(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
-        val tempFile = File(context.cacheDir, "temp_restore.sqlite")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(tempFile).use { output ->
-                input.copyTo(output)
-            }
-        } ?: return@withContext false
+    // JSON export for Google Drive cloud sync representation
+    suspend fun exportToJsonString(context: Context): String = withContext(Dispatchers.IO) {
+        val db = AppDatabase.getInstance(context)
+        val persons = db.personDao().getAllPersons()
+        val debts = db.debtPaybackDao().getAllItems()
+        val folders = db.folderDao().getAllFolders()
+        val settings = ThemeHelper.getAllSettingsMap(context)
 
-        val success = restoreFromSqliteFile(context, tempFile)
-        tempFile.delete()
-        success
+        val root = JSONObject()
+        root.put("version", 2)
+        root.put("timestamp", System.currentTimeMillis())
+
+        val personsArray = JSONArray()
+        persons.forEach { p ->
+            val obj = JSONObject()
+            obj.put("id", p.id)
+            obj.put("name", p.name)
+            obj.put("color", p.profileImgColorIndex)
+            obj.put("phone", p.phone ?: "")
+            obj.put("address", p.address ?: "")
+            obj.put("folderId", p.folderId)
+            personsArray.put(obj)
+        }
+        root.put("persons", personsArray)
+
+        val debtsArray = JSONArray()
+        debts.forEach { d ->
+            val obj = JSONObject()
+            obj.put("id", d.id)
+            obj.put("personId", d.personId)
+            obj.put("amount", d.amount)
+            obj.put("date", d.date)
+            obj.put("isDebt", d.isDebt)
+            obj.put("note", d.note ?: "")
+            debtsArray.put(obj)
+        }
+        root.put("debts", debtsArray)
+
+        val foldersArray = JSONArray()
+        folders.forEach { f ->
+            val obj = JSONObject()
+            obj.put("id", f.id)
+            obj.put("name", f.name)
+            obj.put("color", f.colorIndex)
+            f.parentFolderId?.let { obj.put("parent", it) }
+            foldersArray.put(obj)
+        }
+        root.put("folders", foldersArray)
+
+        val settingsObj = JSONObject()
+        settings.forEach { (k, v) -> settingsObj.put(k, v) }
+        root.put("settings", settingsObj)
+
+        root.toString()
+    }
+
+    suspend fun restoreFromJsonString(context: Context, jsonStr: String, merge: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val root = JSONObject(jsonStr)
+            val personsArray = root.optJSONArray("persons") ?: JSONArray()
+            val debtsArray = root.optJSONArray("debts") ?: JSONArray()
+            val foldersArray = root.optJSONArray("folders") ?: JSONArray()
+            val settingsObj = root.optJSONObject("settings")
+
+            val personList = mutableListOf<PersonEntity>()
+            for (i in 0 until personsArray.length()) {
+                val obj = personsArray.getJSONObject(i)
+                personList.add(
+                    PersonEntity(
+                        id = obj.optLong("id", 0L),
+                        name = obj.optString("name", "Contact"),
+                        profileImgColorIndex = obj.optInt("color", 0),
+                        phone = obj.optString("phone").ifEmpty { null },
+                        address = obj.optString("address").ifEmpty { null },
+                        folderId = obj.optLong("folderId", 0L)
+                    )
+                )
+            }
+
+            val debtList = mutableListOf<DebtPaybackEntity>()
+            for (i in 0 until debtsArray.length()) {
+                val obj = debtsArray.getJSONObject(i)
+                debtList.add(
+                    DebtPaybackEntity(
+                        id = obj.optLong("id", 0L),
+                        personId = obj.optLong("personId", 0L),
+                        amount = obj.optDouble("amount", 0.0),
+                        date = obj.optLong("date", System.currentTimeMillis()),
+                        isDebt = obj.optInt("isDebt", 1),
+                        note = obj.optString("note").ifEmpty { null }
+                    )
+                )
+            }
+
+            val folderList = mutableListOf<FolderEntity>()
+            for (i in 0 until foldersArray.length()) {
+                val obj = foldersArray.getJSONObject(i)
+                folderList.add(
+                    FolderEntity(
+                        id = obj.optLong("id", 0L),
+                        name = obj.optString("name", "Folder"),
+                        colorIndex = obj.optInt("color", 0),
+                        parentFolderId = if (obj.has("parent")) obj.getLong("parent") else null
+                    )
+                )
+            }
+
+            val appDb = AppDatabase.getInstance(context)
+            if (!merge) {
+                appDb.runInTransaction {
+                    kotlinx.coroutines.runBlocking {
+                        appDb.debtPaybackDao().clearAll()
+                        appDb.personDao().clearAll()
+                        appDb.folderDao().clearAll()
+                        appDb.folderDao().insertAll(folderList)
+                        appDb.personDao().insertAll(personList)
+                        appDb.debtPaybackDao().insertAll(debtList)
+                    }
+                }
+            } else {
+                appDb.runInTransaction {
+                    kotlinx.coroutines.runBlocking {
+                        val existingPersons = appDb.personDao().getAllPersons()
+                        val personIdMap = mutableMapOf<Long, Long>()
+                        personList.forEach { incoming ->
+                            val matched = existingPersons.find { it.name.trim().equals(incoming.name.trim(), ignoreCase = true) }
+                            if (matched != null) {
+                                personIdMap[incoming.id] = matched.id
+                            } else {
+                                val insertedId = appDb.personDao().insert(incoming.copy(id = 0))
+                                personIdMap[incoming.id] = insertedId
+                            }
+                        }
+                        val debtsToInsert = debtList.map { d ->
+                            d.copy(id = 0, personId = personIdMap[d.personId] ?: d.personId)
+                        }
+                        appDb.debtPaybackDao().insertAll(debtsToInsert)
+                    }
+                }
+            }
+
+            if (settingsObj != null) {
+                val map = mutableMapOf<String, String>()
+                settingsObj.keys().forEach { k ->
+                    map[k] = settingsObj.getString(k)
+                }
+                ThemeHelper.restoreSettingsFromMap(context, map)
+            }
+
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    fun shareBackupFile(context: Context, file: File) {
+        try {
+            val uri: Uri = androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Share Backup File"))
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(context, "Error sharing file: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 }

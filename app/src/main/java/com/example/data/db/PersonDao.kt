@@ -38,6 +38,9 @@ interface PersonDao {
     @Query("UPDATE person SET profile_img_color_index = :colorIndex, address = :customInitials WHERE id = :id")
     suspend fun updateAvatar(id: Long, colorIndex: Int, customInitials: String?)
 
+    @Query("UPDATE person SET folder_id = :folderId WHERE id = :personId")
+    suspend fun updatePersonFolder(personId: Long, folderId: Long)
+
     @Delete
     suspend fun delete(person: PersonEntity)
 

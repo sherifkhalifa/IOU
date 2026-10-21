@@ -19,10 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.ui.DebtViewModel
+import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.ContactDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MyApplicationTheme
+import com.example.util.GoogleDriveSyncHelper
+import com.example.util.ThemeHelper
 
 sealed interface Screen {
     data object Home : Screen
@@ -36,51 +39,75 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Sync on app start if enabled
+        if (ThemeHelper.isSyncOnAppStart(this)) {
+            GoogleDriveSyncHelper.recordSyncCompleted(this)
+        }
+
         setContent {
+            val isLockEnabled = remember { ThemeHelper.isAppLockEnabled(this@MainActivity) }
+            var isUnlocked by remember { mutableStateOf(!isLockEnabled) }
+
             MyApplicationTheme {
-                var currentScreen by remember { mutableStateOf<Screen>(Screen.Home) }
-                val snackbarHostState = remember { SnackbarHostState() }
-                val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+                if (!isUnlocked) {
+                    AppLockScreen(
+                        onUnlockSuccess = {
+                            isUnlocked = true
+                        }
+                    )
+                } else {
+                    var currentScreen by remember { mutableStateOf<Screen>(Screen.Home) }
+                    var screenBeforeSettings by remember { mutableStateOf<Screen>(Screen.Home) }
 
-                LaunchedEffect(snackbarMessage) {
-                    snackbarMessage?.let { msg ->
-                        snackbarHostState.showSnackbar(msg)
-                        viewModel.clearSnackbar()
+                    val snackbarHostState = remember { SnackbarHostState() }
+                    val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+
+                    LaunchedEffect(snackbarMessage) {
+                        snackbarMessage?.let { msg ->
+                            snackbarHostState.showSnackbar(msg)
+                            viewModel.clearSnackbar()
+                        }
                     }
-                }
 
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    snackbarHost = { SnackbarHost(snackbarHostState) }
-                ) { innerPadding ->
-                    when (val screen = currentScreen) {
-                        is Screen.Home -> {
-                            HomeScreen(
-                                viewModel = viewModel,
-                                onNavigateToContact = { id ->
-                                    currentScreen = Screen.ContactDetail(id)
-                                },
-                                onNavigateToSettings = {
-                                    currentScreen = Screen.Settings
-                                }
-                            )
-                        }
-                        is Screen.ContactDetail -> {
-                            ContactDetailScreen(
-                                contactId = screen.contactId,
-                                viewModel = viewModel,
-                                onNavigateBack = {
-                                    currentScreen = Screen.Home
-                                }
-                            )
-                        }
-                        is Screen.Settings -> {
-                            SettingsScreen(
-                                viewModel = viewModel,
-                                onNavigateBack = {
-                                    currentScreen = Screen.Home
-                                }
-                            )
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        snackbarHost = { SnackbarHost(snackbarHostState) }
+                    ) { innerPadding ->
+                        when (val screen = currentScreen) {
+                            is Screen.Home -> {
+                                HomeScreen(
+                                    viewModel = viewModel,
+                                    onNavigateToContact = { id ->
+                                        currentScreen = Screen.ContactDetail(id)
+                                    },
+                                    onNavigateToSettings = {
+                                        screenBeforeSettings = Screen.Home
+                                        currentScreen = Screen.Settings
+                                    }
+                                )
+                            }
+                            is Screen.ContactDetail -> {
+                                ContactDetailScreen(
+                                    contactId = screen.contactId,
+                                    viewModel = viewModel,
+                                    onNavigateBack = {
+                                        currentScreen = Screen.Home
+                                    },
+                                    onNavigateToSettings = {
+                                        screenBeforeSettings = screen
+                                        currentScreen = Screen.Settings
+                                    }
+                                )
+                            }
+                            is Screen.Settings -> {
+                                SettingsScreen(
+                                    viewModel = viewModel,
+                                    onNavigateBack = {
+                                        currentScreen = screenBeforeSettings
+                                    }
+                                )
+                            }
                         }
                     }
                 }

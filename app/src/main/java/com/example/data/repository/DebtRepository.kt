@@ -112,7 +112,7 @@ class DebtRepository(
 
     /**
      * Settle All as requested by user:
-     * "an entry with the net amount and note settlement is added but previous debts not changed"
+     * "Settlement just add an entry with same net balance so I get zero with normal owe or owed and description settlement"
      */
     suspend fun settleAll(personId: Long) = withContext(Dispatchers.IO) {
         val items = debtPaybackDao.getItemsForPerson(personId)
@@ -122,11 +122,13 @@ class DebtRepository(
         )
         val net = tempSummary.netBalance
         if (net != 0.0) {
+            // Adding -net with isDebt = 1 ensures net + (-net) = 0 exactly.
+            val settlementAmount = -net
             val settlementEntry = DebtPaybackEntity(
                 personId = personId,
-                amount = abs(net),
+                amount = settlementAmount,
                 date = System.currentTimeMillis(),
-                isDebt = 0, // 0 = Payback / settlement
+                isDebt = 1,
                 note = "Settlement"
             )
             debtPaybackDao.insert(settlementEntry)
@@ -134,8 +136,32 @@ class DebtRepository(
         }
     }
 
+    suspend fun updateDebt(item: DebtPaybackEntity) = withContext(Dispatchers.IO) {
+        debtPaybackDao.update(item)
+        triggerAutoBackup()
+    }
+
     suspend fun deleteItem(item: DebtPaybackEntity) = withContext(Dispatchers.IO) {
         debtPaybackDao.delete(item)
+        triggerAutoBackup()
+    }
+
+    suspend fun deleteDebtsByIds(ids: List<Long>) = withContext(Dispatchers.IO) {
+        debtPaybackDao.deleteByIds(ids)
+        triggerAutoBackup()
+    }
+
+    suspend fun separatePaymentsToNormalEntries(personId: Long) = withContext(Dispatchers.IO) {
+        val items = debtPaybackDao.getItemsForPerson(personId)
+        val refRegex = Regex("\\[ref:\\d+\\]")
+        items.forEach { item ->
+            if (item.note != null && refRegex.containsMatchIn(item.note)) {
+                val cleanedNote = item.note.replace(refRegex, "").trim()
+                val updated = item.copy(note = cleanedNote.ifEmpty { "Payment" })
+                debtPaybackDao.update(updated)
+            }
+        }
+        triggerAutoBackup()
     }
 
     suspend fun triggerAutoBackup() = withContext(Dispatchers.IO) {
@@ -152,35 +178,76 @@ class DebtRepository(
             var name = ""
             var phone = ""
 
-            resolver.query(contactUri, arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-                    val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
-                    if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: ""
-                    val contactId = if (idIdx >= 0) cursor.getString(idIdx) else null
+            // 1. Direct query from picked URI (always permitted by Android picker result)
+            try {
+                resolver.query(contactUri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+                        if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: ""
 
-                    if (contactId != null) {
-                        resolver.query(
-                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-                            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                            arrayOf(contactId),
-                            null
-                        )?.use { pCursor ->
-                            if (pCursor.moveToFirst()) {
-                                val pIdx = pCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                if (pIdx >= 0) phone = pCursor.getString(pIdx) ?: ""
-                            }
+                        val phoneIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        if (phoneIdx >= 0) phone = cursor.getString(phoneIdx) ?: ""
+
+                        val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
+                        val contactId = if (idIdx >= 0) cursor.getString(idIdx) else null
+
+                        // 2. Query phone safely in isolated try block so SecurityException doesn't drop name
+                        if (phone.isBlank() && contactId != null) {
+                            try {
+                                resolver.query(
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                                    arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                                    arrayOf(contactId),
+                                    null
+                                )?.use { pCursor ->
+                                    if (pCursor.moveToFirst()) {
+                                        val pIdx = pCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                                        if (pIdx >= 0) phone = pCursor.getString(pIdx) ?: ""
+                                    }
+                                }
+                            } catch (_: Exception) {}
                         }
                     }
                 }
-            }
+            } catch (_: Exception) {}
 
             if (name.isNotBlank()) Pair(name, phone) else null
         } catch (e: Exception) {
             e.printStackTrace()
             null
         }
+    }
+
+    private val folderDao = db.folderDao()
+
+    val allFoldersFlow: Flow<List<com.example.data.model.FolderEntity>> = folderDao.getAllFoldersFlow()
+
+    suspend fun createFolder(name: String, colorIndex: Int = 0): Long = withContext(Dispatchers.IO) {
+        val f = com.example.data.model.FolderEntity(name = name.trim(), colorIndex = colorIndex)
+        val id = folderDao.insert(f)
+        triggerAutoBackup()
+        id
+    }
+
+    suspend fun updateFolder(folder: com.example.data.model.FolderEntity) = withContext(Dispatchers.IO) {
+        folderDao.update(folder)
+        triggerAutoBackup()
+    }
+
+    suspend fun deleteFolder(id: Long) = withContext(Dispatchers.IO) {
+        folderDao.deleteById(id)
+        // Reset persons that were in this folder
+        val allPersons = personDao.getAllPersons()
+        allPersons.filter { it.folderId == id }.forEach {
+            personDao.updatePersonFolder(it.id, 0L)
+        }
+        triggerAutoBackup()
+    }
+
+    suspend fun setPersonFolder(personId: Long, folderId: Long) = withContext(Dispatchers.IO) {
+        personDao.updatePersonFolder(personId, folderId)
+        triggerAutoBackup()
     }
 
     fun getDatabase(): AppDatabase = db

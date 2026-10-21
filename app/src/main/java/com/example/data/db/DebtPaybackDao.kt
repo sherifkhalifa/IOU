@@ -38,6 +38,9 @@ interface DebtPaybackDao {
     @Query("DELETE FROM debt_payback WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM debt_payback WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
     @Query("DELETE FROM debt_payback")
     suspend fun clearAll()
 }
