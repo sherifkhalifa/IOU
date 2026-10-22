@@ -48,10 +48,11 @@ import kotlin.math.abs
 @Composable
 fun DebtDetailViewDialog(
     item: DebtPaybackEntity,
-    personName: String,
     currency: CurrencyOption,
+    personName: String = "",
     onDismiss: () -> Unit,
-    onEdit: () -> Unit
+    onEdit: () -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     val isDebt = item.isDebt == 1
     val isPositive = item.amount > 0

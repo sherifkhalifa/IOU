@@ -17,5 +17,14 @@ data class FolderEntity(
     val colorIndex: Int = 0,
 
     @ColumnInfo(name = "parent_folder_id")
-    val parentFolderId: Long? = null
+    val parentFolderId: Long? = null,
+
+    @ColumnInfo(name = "is_pinned", defaultValue = "0")
+    val isPinned: Boolean = false,
+
+    @ColumnInfo(name = "is_deleted", defaultValue = "0")
+    val isDeleted: Boolean = false,
+
+    @ColumnInfo(name = "deleted_timestamp", defaultValue = "0")
+    val deletedTimestamp: Long = 0L
 )

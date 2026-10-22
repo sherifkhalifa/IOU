@@ -42,6 +42,11 @@ object CurrencyHelper {
         return matched ?: CurrencyOption(code, symbol, code)
     }
 
+    fun getOptionByCode(code: String): CurrencyOption {
+        return POPULAR_CURRENCIES.find { it.code.equals(code, ignoreCase = true) }
+            ?: CurrencyOption(code, code, code)
+    }
+
     fun setCurrency(context: Context, option: CurrencyOption) {
         getPrefs(context).edit()
             .putString(KEY_CURRENCY_CODE, option.code)

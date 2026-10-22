@@ -126,11 +126,15 @@ fun SettingsScreen(
     var syncOnAppStart by remember { mutableStateOf(ThemeHelper.isSyncOnAppStart(context)) }
     var includeSettingsInBackup by remember { mutableStateOf(ThemeHelper.isIncludeSettingsInBackup(context)) }
     var customBackupUri by remember { mutableStateOf(ThemeHelper.getCustomBackupUri(context)) }
+    val swipeActionsEnabled by viewModel.swipeActionsEnabled.collectAsState()
 
     // Dialog states
     var showCurrencyDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showBackupFileManagerDialog by remember { mutableStateOf(false) }
+    var showConnectAccountDialog by remember { mutableStateOf(false) }
+    var accountEmailInput by remember { mutableStateOf(GoogleDriveSyncHelper.getConnectedAccount(context)) }
+
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreCloudItem by remember { mutableStateOf<CloudBackupItem?>(null) }
@@ -153,6 +157,22 @@ fun SettingsScreen(
     }
 
     val restoreAnyFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+        }
+    }
+
+    val exportDriveDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-sqlite3")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.exportToUri(uri)
+        }
+    }
+
+    val restoreDriveDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
@@ -266,8 +286,7 @@ fun SettingsScreen(
                                 selected = darkModeSetting == mode,
                                 onClick = {
                                     darkModeSetting = mode
-                                    ThemeHelper.setDarkMode(context, mode)
-                                    viewModel.updateThemeOption(currentThemeOption) // trigger refresh
+                                    viewModel.setDarkMode(mode)
                                 },
                                 label = { Text(label) }
                             )
@@ -283,20 +302,39 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
-                            selected = currentViewMode == ThemeHelper.VIEW_MODE_SQUARE,
-                            onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_SQUARE) },
-                            label = { Text("Square Grid") },
-                            leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        )
-                        FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_DIALER,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_DIALER) },
-                            label = { Text("Dialer Rounded") }
+                            label = { Text("Dialer Modern") }
                         )
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_LIST,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_LIST) },
                             label = { Text("List View") }
+                        )
+                        FilterChip(
+                            selected = currentViewMode == ThemeHelper.VIEW_MODE_SQUARE,
+                            onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_SQUARE) },
+                            label = { Text("Square Grid") },
+                            leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Swipe Actions on Cards", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Swipe right to edit, swipe left to delete with confirmation", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = swipeActionsEnabled,
+                            onCheckedChange = { viewModel.setSwipeActionsEnabled(it) }
                         )
                     }
                 }
@@ -894,22 +932,17 @@ fun SettingsScreen(
                     OutlinedButton(
                         onClick = {
                             try {
-                                val uriToOpen = if (customBackupUri != null) {
-                                    Uri.parse(customBackupUri)
-                                } else {
-                                    androidx.core.content.FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        backupDir
-                                    )
-                                }
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(uriToOpen, "*/*")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                    if (customBackupUri != null) {
+                                        putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(customBackupUri))
+                                    }
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
                                 context.startActivity(intent)
                             } catch (_: Exception) {
-                                Toast.makeText(context, "System file manager app not found. Use in-app manager above.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "System file manager not available. Use in-app manager above.", Toast.LENGTH_SHORT).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth()

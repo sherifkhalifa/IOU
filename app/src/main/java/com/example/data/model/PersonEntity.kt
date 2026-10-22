@@ -9,7 +9,8 @@ import androidx.room.PrimaryKey
     tableName = "person",
     indices = [
         Index(value = ["phone", "address"], name = "idx_person_search"),
-        Index(value = ["name"], name = "name_index")
+        Index(value = ["name"], name = "name_index"),
+        Index(value = ["is_deleted", "folder_id"], name = "idx_person_filter")
     ]
 )
 data class PersonEntity(
@@ -30,5 +31,17 @@ data class PersonEntity(
     val phone: String? = null,
 
     @ColumnInfo(name = "folder_id", defaultValue = "0")
-    val folderId: Long = 0
+    val folderId: Long = 0,
+
+    @ColumnInfo(name = "is_pinned", defaultValue = "0")
+    val isPinned: Boolean = false,
+
+    @ColumnInfo(name = "is_favorite", defaultValue = "0")
+    val isFavorite: Boolean = false,
+
+    @ColumnInfo(name = "is_deleted", defaultValue = "0")
+    val isDeleted: Boolean = false,
+
+    @ColumnInfo(name = "deleted_timestamp", defaultValue = "0")
+    val deletedTimestamp: Long = 0L
 )

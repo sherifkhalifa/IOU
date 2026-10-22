@@ -18,7 +18,8 @@ import androidx.room.PrimaryKey
     ],
     indices = [
         Index(value = ["person_id", "is_debt", "date"], name = "idx_debt_payback_perf"),
-        Index(value = ["person_id"], name = "idx_debt_payback_person")
+        Index(value = ["person_id"], name = "idx_debt_payback_person"),
+        Index(value = ["is_deleted", "date"], name = "idx_debt_payback_deleted")
     ]
 )
 data class DebtPaybackEntity(
@@ -39,5 +40,17 @@ data class DebtPaybackEntity(
     val isDebt: Int, // 1 for debt, 0 for payback/payment
 
     @ColumnInfo(name = "note")
-    val note: String? = null
+    val note: String? = null,
+
+    @ColumnInfo(name = "currency_code")
+    val currencyCode: String? = null,
+
+    @ColumnInfo(name = "is_pinned", defaultValue = "0")
+    val isPinned: Boolean = false,
+
+    @ColumnInfo(name = "is_deleted", defaultValue = "0")
+    val isDeleted: Boolean = false,
+
+    @ColumnInfo(name = "deleted_timestamp", defaultValue = "0")
+    val deletedTimestamp: Long = 0L
 )

@@ -11,17 +11,20 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DebtPaybackDao {
-    @Query("SELECT * FROM debt_payback ORDER BY date DESC")
+    @Query("SELECT * FROM debt_payback WHERE is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
     fun getAllItemsFlow(): Flow<List<DebtPaybackEntity>>
 
-    @Query("SELECT * FROM debt_payback WHERE person_id = :personId ORDER BY date DESC")
+    @Query("SELECT * FROM debt_payback WHERE person_id = :personId AND is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
     fun getItemsForPersonFlow(personId: Long): Flow<List<DebtPaybackEntity>>
 
-    @Query("SELECT * FROM debt_payback ORDER BY date DESC")
+    @Query("SELECT * FROM debt_payback WHERE is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
     suspend fun getAllItems(): List<DebtPaybackEntity>
 
-    @Query("SELECT * FROM debt_payback WHERE person_id = :personId ORDER BY date DESC")
+    @Query("SELECT * FROM debt_payback WHERE person_id = :personId AND is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
     suspend fun getItemsForPerson(personId: Long): List<DebtPaybackEntity>
+
+    @Query("SELECT * FROM debt_payback WHERE id = :id LIMIT 1")
+    suspend fun getItemById(id: Long): DebtPaybackEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(item: DebtPaybackEntity): Long
@@ -31,6 +34,31 @@ interface DebtPaybackDao {
 
     @Update
     suspend fun update(item: DebtPaybackEntity)
+
+    @Query("UPDATE debt_payback SET is_pinned = :isPinned WHERE id = :id")
+    suspend fun setPinned(id: Long, isPinned: Boolean)
+
+    // Recycle bin
+    @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE id = :id")
+    suspend fun moveToRecycleBin(id: Long, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE id IN (:ids)")
+    suspend fun moveMultipleToRecycleBin(ids: List<Long>, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE debt_payback SET is_deleted = 0, deleted_timestamp = 0 WHERE id = :id")
+    suspend fun restoreFromRecycleBin(id: Long)
+
+    @Query("SELECT * FROM debt_payback WHERE is_deleted = 1 ORDER BY deleted_timestamp DESC")
+    fun getRecycleBinDebtsFlow(): Flow<List<DebtPaybackEntity>>
+
+    @Query("DELETE FROM debt_payback WHERE id = :id")
+    suspend fun deletePermanently(id: Long)
+
+    @Query("DELETE FROM debt_payback WHERE is_deleted = 1")
+    suspend fun emptyRecycleBin()
+
+    @Query("DELETE FROM debt_payback WHERE is_deleted = 1 AND deleted_timestamp < :cutoffTimestamp")
+    suspend fun purgeOldDeleted(cutoffTimestamp: Long)
 
     @Delete
     suspend fun delete(item: DebtPaybackEntity)

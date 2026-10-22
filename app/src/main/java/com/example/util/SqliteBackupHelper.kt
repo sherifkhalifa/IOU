@@ -23,13 +23,23 @@ data class BackupFileInfo(
     val file: File,
     val name: String,
     val formattedDate: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val timestamp: Long = file.lastModified(),
+    val sizeText: String = SqliteBackupHelper.formatFileSize(sizeBytes)
 )
 
 object SqliteBackupHelper {
     private const val MAX_BACKUPS = 3
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
     private val displayDateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+
+    fun formatFileSize(bytes: Long): String {
+        return when {
+            bytes >= 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024.0 * 1024.0))
+            bytes >= 1024 -> String.format(Locale.getDefault(), "%.1f KB", bytes / 1024.0)
+            else -> "$bytes B"
+        }
+    }
 
     fun getBackupDirectory(context: Context): File {
         val dir = File(context.filesDir, "backups")
@@ -403,6 +413,13 @@ object SqliteBackupHelper {
             false
         }
     }
+
+    suspend fun restoreFromUri(
+        context: Context,
+        uri: Uri,
+        merge: Boolean = false,
+        restoreSettings: Boolean = true
+    ): Boolean = restoreFromAnyUri(context, uri, merge, restoreSettings)
 
     // JSON export for Google Drive cloud sync representation
     suspend fun exportToJsonString(context: Context): String = withContext(Dispatchers.IO) {

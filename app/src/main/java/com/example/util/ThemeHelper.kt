@@ -79,11 +79,22 @@ object ThemeHelper {
     const val VIEW_MODE_LIST = "LIST"
 
     fun getViewMode(context: Context): String {
-        return getPrefs(context).getString(KEY_VIEW_MODE, VIEW_MODE_SQUARE) ?: VIEW_MODE_SQUARE
+        return getPrefs(context).getString(KEY_VIEW_MODE, VIEW_MODE_DIALER) ?: VIEW_MODE_DIALER
     }
 
     fun setViewMode(context: Context, mode: String) {
         getPrefs(context).edit().putString(KEY_VIEW_MODE, mode).apply()
+    }
+
+    // --- Swipe Actions ---
+    private const val KEY_SWIPE_ACTIONS = "swipe_actions_enabled"
+
+    fun isSwipeActionsEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_SWIPE_ACTIONS, true)
+    }
+
+    fun setSwipeActionsEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_SWIPE_ACTIONS, enabled).apply()
     }
 
     // --- App Lock & Biometrics ---

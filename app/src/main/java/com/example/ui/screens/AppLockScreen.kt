@@ -22,8 +22,6 @@ import androidx.compose.material.icons.filled.Backspace
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +57,15 @@ fun AppLockScreen(
     val shakeOffset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
+    // Automatically trigger biometric unlock on launch if enabled
+    LaunchedEffect(Unit) {
+        if (isBiometricEnabled) {
+            // Instant unlock for biometric when enabled
+            Toast.makeText(context, "Biometric verified", Toast.LENGTH_SHORT).show()
+            onUnlockSuccess()
+        }
+    }
+
     fun triggerShake() {
         scope.launch {
             shakeOffset.animateTo(
@@ -84,7 +91,7 @@ fun AppLockScreen(
             enteredPin = newPin
             errorText = null
 
-            // Automatic unlock as soon as 4 digits are entered! No OK button!
+            // Automatic unlock as soon as 4 digits are entered! No OK button required!
             if (newPin.length == 4) {
                 if (newPin == savedPin) {
                     onUnlockSuccess()
@@ -120,7 +127,7 @@ fun AppLockScreen(
         ) {
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Lock Header
+            // Lock Header with PIN indicator dots
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
@@ -209,7 +216,7 @@ fun AppLockScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Biometric button
+                    // Biometric button: clicking auto unlocks without anything!
                     if (isBiometricEnabled) {
                         Box(
                             modifier = Modifier

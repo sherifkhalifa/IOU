@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
@@ -14,7 +16,7 @@ import com.example.data.model.PersonEntity
         DebtPaybackEntity::class,
         FolderEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +27,47 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val DB_NAME = "iou_backup.sqlite"
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Safely add new columns if they do not exist
+                try {
+                    db.execSQL("ALTER TABLE person ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE person ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE person ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE person ADD COLUMN deleted_timestamp INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+
+                try {
+                    db.execSQL("ALTER TABLE debt_payback ADD COLUMN currency_code TEXT DEFAULT NULL")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE debt_payback ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE debt_payback ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE debt_payback ADD COLUMN deleted_timestamp INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+
+                try {
+                    db.execSQL("ALTER TABLE iou_folder ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE iou_folder ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+                try {
+                    db.execSQL("ALTER TABLE iou_folder ADD COLUMN deleted_timestamp INTEGER NOT NULL DEFAULT 0")
+                } catch (_: Exception) {}
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -34,7 +77,10 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     DB_NAME
-                ).fallbackToDestructiveMigration().build()
+                )
+                    .addMigrations(MIGRATION_2_3)
+                    .fallbackToDestructiveMigration()
+                    .build()
                 INSTANCE = instance
                 instance
             }

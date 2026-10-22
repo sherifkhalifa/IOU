@@ -10,6 +10,7 @@ import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 import com.example.data.model.PersonSummary
 import com.example.data.repository.DebtRepository
+import com.example.data.repository.PickedContactData
 import com.example.util.AppThemeOption
 import com.example.util.BackupFileInfo
 import com.example.util.CloudBackupItem
@@ -28,10 +29,33 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 
-enum class IouTab {
-    THEIR_DEBTS,
-    MY_DEBTS,
-    CONTACTS
+enum class MainTab {
+    PEOPLE,
+    FAVORITES,
+    DEBTS
+}
+
+enum class DebtSubFilter {
+    ALL,
+    THEY_OWE,
+    I_OWE
+}
+
+enum class FilterOption {
+    ALL,
+    THEY_OWE,
+    I_OWE,
+    WITH_PAYMENTS,
+    SETTLED
+}
+
+enum class SortOption {
+    DATE_DESC, // default
+    DATE_ASC,
+    NAME_ASC,
+    NAME_DESC,
+    AMOUNT_DESC,
+    AMOUNT_ASC
 }
 
 data class IouTotals(
@@ -47,14 +71,19 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     // Currency
     val currency = MutableStateFlow(CurrencyHelper.getSelectedCurrency(application))
 
-    // Navigation & Tabs
-    val selectedTab = MutableStateFlow(IouTab.CONTACTS)
+    // Navigation & Tabs: People, Favorites, Debts
+    val activeTab = MutableStateFlow(MainTab.PEOPLE)
+    val debtSubFilter = MutableStateFlow(DebtSubFilter.ALL)
     val searchQuery = MutableStateFlow("")
+
+    // Filter & Sort
+    val filterOption = MutableStateFlow(FilterOption.ALL)
+    val sortOption = MutableStateFlow(SortOption.DATE_DESC)
 
     // Current Folder navigation (null = root)
     val currentFolderId = MutableStateFlow<Long?>(null)
 
-    // View Mode (Square, Dialer, List)
+    // View Mode (Dialer, Square, List)
     val viewMode = MutableStateFlow(ThemeHelper.getViewMode(application))
 
     // Theme Color & Dark Mode
@@ -62,12 +91,14 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val darkMode = MutableStateFlow(ThemeHelper.getDarkMode(application))
     val defaultDebtType = MutableStateFlow(ThemeHelper.getDefaultDebtType(application))
     val showBalanceSummary = MutableStateFlow(ThemeHelper.getShowBalanceSummary(application))
+    val swipeActionsEnabled = MutableStateFlow(ThemeHelper.isSwipeActionsEnabled(application))
 
     // Multi-Select
     val isMultiSelectMode = MutableStateFlow(false)
     val selectedPersonIds = MutableStateFlow<Set<Long>>(emptySet())
+    val lastSelectedPersonIndex = MutableStateFlow<Int?>(null)
 
-    // Clipboard for copy & move: Pair(type: "PERSON"|"FOLDER", id: Long)
+    // Clipboard for copy & move
     val copiedItem = MutableStateFlow<Pair<String, Long>?>(null)
 
     // Backups
@@ -77,16 +108,28 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
     val syncStatus = MutableStateFlow(GoogleDriveSyncHelper.getSyncStatus(application))
 
-    // Transient message
+    // Messages & Undo
     val snackbarMessage = MutableStateFlow<String?>(null)
+    var pendingUndoAction: (() -> Unit)? = null
 
+    // Room Flows
     val personSummaries: StateFlow<List<PersonSummary>> = repository.personSummariesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val favoriteSummaries: StateFlow<List<PersonSummary>> = repository.favoriteSummariesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allItems: StateFlow<List<DebtPaybackEntity>> = repository.allItemsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val allFolders: StateFlow<List<FolderEntity>> = repository.allFoldersFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Recycle bin flows
+    val recycleBinPersons: StateFlow<List<PersonEntity>> = repository.recycleBinPersonsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recycleBinDebts: StateFlow<List<DebtPaybackEntity>> = repository.recycleBinDebtsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Totals
@@ -104,47 +147,154 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), IouTotals())
 
-    // Filtered lists for the active Tab & Search & Current Folder
-    val filteredSummaries: StateFlow<List<PersonSummary>> = combine(
-        personSummaries,
-        selectedTab,
+    private data class FilterState(
+        val tab: MainTab,
+        val query: String,
+        val folderId: Long?,
+        val filter: FilterOption,
+        val sort: SortOption
+    )
+
+    private val filterStateFlow = combine(
+        activeTab,
         searchQuery,
-        currentFolderId
-    ) { summaries, tab, query, folderId ->
+        currentFolderId,
+        filterOption,
+        sortOption
+    ) { tab, query, folderId, filter, sort ->
+        FilterState(tab, query, folderId, filter, sort)
+    }
+
+    // Filtered and Sorted summaries for active tab
+    val displayedSummaries: StateFlow<List<PersonSummary>> = combine(
+        personSummaries,
+        favoriteSummaries,
+        filterStateFlow
+    ) { pSummaries, fSummaries, state ->
+        val baseList = when (state.tab) {
+            MainTab.PEOPLE -> pSummaries
+            MainTab.FAVORITES -> fSummaries
+            MainTab.DEBTS -> pSummaries
+            else -> pSummaries
+        }
+
+        val q = state.query.trim().lowercase()
+
+        // 1. Filter by folder
+        var list = if (state.folderId != null && state.tab == MainTab.PEOPLE) {
+            baseList.filter { it.person.folderId == state.folderId }
+        } else {
+            baseList
+        }
+
+        // 2. Filter by search query
+        if (q.isNotEmpty()) {
+            list = list.filter { s ->
+                s.person.name.lowercase().contains(q) ||
+                (s.person.phone?.lowercase()?.contains(q) ?: false) ||
+                s.activeItems.any { it.note?.lowercase()?.contains(q) == true || it.amount.toString().contains(q) }
+            }
+        }
+
+        // 3. Filter by filter option
+        list = when (state.filter) {
+            FilterOption.ALL -> list
+            FilterOption.THEY_OWE -> list.filter { it.netBalance > 0 }
+            FilterOption.I_OWE -> list.filter { it.netBalance < 0 }
+            FilterOption.WITH_PAYMENTS -> list.filter { s -> s.activeItems.any { it.isDebt == 0 } }
+            FilterOption.SETTLED -> list.filter { it.netBalance == 0.0 }
+            else -> list
+        }
+
+        // 4. Sort
+        val comparator = when (state.sort) {
+            SortOption.DATE_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenByDescending { s -> s.activeItems.maxOfOrNull { it.date } ?: 0L }
+            SortOption.DATE_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenBy { s -> s.activeItems.minOfOrNull { it.date } ?: Long.MAX_VALUE }
+            SortOption.NAME_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.person.name }
+            SortOption.NAME_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.person.name }
+            SortOption.AMOUNT_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenByDescending { kotlin.math.abs(it.netBalance) }
+            SortOption.AMOUNT_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenBy { kotlin.math.abs(it.netBalance) }
+            else -> compareByDescending<PersonSummary> { it.person.isPinned }
+                .thenByDescending { s -> s.activeItems.maxOfOrNull { it.date } ?: 0L }
+        }
+
+        list.sortedWith(comparator)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // All active debts sorted and filtered for Debts tab
+    val displayedAllDebts: StateFlow<List<Pair<DebtPaybackEntity, PersonEntity?>>> = combine(
+        allItems,
+        personSummaries,
+        debtSubFilter,
+        searchQuery,
+        sortOption
+    ) { items, summaries, subFilter, query, sort ->
+        val personMap = summaries.associate { it.person.id to it.person }
         val q = query.trim().lowercase()
-        summaries.filter { s ->
-            // Folder condition
-            if (folderId != null) {
-                if (s.person.folderId != folderId) return@filter false
+
+        var list = items.filter { !it.isDeleted }
+
+        // Sub filter
+        list = when (subFilter) {
+            DebtSubFilter.ALL -> list
+            DebtSubFilter.THEY_OWE -> list.filter { (it.isDebt == 1 && it.amount > 0) || (it.isDebt == 0 && it.amount < 0) }
+            DebtSubFilter.I_OWE -> list.filter { (it.isDebt == 1 && it.amount < 0) || (it.isDebt == 0 && it.amount > 0) }
+        }
+
+        // Search
+        if (q.isNotEmpty()) {
+            list = list.filter { item ->
+                val pName = personMap[item.personId]?.name?.lowercase() ?: ""
+                val note = item.note?.lowercase() ?: ""
+                val amt = item.amount.toString()
+                pName.contains(q) || note.contains(q) || amt.contains(q)
             }
+        }
 
-            // Tab condition
-            val matchesTab = when (tab) {
-                IouTab.THEIR_DEBTS -> s.netBalance > 0
-                IouTab.MY_DEBTS -> s.netBalance < 0
-                IouTab.CONTACTS -> true
-            }
-            if (!matchesTab) return@filter false
+        // Map with person
+        val mapped = list.map { it to personMap[it.personId] }
 
-            if (q.isEmpty()) return@filter true
-
-            val nameMatch = s.person.name.lowercase().contains(q)
-            val phoneMatch = s.person.phone?.lowercase()?.contains(q) ?: false
-            val noteMatch = s.items.any { it.note?.lowercase()?.contains(q) == true || it.amount.toString().contains(q) }
-            nameMatch || phoneMatch || noteMatch
+        when (sort) {
+            SortOption.DATE_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending { it.first.date })
+            SortOption.DATE_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy { it.first.date })
+            SortOption.AMOUNT_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending { kotlin.math.abs(it.first.amount) })
+            SortOption.AMOUNT_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy { kotlin.math.abs(it.first.amount) })
+            SortOption.NAME_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" })
+            SortOption.NAME_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" })
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         refreshBackups()
+        viewModelScope.launch {
+            repository.purgeExpiredRecycleBinItems()
+        }
     }
 
-    fun setTab(tab: IouTab) {
-        selectedTab.value = tab
+    fun setActiveTab(tab: MainTab) {
+        activeTab.value = tab
+    }
+
+    fun setDebtSubFilter(filter: DebtSubFilter) {
+        debtSubFilter.value = filter
     }
 
     fun setSearchQuery(query: String) {
         searchQuery.value = query
+    }
+
+    fun setFilterOption(option: FilterOption) {
+        filterOption.value = option
+    }
+
+    fun setSortOption(option: SortOption) {
+        sortOption.value = option
     }
 
     fun setCurrentFolder(folderId: Long?) {
@@ -153,9 +303,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cycleViewMode() {
         val next = when (viewMode.value) {
-            ThemeHelper.VIEW_MODE_SQUARE -> ThemeHelper.VIEW_MODE_DIALER
             ThemeHelper.VIEW_MODE_DIALER -> ThemeHelper.VIEW_MODE_LIST
-            else -> ThemeHelper.VIEW_MODE_SQUARE
+            ThemeHelper.VIEW_MODE_LIST -> ThemeHelper.VIEW_MODE_SQUARE
+            else -> ThemeHelper.VIEW_MODE_DIALER
         }
         viewMode.value = next
         ThemeHelper.setViewMode(getApplication(), next)
@@ -166,18 +316,30 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         ThemeHelper.setViewMode(getApplication(), mode)
     }
 
-    // --- Multi-Select ---
-    fun enterMultiSelectMode(initialId: Long? = null) {
+    fun setDarkMode(mode: String) {
+        ThemeHelper.setDarkMode(getApplication(), mode)
+        darkMode.value = mode
+    }
+
+    fun setSwipeActionsEnabled(enabled: Boolean) {
+        ThemeHelper.setSwipeActionsEnabled(getApplication(), enabled)
+        swipeActionsEnabled.value = enabled
+    }
+
+    // --- Multi-Select with Range Selection ---
+    fun enterMultiSelectMode(initialId: Long? = null, index: Int? = null) {
         isMultiSelectMode.value = true
         selectedPersonIds.value = if (initialId != null) setOf(initialId) else emptySet()
+        lastSelectedPersonIndex.value = index
     }
 
     fun exitMultiSelectMode() {
         isMultiSelectMode.value = false
         selectedPersonIds.value = emptySet()
+        lastSelectedPersonIndex.value = null
     }
 
-    fun toggleSelectPerson(personId: Long) {
+    fun toggleSelectPerson(personId: Long, index: Int? = null) {
         val current = selectedPersonIds.value.toMutableSet()
         if (current.contains(personId)) {
             current.remove(personId)
@@ -186,10 +348,26 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             current.add(personId)
         }
         selectedPersonIds.value = current
+        lastSelectedPersonIndex.value = index
+    }
+
+    fun selectRange(targetIndex: Int, allSummaries: List<PersonSummary>) {
+        val startIndex = lastSelectedPersonIndex.value ?: targetIndex
+        val min = minOf(startIndex, targetIndex)
+        val max = maxOf(startIndex, targetIndex)
+
+        val newSet = selectedPersonIds.value.toMutableSet()
+        for (i in min..max) {
+            if (i in allSummaries.indices) {
+                newSet.add(allSummaries[i].person.id)
+            }
+        }
+        selectedPersonIds.value = newSet
+        isMultiSelectMode.value = true
     }
 
     fun selectAllPersons() {
-        val allIds = filteredSummaries.value.map { it.person.id }.toSet()
+        val allIds = displayedSummaries.value.map { it.person.id }.toSet()
         selectedPersonIds.value = allIds
         if (allIds.isNotEmpty()) isMultiSelectMode.value = true
     }
@@ -197,13 +375,395 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteSelectedPersons() {
         val ids = selectedPersonIds.value.toList()
         viewModelScope.launch {
-            repository.deletePersonsByIds(ids)
+            repository.moveMultiplePersonsToRecycleBin(ids)
             exitMultiSelectMode()
-            snackbarMessage.value = "Deleted ${ids.size} contact(s)"
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    ids.forEach { repository.restorePersonFromRecycleBin(it) }
+                }
+            }
+            snackbarMessage.value = "Moved ${ids.size} contact(s) to Recycle Bin"
         }
     }
 
-    // --- Folders ---
+    // --- Pinning ---
+    fun togglePersonPinned(personId: Long, currentPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setPersonPinned(personId, !currentPinned)
+            snackbarMessage.value = if (!currentPinned) "Contact pinned to top" else "Contact unpinned"
+        }
+    }
+
+    fun togglePersonFavorite(personId: Long, currentFavorite: Boolean) {
+        viewModelScope.launch {
+            repository.setPersonFavorite(personId, !currentFavorite)
+            snackbarMessage.value = if (!currentFavorite) "Added to favorites" else "Removed from favorites"
+        }
+    }
+
+    fun toggleDebtPinned(debtId: Long, currentPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setDebtPinned(debtId, !currentPinned)
+            snackbarMessage.value = if (!currentPinned) "Debt pinned to top" else "Debt unpinned"
+        }
+    }
+
+    fun toggleFolderPinned(folderId: Long, currentPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setFolderPinned(folderId, !currentPinned)
+            snackbarMessage.value = if (!currentPinned) "Folder pinned to top" else "Folder unpinned"
+        }
+    }
+
+    // --- Add Person without requiring debt ---
+    fun addPerson(
+        name: String,
+        phone: String = "",
+        address: String? = null,
+        folderId: Long = currentFolderId.value ?: 0L,
+        onComplete: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val id = repository.addPerson(name, phone, address, folderId)
+            snackbarMessage.value = "Contact added: $name"
+            onComplete(id)
+        }
+    }
+
+    fun updatePerson(person: PersonEntity, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updatePerson(person)
+            snackbarMessage.value = "Contact updated"
+            onComplete()
+        }
+    }
+
+    // --- Soft Delete / Recycle Bin ---
+    fun movePersonToRecycleBin(person: PersonEntity) {
+        viewModelScope.launch {
+            repository.moveToRecycleBin(person.id)
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.restorePersonFromRecycleBin(person.id)
+                }
+            }
+            snackbarMessage.value = "Contact moved to Recycle Bin"
+        }
+    }
+
+    fun moveDebtToRecycleBin(item: DebtPaybackEntity) {
+        viewModelScope.launch {
+            repository.moveDebtToRecycleBin(item.id)
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.restoreDebtFromRecycleBin(item.id)
+                }
+            }
+            snackbarMessage.value = "Entry moved to Recycle Bin"
+        }
+    }
+
+    fun deleteDebtsByIds(ids: List<Long>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.moveDebtToRecycleBin(id)
+            }
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    ids.forEach { id -> repository.restoreDebtFromRecycleBin(id) }
+                }
+            }
+            snackbarMessage.value = "${ids.size} entries moved to Recycle Bin"
+            onComplete()
+        }
+    }
+
+    fun deletePersonsByIds(ids: List<Long>, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.moveToRecycleBin(id)
+            }
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    ids.forEach { id -> repository.restorePersonFromRecycleBin(id) }
+                }
+            }
+            snackbarMessage.value = "${ids.size} contacts moved to Recycle Bin"
+            onComplete()
+        }
+    }
+
+    fun restorePersonFromRecycleBin(personId: Long) {
+        viewModelScope.launch {
+            repository.restorePersonFromRecycleBin(personId)
+            snackbarMessage.value = "Contact restored"
+        }
+    }
+
+    fun restoreDebtFromRecycleBin(debtId: Long) {
+        viewModelScope.launch {
+            repository.restoreDebtFromRecycleBin(debtId)
+            snackbarMessage.value = "Entry restored"
+        }
+    }
+
+    fun deletePersonPermanently(personId: Long) {
+        viewModelScope.launch {
+            repository.deletePersonPermanently(personId)
+            snackbarMessage.value = "Contact permanently deleted"
+        }
+    }
+
+    fun deleteDebtPermanently(debtId: Long) {
+        viewModelScope.launch {
+            repository.deleteDebtPermanently(debtId)
+            snackbarMessage.value = "Entry permanently deleted"
+        }
+    }
+
+    fun emptyRecycleBin() {
+        viewModelScope.launch {
+            repository.emptyRecycleBin()
+            snackbarMessage.value = "Recycle bin emptied"
+        }
+    }
+
+    fun undo() {
+        pendingUndoAction?.invoke()
+        pendingUndoAction = null
+        snackbarMessage.value = "Action undone"
+    }
+
+    // --- Add Debt / Payment with currency support ---
+    fun addDebt(
+        personId: Long,
+        amount: Double,
+        isIOwe: Boolean,
+        note: String?,
+        date: Long = System.currentTimeMillis(),
+        currencyCode: String? = null,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.addDebt(personId, amount, isIOwe, note, date, currencyCode)
+            snackbarMessage.value = "Debt recorded"
+            onComplete()
+        }
+    }
+
+    fun addPayment(
+        personId: Long,
+        amount: Double,
+        note: String = "Payment",
+        date: Long = System.currentTimeMillis(),
+        currencyCode: String? = null,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.addPayment(personId, amount, note, date, currencyCode)
+            snackbarMessage.value = "Payment recorded"
+            onComplete()
+        }
+    }
+
+    fun updateDebt(item: DebtPaybackEntity, onComplete: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.updateDebt(item)
+            snackbarMessage.value = "Entry updated"
+            onComplete()
+        }
+    }
+
+    fun settleAll(personId: Long) {
+        viewModelScope.launch {
+            repository.settleAll(personId)
+            snackbarMessage.value = "Settlement entry added"
+        }
+    }
+
+    fun separatePayments(personId: Long) {
+        viewModelScope.launch {
+            repository.separatePaymentsToNormalEntries(personId)
+            snackbarMessage.value = "Payments separated to individual entries"
+        }
+    }
+
+    fun resolveContactFromUri(uri: Uri): PickedContactData? {
+        return repository.resolveContactFromUri(uri)
+    }
+
+    fun updateAvatar(personId: Long, colorIndex: Int, customInitials: String?) {
+        viewModelScope.launch {
+            repository.updateAvatar(personId, colorIndex, customInitials)
+            snackbarMessage.value = "Avatar updated"
+        }
+    }
+
+    fun updateCurrency(option: CurrencyOption) {
+        viewModelScope.launch {
+            CurrencyHelper.setCurrency(getApplication(), option)
+            currency.value = option
+            snackbarMessage.value = "Currency updated to ${option.name}"
+        }
+    }
+
+    fun updateThemeOption(theme: AppThemeOption) {
+        ThemeHelper.setSelectedThemeColor(getApplication(), theme)
+        themeOption.value = theme
+    }
+
+    // --- PDF Exports ---
+    fun exportPdfForPerson(person: PersonEntity, items: List<DebtPaybackEntity>, isDetailed: Boolean = true) {
+        viewModelScope.launch {
+            try {
+                val pdfFile = PdfStatementGenerator.generateContactStatementPdf(
+                    context = getApplication(),
+                    person = person,
+                    items = items,
+                    currency = currency.value,
+                    isDetailed = isDetailed
+                )
+                PdfStatementGenerator.sharePdfFile(getApplication(), pdfFile)
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error creating PDF: ${e.message}"
+            }
+        }
+    }
+
+    fun exportAllPeoplePdf(isDetailed: Boolean = true) {
+        viewModelScope.launch {
+            try {
+                val pdfFile = PdfStatementGenerator.generateAllPeopleReportPdf(
+                    context = getApplication(),
+                    summaries = personSummaries.value,
+                    currency = currency.value,
+                    isDetailed = isDetailed
+                )
+                PdfStatementGenerator.sharePdfFile(getApplication(), pdfFile)
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error creating PDF: ${e.message}"
+            }
+        }
+    }
+
+    // --- Local & Google Drive Backups ---
+    fun refreshBackups() {
+        viewModelScope.launch {
+            localBackups.value = SqliteBackupHelper.getLocalBackups(getApplication())
+            cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(getApplication())
+            lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(getApplication())
+            relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(getApplication())
+            syncStatus.value = GoogleDriveSyncHelper.getSyncStatus(getApplication())
+        }
+    }
+
+    fun syncGoogleDriveNow() {
+        viewModelScope.launch {
+            try {
+                val file = SqliteBackupHelper.createBackup(getApplication())
+                GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
+                refreshBackups()
+                snackbarMessage.value = "Synced successfully with Google Drive"
+            } catch (e: Exception) {
+                snackbarMessage.value = "Sync error: ${e.message}"
+            }
+        }
+    }
+
+    fun exportToUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val dbFile = getApplication<Application>().getDatabasePath(AppDatabase.DB_NAME)
+                val resolver = getApplication<Application>().contentResolver
+                resolver.openOutputStream(uri)?.use { out ->
+                    dbFile.inputStream().use { input ->
+                        input.copyTo(out)
+                    }
+                }
+                GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
+                refreshBackups()
+                snackbarMessage.value = "Saved backup file successfully"
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error saving backup: ${e.message}"
+            }
+        }
+    }
+
+    fun restoreFromFile(file: File, merge: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val success = SqliteBackupHelper.restoreFromSqliteFile(getApplication(), file, merge = merge)
+                if (success) {
+                    refreshBackups()
+                    snackbarMessage.value = if (merge) "Merged database successfully" else "Restored database successfully"
+                } else {
+                    snackbarMessage.value = "Failed to restore backup"
+                }
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error restoring backup: ${e.message}"
+            }
+        }
+    }
+
+    fun restoreFromUri(uri: Uri, merge: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val success = SqliteBackupHelper.restoreFromUri(getApplication(), uri, merge = merge)
+                if (success) {
+                    refreshBackups()
+                    snackbarMessage.value = if (merge) "Merged database successfully" else "Restored database successfully"
+                } else {
+                    snackbarMessage.value = "Failed to restore backup"
+                }
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error restoring from file: ${e.message}"
+            }
+        }
+    }
+
+    fun backupToGoogleDriveDirect() {
+        syncGoogleDriveNow()
+    }
+
+    fun createLocalBackupNow() {
+        viewModelScope.launch {
+            try {
+                val file = SqliteBackupHelper.createBackup(getApplication())
+                refreshBackups()
+                snackbarMessage.value = "Backup created: ${file.name}"
+            } catch (e: Exception) {
+                snackbarMessage.value = "Backup error: ${e.message}"
+            }
+        }
+    }
+
+    fun restoreFromGoogleDriveDirect(item: CloudBackupItem, merge: Boolean = false) {
+        viewModelScope.launch {
+            try {
+                val backupFile = File(SqliteBackupHelper.getBackupDirectory(getApplication()), item.id)
+                if (backupFile.exists()) {
+                    val success = SqliteBackupHelper.restoreFromSqliteFile(getApplication(), backupFile, merge = merge)
+                    if (success) {
+                        refreshBackups()
+                        snackbarMessage.value = if (merge) "Merged cloud backup successfully" else "Restored cloud backup successfully"
+                    } else {
+                        snackbarMessage.value = "Failed to restore backup"
+                    }
+                } else {
+                    snackbarMessage.value = "Backup file not found"
+                }
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error restoring from Drive: ${e.message}"
+            }
+        }
+    }
+
+    fun setShowBalanceSummary(show: Boolean) {
+        ThemeHelper.setShowBalanceSummary(getApplication(), show)
+        showBalanceSummary.value = show
+    }
+
+    // --- Folder operations ---
     fun createFolder(name: String, colorIndex: Int = 0) {
         viewModelScope.launch {
             repository.createFolder(name, colorIndex)
@@ -235,7 +795,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Copy / Move / Paste ---
+    // Clipboard
     fun copyItem(type: String, id: Long) {
         copiedItem.value = Pair(type, id)
         snackbarMessage.value = "$type copied. Open destination and tap 'Paste Here'."
@@ -252,305 +812,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 repository.setPersonFolder(item.second, destinationFolderId)
                 snackbarMessage.value = "Contact pasted successfully"
             } else if (item.first == "FOLDER") {
-                val folder = repository.allFoldersFlow.stateIn(viewModelScope).value.find { it.id == item.second }
+                val folder = allFolders.value.find { it.id == item.second }
                 if (folder != null) {
                     repository.createFolder("${folder.name} (Copy)", folder.colorIndex)
                     snackbarMessage.value = "Folder copied"
                 }
             }
             copiedItem.value = null
-        }
-    }
-
-    // --- Settings & Themes ---
-    fun setCurrency(newCurrency: CurrencyOption) {
-        CurrencyHelper.setCurrency(getApplication(), newCurrency)
-        currency.value = newCurrency
-    }
-
-    fun setThemeColor(theme: AppThemeOption) {
-        ThemeHelper.setSelectedThemeColor(getApplication(), theme)
-        themeOption.value = theme
-    }
-
-    fun setDarkMode(mode: String) {
-        ThemeHelper.setDarkMode(getApplication(), mode)
-        darkMode.value = mode
-    }
-
-    fun setDefaultDebtType(type: String) {
-        ThemeHelper.setDefaultDebtType(getApplication(), type)
-        defaultDebtType.value = type
-    }
-
-    fun setShowBalanceSummary(show: Boolean) {
-        ThemeHelper.setShowBalanceSummary(getApplication(), show)
-        showBalanceSummary.value = show
-    }
-
-    // --- Add & Edit ---
-    fun addPerson(name: String, phone: String = "", address: String? = null, colorIndex: Int = 0, onComplete: (Long) -> Unit = {}) {
-        viewModelScope.launch {
-            val targetFolder = currentFolderId.value ?: 0L
-            val id = repository.addPerson(name, phone, address, colorIndex)
-            if (targetFolder > 0) {
-                repository.setPersonFolder(id, targetFolder)
-            }
-            snackbarMessage.value = "Added $name"
-            onComplete(id)
-        }
-    }
-
-    fun addDebt(
-        personId: Long,
-        amount: Double,
-        isIOwe: Boolean,
-        note: String?,
-        date: Long = System.currentTimeMillis(),
-        onComplete: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            repository.addDebt(personId, amount, isIOwe, note, date)
-            snackbarMessage.value = "Debt recorded"
-            onComplete()
-        }
-    }
-
-    fun addPayment(personId: Long, amount: Double, note: String = "Payment", onComplete: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.addPayment(personId, amount, note)
-            snackbarMessage.value = "Payment recorded"
-            onComplete()
-        }
-    }
-
-    fun addPaymentForDebt(personId: Long, debtId: Long, amount: Double, note: String = "Payment", onComplete: () -> Unit = {}) {
-        viewModelScope.launch {
-            val paymentNote = if (note.isBlank()) "[ref:$debtId]" else "$note [ref:$debtId]"
-            repository.addPayment(personId, amount, paymentNote)
-            snackbarMessage.value = "Payment recorded for debt"
-            onComplete()
-        }
-    }
-
-    fun settleAll(personId: Long) {
-        viewModelScope.launch {
-            repository.settleAll(personId)
-            snackbarMessage.value = "Balance settled to 0"
-        }
-    }
-
-    fun separatePaymentsToNormalEntries(personId: Long) {
-        viewModelScope.launch {
-            repository.separatePaymentsToNormalEntries(personId)
-            snackbarMessage.value = "Payments separated to standard entries"
-        }
-    }
-
-    fun updateDebt(item: DebtPaybackEntity) {
-        viewModelScope.launch {
-            repository.updateDebt(item)
-            snackbarMessage.value = "Entry updated"
-        }
-    }
-
-    fun updateDebt(
-        item: DebtPaybackEntity,
-        amount: Double,
-        isIOwe: Boolean,
-        note: String?,
-        date: Long
-    ) {
-        viewModelScope.launch {
-            val finalAmount = if (isIOwe) -kotlin.math.abs(amount) else kotlin.math.abs(amount)
-            repository.updateDebt(
-                item.copy(
-                    amount = finalAmount,
-                    note = note,
-                    date = date
-                )
-            )
-            snackbarMessage.value = "Entry updated"
-        }
-    }
-
-    fun deleteItem(item: DebtPaybackEntity) {
-        viewModelScope.launch {
-            repository.deleteItem(item)
-            snackbarMessage.value = "Deleted entry"
-        }
-    }
-
-    fun deleteDebtsByIds(ids: List<Long>, onComplete: () -> Unit = {}) {
-        viewModelScope.launch {
-            repository.deleteDebtsByIds(ids)
-            snackbarMessage.value = "Deleted ${ids.size} entries"
-            onComplete()
-        }
-    }
-
-    fun resolveContactFromUri(uri: Uri): Pair<String, String>? {
-        return repository.resolveContactFromUri(uri)
-    }
-
-    fun updateAvatar(personId: Long, colorIndex: Int, customInitials: String?) {
-        viewModelScope.launch {
-            repository.updateAvatar(personId, colorIndex, customInitials)
-            snackbarMessage.value = "Avatar updated"
-        }
-    }
-
-    fun updatePersonAvatar(personId: Long, colorIndex: Int, customInitials: String?) {
-        updateAvatar(personId, colorIndex, customInitials)
-    }
-
-    fun updateCurrency(option: CurrencyOption) {
-        viewModelScope.launch {
-            CurrencyHelper.setCurrency(getApplication(), option)
-            currency.value = option
-            snackbarMessage.value = "Currency updated to ${option.name}"
-        }
-    }
-
-    fun updateThemeOption(theme: AppThemeOption) {
-        ThemeHelper.setSelectedThemeColor(getApplication(), theme)
-        themeOption.value = theme
-    }
-
-    fun deletePerson(person: PersonEntity) {
-        viewModelScope.launch {
-            repository.deletePerson(person)
-            snackbarMessage.value = "Deleted ${person.name}"
-        }
-    }
-
-    fun exportPdfForPerson(person: PersonEntity, items: List<DebtPaybackEntity>) {
-        viewModelScope.launch {
-            try {
-                val pdfFile = com.example.util.PdfStatementGenerator.generateContactStatementPdf(
-                    context = getApplication(),
-                    person = person,
-                    items = items,
-                    currency = currency.value
-                )
-                com.example.util.PdfStatementGenerator.sharePdfFile(getApplication(), pdfFile)
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error creating PDF: ${e.message}"
-            }
-        }
-    }
-
-    // --- Local & Google Drive Backups ---
-    fun refreshBackups() {
-        viewModelScope.launch {
-            localBackups.value = SqliteBackupHelper.getLocalBackups(getApplication())
-            cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(getApplication())
-            lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(getApplication())
-            relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(getApplication())
-            syncStatus.value = GoogleDriveSyncHelper.getSyncStatus(getApplication())
-        }
-    }
-
-    fun createLocalBackupNow() {
-        viewModelScope.launch {
-            try {
-                val file = SqliteBackupHelper.createBackup(getApplication())
-                refreshBackups()
-                snackbarMessage.value = "Created backup: ${file.name}"
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error creating backup: ${e.message}"
-            }
-        }
-    }
-
-    fun restoreFromSqliteFile(file: File, merge: Boolean = false, restoreSettings: Boolean = true) {
-        viewModelScope.launch {
-            try {
-                val success = SqliteBackupHelper.restoreFromSqliteFile(getApplication(), file, merge = merge, restoreSettings = restoreSettings)
-                if (success) {
-                    refreshBackups()
-                    val modeText = if (merge) "merged" else "replaced"
-                    snackbarMessage.value = "Restored database ($modeText) from ${file.name}"
-                } else {
-                    snackbarMessage.value = "Failed to restore backup"
-                }
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error: ${e.message}"
-            }
-        }
-    }
-
-    fun restoreFromFile(file: File, merge: Boolean = false, restoreSettings: Boolean = true) {
-        restoreFromSqliteFile(file, merge, restoreSettings)
-    }
-
-    fun restoreFromUri(uri: Uri, merge: Boolean = false, restoreSettings: Boolean = true) {
-        viewModelScope.launch {
-            try {
-                val success = SqliteBackupHelper.restoreFromAnyUri(getApplication(), uri, merge = merge, restoreSettings = restoreSettings)
-                if (success) {
-                    refreshBackups()
-                    GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
-                    val modeText = if (merge) "merged" else "replaced"
-                    snackbarMessage.value = "Database restored ($modeText) successfully"
-                } else {
-                    snackbarMessage.value = "Failed to restore database"
-                }
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error reading backup: ${e.message}"
-            }
-        }
-    }
-
-    // Google Drive direct cloud backup
-    fun backupToGoogleDriveDirect() {
-        viewModelScope.launch {
-            try {
-                val json = SqliteBackupHelper.exportToJsonString(getApplication())
-                val cloudItem = GoogleDriveSyncHelper.saveCloudBackup(getApplication(), json)
-                GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
-                refreshBackups()
-                snackbarMessage.value = "Cloud backup saved to Google Drive: ${cloudItem.name}"
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error syncing to Google Drive: ${e.message}"
-            }
-        }
-    }
-
-    // Google Drive direct cloud restore
-    fun restoreFromGoogleDriveDirect(backupItem: CloudBackupItem, merge: Boolean = false) {
-        viewModelScope.launch {
-            try {
-                val success = SqliteBackupHelper.restoreFromJsonString(getApplication(), backupItem.contentJson, merge = merge)
-                if (success) {
-                    refreshBackups()
-                    GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
-                    val modeText = if (merge) "merged" else "replaced"
-                    snackbarMessage.value = "Cloud backup restored ($modeText) from Google Drive"
-                } else {
-                    snackbarMessage.value = "Failed to restore cloud backup"
-                }
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error: ${e.message}"
-            }
-        }
-    }
-
-    fun exportToUri(uri: Uri) {
-        viewModelScope.launch {
-            try {
-                val tempBackup = SqliteBackupHelper.createBackup(getApplication())
-                getApplication<Application>().contentResolver.openOutputStream(uri)?.use { output ->
-                    java.io.FileInputStream(tempBackup).use { input ->
-                        input.copyTo(output)
-                    }
-                }
-                GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
-                refreshBackups()
-                snackbarMessage.value = "Backup exported to chosen file"
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error exporting backup: ${e.message}"
-            }
         }
     }
 

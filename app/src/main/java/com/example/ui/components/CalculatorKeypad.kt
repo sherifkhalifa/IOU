@@ -1,18 +1,29 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,13 +38,14 @@ import java.text.DecimalFormat
 fun CalculatorKeypad(
     amountText: String,
     onAmountChange: (String) -> Unit,
+    onDone: () -> Unit = {},
+    onClose: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     fun evaluateExpression(expr: String): String {
         try {
             val cleaned = expr.trim()
             if (cleaned.isEmpty()) return "0"
-            // Simple binary operation evaluation (e.g. 50 + 20, 100 - 30, 20 * 5, 100 / 4)
             val operators = listOf("+", "-", "×", "÷", "*", "/")
             val op = operators.firstOrNull { cleaned.contains(it) && !cleaned.startsWith("-") }
                 ?: if (cleaned.startsWith("-")) {
@@ -79,6 +91,8 @@ fun CalculatorKeypad(
             "=" -> {
                 val evaluated = evaluateExpression(amountText)
                 onAmountChange(evaluated)
+                // Press equal in calculator means done and hide it!
+                onDone()
             }
             "+", "-", "×", "÷" -> {
                 if (amountText.isNotEmpty() && !amountText.endsWith("+") && !amountText.endsWith("-") && !amountText.endsWith("×") && !amountText.endsWith("÷")) {
@@ -93,7 +107,6 @@ fun CalculatorKeypad(
                 }
             }
             else -> {
-                // Digits 0-9
                 if (amountText == "0" && key != ".") {
                     onAmountChange(key)
                 } else {
@@ -103,27 +116,72 @@ fun CalculatorKeypad(
         }
     }
 
-    val rows = listOf(
-        listOf("7", "8", "9", "÷"),
-        listOf("4", "5", "6", "×"),
-        listOf("1", "2", "3", "-"),
-        listOf("C", "0", ".", "+"),
-        listOf("⌫", "=")
-    )
-
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
+        // Top Action Bar with Done and Close buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (amountText.isNotBlank()) amountText else "0.00",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Close", fontSize = 13.sp)
+                }
+
+                Button(
+                    onClick = {
+                        val evaluated = evaluateExpression(amountText)
+                        onAmountChange(evaluated)
+                        onDone()
+                    },
+                    modifier = Modifier.height(36.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = "Done", modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Done", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        val rows = listOf(
+            listOf("7", "8", "9", "÷"),
+            listOf("4", "5", "6", "×"),
+            listOf("1", "2", "3", "-"),
+            listOf("C", "0", ".", "+"),
+            listOf("⌫", "=")
+        )
+
         rows.forEach { row ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 row.forEach { label ->
-                    val weight = if (row.size == 2) 1f else 1f
                     val isOperator = label in listOf("÷", "×", "-", "+", "=")
                     val isAction = label in listOf("C", "⌫")
 
@@ -143,19 +201,19 @@ fun CalculatorKeypad(
 
                     Surface(
                         modifier = Modifier
-                            .weight(weight)
-                            .height(46.dp)
+                            .weight(1f)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onKeyClick(label) },
                         color = bgColor,
                         shape = RoundedCornerShape(8.dp),
-                        tonalElevation = 1.dp,
-                        shadowElevation = 0.5.dp
+                        tonalElevation = 2.dp,
+                        shadowElevation = 1.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = label,
-                                fontSize = 18.sp,
+                                fontSize = if (label == "=") 22.sp else 18.sp,
                                 fontWeight = if (isOperator || isAction) FontWeight.Bold else FontWeight.SemiBold,
                                 color = textColor
                             )

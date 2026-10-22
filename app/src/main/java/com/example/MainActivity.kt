@@ -19,9 +19,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.ui.DebtViewModel
+import com.example.ui.screens.AddDebtScreen
+import com.example.ui.screens.AddPaymentScreen
+import com.example.ui.screens.AddPersonScreen
+import com.example.ui.screens.AdvancedSearchScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.ContactDetailScreen
+import com.example.ui.screens.EditDebtScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.RecycleBinScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MyApplicationTheme
 import com.example.util.GoogleDriveSyncHelper
@@ -31,6 +37,12 @@ sealed interface Screen {
     data object Home : Screen
     data class ContactDetail(val contactId: Long) : Screen
     data object Settings : Screen
+    data class AddPerson(val prefilledFolderId: Long? = null) : Screen
+    data class AddDebt(val preselectedPersonId: Long? = null) : Screen
+    data class EditDebt(val debtId: Long) : Screen
+    data class AddPayment(val personId: Long, val targetDebtId: Long? = null) : Screen
+    data object RecycleBin : Screen
+    data object AdvancedSearch : Screen
 }
 
 class MainActivity : ComponentActivity() {
@@ -49,7 +61,10 @@ class MainActivity : ComponentActivity() {
             val isLockEnabled = remember { ThemeHelper.isAppLockEnabled(this@MainActivity) }
             var isUnlocked by remember { mutableStateOf(!isLockEnabled) }
 
-            MyApplicationTheme {
+            val darkMode by viewModel.darkMode.collectAsState()
+            val themeOption by viewModel.themeOption.collectAsState()
+
+            MyApplicationTheme(darkMode = darkMode, themeOption = themeOption) {
                 if (!isUnlocked) {
                     AppLockScreen(
                         onUnlockSuccess = {
@@ -57,8 +72,20 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 } else {
-                    var currentScreen by remember { mutableStateOf<Screen>(Screen.Home) }
-                    var screenBeforeSettings by remember { mutableStateOf<Screen>(Screen.Home) }
+                    var screenStack by remember { mutableStateOf<List<Screen>>(listOf(Screen.Home)) }
+                    val currentScreen = screenStack.lastOrNull() ?: Screen.Home
+
+                    fun navigateTo(screen: Screen) {
+                        screenStack = screenStack + screen
+                    }
+
+                    fun navigateBack() {
+                        if (screenStack.size > 1) {
+                            screenStack = screenStack.dropLast(1)
+                        } else {
+                            finish()
+                        }
+                    }
 
                     val snackbarHostState = remember { SnackbarHostState() }
                     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
@@ -74,37 +101,93 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                         snackbarHost = { SnackbarHost(snackbarHostState) }
                     ) { innerPadding ->
-                        when (val screen = currentScreen) {
+                        when (currentScreen) {
                             is Screen.Home -> {
                                 HomeScreen(
                                     viewModel = viewModel,
                                     onNavigateToContact = { id ->
-                                        currentScreen = Screen.ContactDetail(id)
+                                        navigateTo(Screen.ContactDetail(id))
+                                    },
+                                    onNavigateToAddPerson = {
+                                        navigateTo(Screen.AddPerson(viewModel.currentFolderId.value))
+                                    },
+                                    onNavigateToRecycleBin = {
+                                        navigateTo(Screen.RecycleBin)
+                                    },
+                                    onNavigateToAdvancedSearch = {
+                                        navigateTo(Screen.AdvancedSearch)
                                     },
                                     onNavigateToSettings = {
-                                        screenBeforeSettings = Screen.Home
-                                        currentScreen = Screen.Settings
+                                        navigateTo(Screen.Settings)
                                     }
                                 )
                             }
                             is Screen.ContactDetail -> {
                                 ContactDetailScreen(
-                                    contactId = screen.contactId,
+                                    contactId = currentScreen.contactId,
                                     viewModel = viewModel,
-                                    onNavigateBack = {
-                                        currentScreen = Screen.Home
+                                    onNavigateBack = { navigateBack() },
+                                    onNavigateToAddDebt = { personId ->
+                                        navigateTo(Screen.AddDebt(personId))
+                                    },
+                                    onNavigateToEditDebt = { debtId ->
+                                        navigateTo(Screen.EditDebt(debtId))
+                                    },
+                                    onNavigateToAddPayment = { personId, debtId ->
+                                        navigateTo(Screen.AddPayment(personId, debtId))
                                     },
                                     onNavigateToSettings = {
-                                        screenBeforeSettings = screen
-                                        currentScreen = Screen.Settings
+                                        navigateTo(Screen.Settings)
                                     }
                                 )
                             }
                             is Screen.Settings -> {
                                 SettingsScreen(
                                     viewModel = viewModel,
-                                    onNavigateBack = {
-                                        currentScreen = screenBeforeSettings
+                                    onNavigateBack = { navigateBack() }
+                                )
+                            }
+                            is Screen.AddPerson -> {
+                                AddPersonScreen(
+                                    viewModel = viewModel,
+                                    prefilledFolderId = currentScreen.prefilledFolderId,
+                                    onNavigateBack = { navigateBack() }
+                                )
+                            }
+                            is Screen.AddDebt -> {
+                                AddDebtScreen(
+                                    viewModel = viewModel,
+                                    preselectedPersonId = currentScreen.preselectedPersonId,
+                                    onNavigateBack = { navigateBack() }
+                                )
+                            }
+                            is Screen.EditDebt -> {
+                                EditDebtScreen(
+                                    debtId = currentScreen.debtId,
+                                    viewModel = viewModel,
+                                    onNavigateBack = { navigateBack() }
+                                )
+                            }
+                            is Screen.AddPayment -> {
+                                AddPaymentScreen(
+                                    personId = currentScreen.personId,
+                                    targetDebtId = currentScreen.targetDebtId,
+                                    viewModel = viewModel,
+                                    onNavigateBack = { navigateBack() }
+                                )
+                            }
+                            is Screen.RecycleBin -> {
+                                RecycleBinScreen(
+                                    viewModel = viewModel,
+                                    onNavigateBack = { navigateBack() }
+                                )
+                            }
+                            is Screen.AdvancedSearch -> {
+                                AdvancedSearchScreen(
+                                    viewModel = viewModel,
+                                    onNavigateBack = { navigateBack() },
+                                    onNavigateToContact = { id ->
+                                        navigateTo(Screen.ContactDetail(id))
                                     }
                                 )
                             }

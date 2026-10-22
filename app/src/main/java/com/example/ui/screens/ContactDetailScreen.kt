@@ -2,16 +2,20 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,27 +25,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,18 +55,24 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,23 +83,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DebtPaybackEntity
+import com.example.data.model.PersonEntity
 import com.example.ui.DebtViewModel
-import com.example.ui.components.AddDebtBottomSheet
-import com.example.ui.components.AddPaymentDialog
-import com.example.ui.components.ContactOptionsSheet
+import com.example.ui.FilterOption
+import com.example.ui.SortOption
 import com.example.ui.components.CustomizeAvatarDialog
 import com.example.ui.components.DebtDetailViewDialog
-import com.example.ui.components.EditDebtBottomSheet
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -97,6 +108,9 @@ fun ContactDetailScreen(
     contactId: Long,
     viewModel: DebtViewModel,
     onNavigateBack: () -> Unit,
+    onNavigateToAddDebt: (personId: Long) -> Unit,
+    onNavigateToEditDebt: (debtId: Long) -> Unit,
+    onNavigateToAddPayment: (personId: Long, debtId: Long?) -> Unit,
     onNavigateToSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -104,76 +118,46 @@ fun ContactDetailScreen(
     val currency by viewModel.currency.collectAsState()
     val personSummaries by viewModel.personSummaries.collectAsState()
     val themeOption by viewModel.themeOption.collectAsState()
+    val swipeEnabled by viewModel.swipeActionsEnabled.collectAsState()
 
     val summary = personSummaries.find { it.person.id == contactId }
     val person = summary?.person
-    val items = summary?.items ?: emptyList()
+    val allPersonItems = summary?.activeItems ?: emptyList()
 
-    // Dialog & Sheet States
-    var showAddDebtSheet by remember { mutableStateOf(false) }
+    // Dialog & View States
     var itemToView by remember { mutableStateOf<DebtPaybackEntity?>(null) }
-    var itemToEdit by remember { mutableStateOf<DebtPaybackEntity?>(null) }
-    var itemToDelete by remember { mutableStateOf<DebtPaybackEntity?>(null) }
-    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
-    var selectedDebtForPayment by remember { mutableStateOf<DebtPaybackEntity?>(null) }
-    var showContactOptions by remember { mutableStateOf(false) }
+    var itemToDeleteConfirm by remember { mutableStateOf<DebtPaybackEntity?>(null) }
     var showAvatarCustomization by remember { mutableStateOf(false) }
-    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showPdfDialog by remember { mutableStateOf(false) }
 
-    // Multi-select mode
+    // Multi-Select inside contact
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var lastSelectedIndex by remember { mutableStateOf<Int?>(null) }
 
-    // Collapsible Payments Grouping
-    val refRegex = remember { Regex("\\[ref:(\\d+)\\]") }
-    val childPayments = remember(items) {
-        items.filter { it.note != null && refRegex.containsMatchIn(it.note) }
-    }
-    val parentPaymentsMap = remember(items) {
-        childPayments.groupBy {
-            refRegex.find(it.note!!)?.groupValues?.get(1)?.toLongOrNull()
-        }
-    }
-    val childPaymentIds = remember(childPayments) { childPayments.map { it.id }.toSet() }
-    val visibleItems = remember(items, childPaymentIds) {
-        items.filter { !childPaymentIds.contains(it.id) }
-    }
-
-    // Filter Chips: ALL, THEY_OWE, I_OWE, WITH_PAYMENTS
-    var currentFilter by remember { mutableStateOf("ALL") }
-    val filteredDisplayItems = remember(visibleItems, currentFilter, parentPaymentsMap) {
-        when (currentFilter) {
-            "THEY_OWE" -> visibleItems.filter { it.amount > 0 }
-            "I_OWE" -> visibleItems.filter { it.amount < 0 }
-            "WITH_PAYMENTS" -> visibleItems.filter { parentPaymentsMap.containsKey(it.id) }
-            else -> visibleItems
-        }
-    }
-
-    // Search state
+    // In-contact search (searches debts only)
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
-    val searchFilteredItems = remember(filteredDisplayItems, searchQuery) {
-        if (searchQuery.isBlank()) filteredDisplayItems
-        else {
-            val q = searchQuery.trim().lowercase()
-            filteredDisplayItems.filter { item ->
-                val noteMatch = item.note?.lowercase()?.contains(q) == true
-                val amtMatch = kotlin.math.abs(item.amount).toString().contains(q)
-                val idMatch = item.id.toString() == q || "#${item.id}" == q
-                noteMatch || amtMatch || idMatch
-            }
-        }
-    }
+    // In-contact filter and sort
+    var showFilterSortDialog by remember { mutableStateOf(false) }
+    var contactFilter by remember { mutableStateOf(FilterOption.ALL) }
+    var contactSort by remember { mutableStateOf(SortOption.DATE_DESC) }
 
-    // Collapsed by default as requested: "collapse as default and + when I click + I see the detailed payments"
+    // Collapsible breakdown state in balance card
+    var isBreakdownExpanded by remember { mutableStateOf(false) }
+
+    // Collapsible portion payments per debt
     var expandedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+
+    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
     BackHandler {
         if (isSelectionMode) {
             isSelectionMode = false
             selectedDebtIds = emptySet()
+            lastSelectedIndex = null
         } else if (isSearchActive) {
             isSearchActive = false
             searchQuery = ""
@@ -182,217 +166,257 @@ fun ContactDetailScreen(
         }
     }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
-    val primaryBlue = themeOption.primaryColor
-    val activeRed = Color(0xFFFF5252)
+    // Separate main debts vs partial payments [ref:id]
+    val refRegex = remember { Regex("\\[ref:(\\d+)\\]") }
+    val paymentsByParentDebt = remember(allPersonItems) {
+        val map = mutableMapOf<Long, MutableList<DebtPaybackEntity>>()
+        allPersonItems.forEach { item ->
+            val match = item.note?.let { refRegex.find(it) }
+            if (match != null) {
+                val parentId = match.groupValues[1].toLongOrNull()
+                if (parentId != null) {
+                    map.getOrPut(parentId) { mutableListOf() }.add(item)
+                }
+            }
+        }
+        map
+    }
+
+    // Main display items (excluding partial payment children)
+    val displayItems = remember(allPersonItems) {
+        allPersonItems.filter { item ->
+            val match = item.note?.let { refRegex.find(it) }
+            match == null
+        }
+    }
+
+    // Filter and Sort display items
+    val filteredDisplayItems = remember(displayItems, searchQuery, contactFilter, contactSort) {
+        val q = searchQuery.trim().lowercase()
+        var list = displayItems.filter { item ->
+            if (q.isEmpty()) true else {
+                val note = item.note?.lowercase() ?: ""
+                val amt = item.amount.toString()
+                val idStr = item.id.toString()
+                note.contains(q) || amt.contains(q) || idStr.contains(q)
+            }
+        }
+
+        list = when (contactFilter) {
+            FilterOption.ALL -> list
+            FilterOption.THEY_OWE -> list.filter { (it.isDebt == 1 && it.amount > 0) || (it.isDebt == 0 && it.amount < 0) }
+            FilterOption.I_OWE -> list.filter { (it.isDebt == 1 && it.amount < 0) || (it.isDebt == 0 && it.amount > 0) }
+            FilterOption.WITH_PAYMENTS -> list.filter { (paymentsByParentDebt[it.id]?.size ?: 0) > 0 }
+            FilterOption.SETTLED -> list.filter { item ->
+                val payments = paymentsByParentDebt[item.id] ?: emptyList()
+                val totalPaid = payments.sumOf { abs(it.amount) }
+                abs(item.amount) - totalPaid <= 0.001
+            }
+        }
+
+        when (contactSort) {
+            SortOption.DATE_DESC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenByDescending { it.date })
+            SortOption.DATE_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { it.date })
+            SortOption.AMOUNT_DESC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenByDescending { abs(it.amount) })
+            SortOption.AMOUNT_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { abs(it.amount) })
+            SortOption.NAME_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { it.note ?: "" })
+            SortOption.NAME_DESC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenByDescending { it.note ?: "" })
+        }
+    }
+
+    // Helper for toolbar button with long-press tooltip
+    @Composable
+    fun ToolbarIconButton(
+        icon: ImageVector,
+        description: String,
+        onClick: () -> Unit
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { Toast.makeText(context, description, Toast.LENGTH_SHORT).show() }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(imageVector = icon, contentDescription = description, tint = Color.White)
+        }
+    }
+
+    val primaryColor = themeOption.primaryColor
+    val avatarColor = AvatarColors.getColor(person?.profileImgColorIndex ?: 0)
+    val initials = AvatarColors.getInitials(person?.name ?: "", person?.address)
 
     Scaffold(
         topBar = {
-            if (isSelectionMode) {
-                // Selection Mode Top App Bar
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "${selectedDebtIds.size} selected",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = {
-                            isSelectionMode = false
-                            selectedDebtIds = emptySet()
-                        }) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Close Selection", tint = Color.White)
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = {
-                            val allIds = items.map { it.id }.toSet()
-                            selectedDebtIds = if (selectedDebtIds.size == allIds.size) emptySet() else allIds
-                            if (selectedDebtIds.isEmpty()) isSelectionMode = false
-                        }) {
-                            Icon(imageVector = Icons.Default.SelectAll, contentDescription = "Select All", tint = Color.White)
-                        }
-
-                        // If single selection: allow "Add Payment", "Edit", "Delete"
-                        // If multiselect (>1): NO option to add payment, only Delete!
-                        if (selectedDebtIds.size == 1) {
-                            val singleId = selectedDebtIds.first()
-                            val singleItem = items.find { it.id == singleId }
-                            if (singleItem != null) {
-                                IconButton(onClick = {
-                                    selectedDebtForPayment = singleItem
-                                    isSelectionMode = false
-                                    selectedDebtIds = emptySet()
-                                }) {
-                                    Icon(imageVector = Icons.Default.Payment, contentDescription = "Add Payment", tint = Color.White)
-                                }
-                                IconButton(onClick = {
-                                    itemToEdit = singleItem
-                                    isSelectionMode = false
-                                    selectedDebtIds = emptySet()
-                                }) {
-                                    Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
-                                }
-                            }
-                        }
-
-                        IconButton(onClick = {
-                            showBatchDeleteConfirm = true
-                        }) {
-                            Icon(imageVector = Icons.Default.Delete, contentDescription = "Delete", tint = Color.White)
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF1E293B),
-                        titleContentColor = Color.White
-                    )
-                )
-            } else {
-                // Normal Top App Bar
-                TopAppBar(
-                    title = {
-                        if (person != null) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.combinedClickable(
-                                    onClick = {},
-                                    onLongClick = { showContactOptions = true }
-                                )
-                            ) {
-                                val avatarColor = AvatarColors.getColor(person.profileImgColorIndex)
-                                val initials = AvatarColors.getInitials(person.name, person.address)
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(avatarColor),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = initials,
-                                        color = Color.White,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = person.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 18.sp,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = "Hold for options",
-                                        fontSize = 11.sp,
-                                        color = Color.White.copy(alpha = 0.75f)
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onNavigateBack) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                        }
-                    },
-                    actions = {
-                        // Search button inside contact
-                        IconButton(onClick = { isSearchActive = !isSearchActive }) {
-                            Icon(
-                                imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
-                                contentDescription = "Search debts",
-                                tint = Color.White
-                            )
-                        }
-
-                        // Small PDF Report Icon on top
-                        IconButton(onClick = {
-                            if (person != null) {
-                                viewModel.exportPdfForPerson(person, items)
-                            }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.PictureAsPdf,
-                                contentDescription = "Create PDF Report",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        // Call action if phone is provided
-                        if (person != null && !person.phone.isNullOrBlank()) {
-                            IconButton(onClick = {
-                                val intent = Intent(Intent.ACTION_DIAL).apply {
-                                    data = Uri.parse("tel:${person.phone}")
-                                }
-                                context.startActivity(intent)
-                            }) {
-                                Icon(imageVector = Icons.Default.Call, contentDescription = "Call", tint = Color.White)
-                            }
-                        }
-
-                        // Top 3-dot overflow menu
-                        IconButton(onClick = { showOverflowMenu = true }) {
-                            Icon(imageVector = Icons.Default.MoreVert, contentDescription = "More", tint = Color.White)
-                        }
-
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false }
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { showAvatarCustomization = true }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(avatarColor),
+                            contentAlignment = Alignment.Center
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onNavigateToSettings()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settle All Balance to 0") },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    viewModel.settleAll(contactId)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Separate Payments to Normal Entries") },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    viewModel.separatePaymentsToNormalEntries(contactId)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Customize Avatar") },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showAvatarCustomization = true
-                                }
+                            Text(
+                                text = initials.ifBlank { "•" },
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = primaryBlue,
-                        titleContentColor = Color.White
-                    )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = person?.name ?: "Contact",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    color = Color.White,
+                                    maxLines = 1
+                                )
+                                if (person?.isPinned == true) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(Icons.Default.PushPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                }
+                            }
+                            if (!person?.phone.isNullOrBlank()) {
+                                Text(
+                                    text = person.phone,
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    }
+                },
+                actions = {
+                    // Call button if phone exists
+                    if (!person?.phone.isNullOrBlank()) {
+                        ToolbarIconButton(icon = Icons.Default.Call, description = "Call contact") {
+                            try {
+                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${person.phone}"))
+                                context.startActivity(intent)
+                            } catch (_: Exception) {}
+                        }
+                    }
+
+                    // Search button at top in every contact (searches debts only!)
+                    ToolbarIconButton(
+                        icon = if (isSearchActive) Icons.Default.Clear else Icons.Default.Search,
+                        description = "Search debts inside this contact"
+                    ) {
+                        isSearchActive = !isSearchActive
+                        if (!isSearchActive) searchQuery = ""
+                    }
+
+                    // Filter & Sort
+                    ToolbarIconButton(icon = Icons.Default.FilterList, description = "Filter & Sort debts") {
+                        showFilterSortDialog = true
+                    }
+
+                    // PDF Statement
+                    ToolbarIconButton(icon = Icons.Default.PictureAsPdf, description = "Export PDF Statement") {
+                        showPdfDialog = true
+                    }
+
+                    // 3-Dots Menu
+                    ToolbarIconButton(icon = Icons.Default.MoreVert, description = "More options") {
+                        showMenu = true
+                    }
+
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Record Partial Payment") },
+                            leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onNavigateToAddPayment(contactId, null)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (person?.isPinned == true) "Unpin Contact" else "Pin Contact to Top") },
+                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                if (person != null) viewModel.togglePersonPinned(person.id, person.isPinned)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (person?.isFavorite == true) "Remove from Favorites" else "Add to Favorites") },
+                            onClick = {
+                                showMenu = false
+                                if (person != null) viewModel.togglePersonFavorite(person.id, person.isFavorite)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settle All (Zero Balance)") },
+                            onClick = {
+                                showMenu = false
+                                viewModel.settleAll(contactId)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Separate Partial Payments") },
+                            onClick = {
+                                showMenu = false
+                                viewModel.separatePayments(contactId)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Customize Avatar") },
+                            onClick = {
+                                showMenu = false
+                                showAvatarCustomization = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Settings & Themes") },
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                onNavigateToSettings()
+                            }
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = primaryColor,
+                    titleContentColor = Color.White
                 )
-            }
+            )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddDebtSheet = true },
-                containerColor = activeRed,
+            // Replace plus button with explicit "Add Debt" ExtendedFloatingActionButton!
+            ExtendedFloatingActionButton(
+                onClick = {
+                    if (isSelectionMode) {
+                        isSelectionMode = false
+                        selectedDebtIds = emptySet()
+                    }
+                    onNavigateToAddDebt(contactId)
+                },
+                icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                text = { Text("Add Debt", fontWeight = FontWeight.Bold) },
+                containerColor = primaryColor,
                 contentColor = Color.White,
-                shape = CircleShape
-            ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Add Debt", modifier = Modifier.size(28.dp))
-            }
+                shape = RoundedCornerShape(16.dp)
+            )
         }
     ) { innerPadding ->
         Column(
@@ -400,17 +424,17 @@ fun ContactDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // In-Contact Search Bar (Search inside this contact only)
+            // In-Contact Search Bar (searches debts only)
             AnimatedVisibility(visible = isSearchActive) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    color = MaterialTheme.colorScheme.surface,
                     shadowElevation = 2.dp
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search debts (description, amount, #id)...") },
+                        placeholder = { Text("Search debts by note, #ID, amount...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -421,216 +445,292 @@ fun ContactDetailScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
                 }
             }
 
-            // Net Balance Header Bar in light grey
-            val net = summary?.netBalance ?: 0.0
-            val isTheyOwe = net > 0
-            val isIOwe = net < 0
-            val absNet = kotlin.math.abs(net)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFE8ECEF))
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Row(
+            // Selection Bar
+            if (isSelectionMode) {
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    tonalElevation = 4.dp
                 ) {
-                    Column {
-                        Text(
-                            text = "Net Balance",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF64748B)
-                        )
-                        val textSign = if (isTheyOwe) "+" else if (isIOwe) "-" else ""
-                        val textColor = if (isTheyOwe) Color(0xFF16A34A) else if (isIOwe) Color(0xFFDC2626) else Color(0xFF334155)
-                        Text(
-                            text = if (net == 0.0) "All settled" else "$textSign${CurrencyHelper.formatAmount(absNet, currency)}",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = textColor
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = when {
-                            isTheyOwe -> Color(0xFFDCFCE7)
-                            isIOwe -> Color(0xFFFFE4E6)
-                            else -> Color(0xFFF1F5F9)
-                        }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = when {
-                                isTheyOwe -> "they owe you"
-                                isIOwe -> "you owe them"
-                                else -> "0.00"
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            fontSize = 13.sp,
+                            text = "${selectedDebtIds.size} selected (Long press to range select)",
                             fontWeight = FontWeight.Bold,
-                            color = when {
-                                isTheyOwe -> Color(0xFF15803D)
-                                isIOwe -> Color(0xFFB91C1C)
-                                else -> Color(0xFF475569)
-                            }
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                selectedDebtIds = filteredDisplayItems.map { it.id }.toSet()
+                            }) {
+                                Text("Select All", fontSize = 12.sp)
+                            }
+                            IconButton(onClick = {
+                                viewModel.deleteDebtsByIds(selectedDebtIds.toList()) {
+                                    isSelectionMode = false
+                                    selectedDebtIds = emptySet()
+                                }
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                            }
+                            TextButton(onClick = {
+                                isSelectionMode = false
+                                selectedDebtIds = emptySet()
+                            }) {
+                                Text("Done", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
 
-            // Filter Chips Bar above entries (All, They Owe, I Owe, With Payments)
-            Row(
+            // Net Balance Header with Collapsible Breakdown (Total Received, Total Sent, Net Balance)
+            Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF8FAFC))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .clickable { isBreakdownExpanded = !isBreakdownExpanded },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             ) {
-                FilterChip(
-                    selected = currentFilter == "ALL",
-                    onClick = { currentFilter = "ALL" },
-                    label = { Text("All (${visibleItems.size})", fontSize = 12.sp) }
-                )
-                FilterChip(
-                    selected = currentFilter == "THEY_OWE",
-                    onClick = { currentFilter = "THEY_OWE" },
-                    label = { Text("They Owe", fontSize = 12.sp) }
-                )
-                FilterChip(
-                    selected = currentFilter == "I_OWE",
-                    onClick = { currentFilter = "I_OWE" },
-                    label = { Text("I Owe", fontSize = 12.sp) }
-                )
-                FilterChip(
-                    selected = currentFilter == "WITH_PAYMENTS",
-                    onClick = { currentFilter = "WITH_PAYMENTS" },
-                    label = { Text("With Payments (${parentPaymentsMap.size})", fontSize = 12.sp) }
-                )
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("NET BALANCE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val net = summary?.netBalance ?: 0.0
+                            val balanceText = summary?.formatBalancesSummary(currency) ?: "0.00 ${currency.symbol}"
+                            Text(
+                                text = balanceText,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (net > 0) Color(0xFF16A34A) else if (net < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (isBreakdownExpanded) "Hide Details" else "View Details",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = if (isBreakdownExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    // Collapsible breakdown line with Total Received and Total Sent
+                    AnimatedVisibility(visible = isBreakdownExpanded) {
+                        Column(modifier = Modifier.padding(top = 10.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val sentMap = summary?.totalSentByCurrency ?: emptyMap()
+                            val recvMap = summary?.totalReceivedByCurrency ?: emptyMap()
+                            val allCurrencies = (sentMap.keys + recvMap.keys).toSet().ifEmpty { setOf("DEFAULT") }
+
+                            allCurrencies.forEach { code ->
+                                val curr = if (code != "DEFAULT") CurrencyHelper.getOptionByCode(code) else currency
+                                val sent = sentMap[code] ?: 0.0
+                                val recv = recvMap[code] ?: 0.0
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Total Given / Owed to you:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("+${CurrencyHelper.formatAmount(sent, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Total Received / Paid back:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("-${CurrencyHelper.formatAmount(recv, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            // Transaction History List
-            if (searchFilteredItems.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+            // Debt list - Larger and easily visible as requested!
+            if (filteredDisplayItems.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (searchQuery.isNotEmpty()) "No debts match \"$searchQuery\"" else "No entries found.\nTap '+' to add a debt.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = if (searchQuery.isNotEmpty()) "No matching debts found" else "No debts recorded for ${person?.name ?: "this contact"}. Tap 'Add Debt' below.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        modifier = Modifier.padding(24.dp)
                     )
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(searchFilteredItems, key = { it.id }) { item ->
-                        val isDebt = item.isDebt == 1
-                        val isPositive = item.amount > 0
-                        val isSettlement = item.note?.equals("Settlement", ignoreCase = true) == true
-                        val paymentsForThisDebt = parentPaymentsMap[item.id] ?: emptyList()
-                        val hasPayments = paymentsForThisDebt.isNotEmpty()
-                        val isExpanded = expandedDebtIds.contains(item.id)
+                    itemsIndexed(filteredDisplayItems, key = { _, item -> item.id }) { index, item ->
                         val isSelected = selectedDebtIds.contains(item.id)
+                        val payments = paymentsByParentDebt[item.id] ?: emptyList()
+                        val hasPayments = payments.isNotEmpty()
+                        val isExpanded = expandedDebtIds.contains(item.id)
 
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    onClick = {
-                                        if (isSelectionMode) {
-                                            val current = selectedDebtIds.toMutableSet()
-                                            if (current.contains(item.id)) current.remove(item.id) else current.add(item.id)
-                                            selectedDebtIds = current
-                                            if (current.isEmpty()) isSelectionMode = false
-                                        } else {
-                                            // Clicking any debt shows a full view only window with details and edit button below
-                                            itemToView = item
-                                        }
+                        val origAmount = abs(item.amount)
+                        val totalPaid = payments.sumOf { abs(it.amount) }
+                        val netRemaining = maxOf(0.0, origAmount - totalPaid)
+
+                        val itemCurr = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+                        val isTheyOwe = (item.isDebt == 1 && item.amount > 0) || (item.isDebt == 0 && item.amount < 0)
+
+                        val dismissState = rememberSwipeToDismissBoxState(
+                            confirmValueChange = { value ->
+                                if (!swipeEnabled) return@rememberSwipeToDismissBoxState false
+                                when (value) {
+                                    SwipeToDismissBoxValue.StartToEnd -> {
+                                        onNavigateToEditDebt(item.id)
+                                        false
+                                    }
+                                    SwipeToDismissBoxValue.EndToStart -> {
+                                        itemToDeleteConfirm = item
+                                        false
+                                    }
+                                    SwipeToDismissBoxValue.Settled -> false
+                                }
+                            }
+                        )
+
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = swipeEnabled,
+                            enableDismissFromEndToStart = swipeEnabled,
+                            backgroundContent = {
+                                val direction = dismissState.dismissDirection
+                                val color by animateColorAsState(
+                                    when (dismissState.targetValue) {
+                                        SwipeToDismissBoxValue.StartToEnd -> Color(0xFF2563EB)
+                                        SwipeToDismissBoxValue.EndToStart -> Color(0xFFDC2626)
+                                        SwipeToDismissBoxValue.Settled -> Color.Transparent
                                     },
-                                    onLongClick = {
-                                        // Long pressing any debt enters multiselect mode
-                                        isSelectionMode = true
-                                        selectedDebtIds = setOf(item.id)
-                                    }
-                                ),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
-                            ),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
+                                    label = "debt_swipe_bg"
+                                )
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(color)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd
                                 ) {
-                                    // Checkbox in selection mode
-                                    if (isSelectionMode) {
-                                        Checkbox(
-                                            checked = isSelected,
-                                            onCheckedChange = { checked ->
-                                                val current = selectedDebtIds.toMutableSet()
-                                                if (checked) current.add(item.id) else current.remove(item.id)
-                                                selectedDebtIds = current
-                                                if (current.isEmpty()) isSelectionMode = false
-                                            },
-                                            modifier = Modifier.padding(end = 8.dp)
-                                        )
-                                    }
-
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    if (direction == SwipeToDismissBoxValue.StartToEnd) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = when {
-                                                    isSettlement -> Color(0xFFE2E8F0)
-                                                    !isDebt -> Color(0xFFE0E7FF)
-                                                    isPositive -> Color(0xFFDCFCE7)
-                                                    else -> Color(0xFFFFE4E6)
-                                                }
-                                            ) {
-                                                Text(
-                                                    text = when {
-                                                        isSettlement -> "Settlement"
-                                                        !isDebt -> "Payment"
-                                                        isPositive -> "They owe"
-                                                        else -> "I owe"
-                                                    },
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = when {
-                                                        isSettlement -> Color(0xFF475569)
-                                                        !isDebt -> Color(0xFF4338CA)
-                                                        isPositive -> Color(0xFF15803D)
-                                                        else -> Color(0xFFB91C1C)
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text("Edit", color = Color.White, fontWeight = FontWeight.Bold)
+                                        }
+                                    } else if (direction == SwipeToDismissBoxValue.EndToStart) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.White)
+                                        }
+                                    }
+                                }
+                            }
+                        ) {
+                            // Large, easily visible Debt Card
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isSelectionMode) {
+                                                val set = selectedDebtIds.toMutableSet()
+                                                if (set.contains(item.id)) set.remove(item.id) else set.add(item.id)
+                                                selectedDebtIds = set
+                                                if (set.isEmpty()) isSelectionMode = false
+                                                lastSelectedIndex = index
+                                            } else {
+                                                itemToView = item
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (!isSelectionMode) {
+                                                isSelectionMode = true
+                                                selectedDebtIds = setOf(item.id)
+                                                lastSelectedIndex = index
+                                            } else {
+                                                // Range selection in debts!
+                                                val start = lastSelectedIndex ?: index
+                                                val min = minOf(start, index)
+                                                val max = maxOf(start, index)
+                                                val newSet = selectedDebtIds.toMutableSet()
+                                                for (i in min..max) {
+                                                    if (i in filteredDisplayItems.indices) {
+                                                        newSet.add(filteredDisplayItems[i].id)
                                                     }
+                                                }
+                                                selectedDebtIds = newSet
+                                            }
+                                        }
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface
+                                ),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    // Row 1: Note / Description + Amount Display
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = item.note ?: (if (item.isDebt == 1) "Debt Record" else "Payment"),
+                                                    fontSize = 17.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
                                                 )
+                                                if (item.isPinned) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.PushPin,
+                                                        contentDescription = "Pinned",
+                                                        tint = primaryColor,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
                                             }
 
-                                            Spacer(modifier = Modifier.width(8.dp))
-
+                                            Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = dateFormat.format(Date(item.date)),
                                                 fontSize = 12.sp,
@@ -638,177 +738,150 @@ fun ContactDetailScreen(
                                             )
                                         }
 
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        val cleanNote = item.note?.replace(refRegex, "")?.trim()
-                                        if (!cleanNote.isNullOrBlank()) {
-                                            Text(
-                                                text = cleanNote,
-                                                fontSize = 17.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-
-                                        // If this debt has payments, show badge info
-                                        if (hasPayments) {
-                                            val totalPaid = paymentsForThisDebt.sumOf { kotlin.math.abs(it.amount) }
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "${paymentsForThisDebt.size} portion payment(s) • Paid: ${CurrencyHelper.formatAmount(totalPaid, currency)}",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        val absAmt = kotlin.math.abs(item.amount)
-                                        val amtColor = when {
-                                            isSettlement -> Color(0xFF475569)
-                                            !isDebt -> Color(0xFF4338CA)
-                                            isPositive -> Color(0xFF16A34A)
-                                            else -> Color(0xFFDC2626)
-                                        }
-
-                                        if (hasPayments) {
-                                            val totalPaid = paymentsForThisDebt.sumOf { kotlin.math.abs(it.amount) }
-                                            val netBalance = kotlin.math.max(0.0, absAmt - totalPaid)
-                                            Column(horizontalAlignment = Alignment.End) {
+                                        // Prominent Net Balance with Original Debt in Smaller Font
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            if (hasPayments) {
+                                                // Net Remaining Balance in Large Bold Font
                                                 Text(
-                                                    text = CurrencyHelper.formatAmount(netBalance, currency),
-                                                    fontSize = 20.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = amtColor
+                                                    text = if (netRemaining <= 0.001) "SETTLED" else "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(netRemaining, itemCurr)}",
+                                                    fontSize = 19.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (netRemaining <= 0.001) Color(0xFF16A34A) else if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
                                                 )
-                                                Spacer(modifier = Modifier.height(2.dp))
+                                                // Original debt in smaller font
                                                 Text(
-                                                    text = "Orig: ${CurrencyHelper.formatAmount(absAmt, currency)}",
+                                                    text = "Original: ${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = "Paid: ${CurrencyHelper.formatAmount(totalPaid, itemCurr)}",
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFF16A34A)
+                                                )
+                                            } else {
+                                                // Single transaction amount in large font
+                                                Text(
+                                                    text = "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
+                                                    fontSize = 19.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                                )
+                                                Text(
+                                                    text = if (isTheyOwe) "they owe you" else "you owe them",
                                                     fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
-                                        } else {
-                                            Text(
-                                                text = CurrencyHelper.formatAmount(absAmt, currency),
-                                                fontSize = 20.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = amtColor
-                                            )
                                         }
+                                    }
 
-                                        Spacer(modifier = Modifier.width(6.dp))
-
-                                        // Collapsible '+' / '−' Toggle button for entries with payments
+                                    // Action buttons & Collapsed partial payments toggle
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        // Portion payments collapse / expand toggle
                                         if (hasPayments) {
-                                            IconButton(
-                                                onClick = {
-                                                    val currentExpanded = expandedDebtIds.toMutableSet()
-                                                    if (isExpanded) currentExpanded.remove(item.id) else currentExpanded.add(item.id)
-                                                    expandedDebtIds = currentExpanded
-                                                },
-                                                modifier = Modifier.size(36.dp)
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        expandedDebtIds = if (isExpanded) expandedDebtIds - item.id else expandedDebtIds + item.id
+                                                    }
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Icon(
                                                     imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                    contentDescription = if (isExpanded) "Collapse Payments" else "Expand Payments",
-                                                    tint = MaterialTheme.colorScheme.primary
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "${payments.size} payment(s)",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
                                                 )
                                             }
                                         } else {
+                                            Spacer(modifier = Modifier.width(1.dp))
+                                        }
+
+                                        // Quick Action Buttons
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            // Pin Debt
                                             IconButton(
-                                                onClick = { itemToDelete = item },
+                                                onClick = { viewModel.toggleDebtPinned(item.id, item.isPinned) },
                                                 modifier = Modifier.size(32.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = "Delete",
-                                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+                                                    imageVector = Icons.Default.PushPin,
+                                                    contentDescription = "Pin",
+                                                    tint = if (item.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+
+                                            // Record Payment for this debt
+                                            IconButton(
+                                                onClick = { onNavigateToAddPayment(contactId, item.id) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Payment,
+                                                    contentDescription = "Pay",
+                                                    tint = primaryColor,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+
+                                            // Edit Debt
+                                            IconButton(
+                                                onClick = { onNavigateToEditDebt(item.id) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = "Edit",
+                                                    tint = primaryColor,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                         }
                                     }
-                                }
 
-                                // Collapsed child payments revealed when user taps '+'
-                                AnimatedVisibility(visible = isExpanded && hasPayments) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                                    ) {
-                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        Text(
-                                            text = "Payments for this debt:",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Spacer(modifier = Modifier.height(6.dp))
-
-                                        paymentsForThisDebt.forEach { p ->
-                                            val pCleanNote = p.note?.replace(refRegex, "")?.trim() ?: "Payment"
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .combinedClickable(
-                                                        onClick = { itemToView = p },
-                                                        onLongClick = { itemToEdit = p }
-                                                    )
-                                                    .padding(vertical = 6.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Surface(
-                                                            shape = RoundedCornerShape(4.dp),
-                                                            color = Color(0xFFE0E7FF)
-                                                        ) {
-                                                            Text(
-                                                                text = "Payment",
-                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = Color(0xFF4338CA)
-                                                            )
-                                                        }
-                                                        Spacer(modifier = Modifier.width(6.dp))
-                                                        Text(
-                                                            text = dateFormat.format(Date(p.date)),
-                                                            fontSize = 11.sp,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
+                                    // Collapsed partial payment details
+                                    AnimatedVisibility(visible = isExpanded && hasPayments) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 10.dp)
+                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                                .padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text("Payment History:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            payments.forEach { p ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column {
+                                                        Text(p.note ?: "Payment", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                        Text(dateFormat.format(Date(p.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                     Text(
-                                                        text = pCleanNote,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.Medium
-                                                    )
-                                                }
-
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        text = CurrencyHelper.formatAmount(kotlin.math.abs(p.amount), currency),
-                                                        fontSize = 14.sp,
+                                                        text = "-${CurrencyHelper.formatAmount(abs(p.amount), itemCurr)}",
+                                                        fontSize = 12.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFF4338CA)
+                                                        color = Color(0xFF16A34A)
                                                     )
-                                                    IconButton(
-                                                        onClick = { itemToDelete = p },
-                                                        modifier = Modifier.size(28.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Delete,
-                                                            contentDescription = "Delete",
-                                                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.5f),
-                                                            modifier = Modifier.size(14.dp)
-                                                        )
-                                                    }
                                                 }
                                             }
                                         }
@@ -822,146 +895,144 @@ fun ContactDetailScreen(
         }
     }
 
-    // Full View-Only Details Dialog with Edit button below
-    if (itemToView != null && person != null) {
-        val current = itemToView!!
+    // Filter & Sort Dialog for debts
+    if (showFilterSortDialog) {
+        AlertDialog(
+            onDismissRequest = { showFilterSortDialog = false },
+            title = { Text("Filter & Sort Debts", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("FILTER BY", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    listOf(
+                        FilterOption.ALL to "All Transactions",
+                        FilterOption.THEY_OWE to "They Owe Me (+)",
+                        FilterOption.I_OWE to "I Owe Them (-)",
+                        FilterOption.WITH_PAYMENTS to "With Partial Payments",
+                        FilterOption.SETTLED to "Fully Settled"
+                    ).forEach { (opt, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { contactFilter = opt }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = contactFilter == opt, onClick = { contactFilter = opt })
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(label, fontSize = 13.sp)
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text("SORT BY", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    listOf(
+                        SortOption.DATE_DESC to "Date (Newest First) [Default]",
+                        SortOption.DATE_ASC to "Date (Oldest First)",
+                        SortOption.AMOUNT_DESC to "Amount (High to Low)",
+                        SortOption.AMOUNT_ASC to "Amount (Low to High)"
+                    ).forEach { (opt, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { contactSort = opt }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = contactSort == opt, onClick = { contactSort = opt })
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(label, fontSize = 13.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showFilterSortDialog = false }) { Text("Apply") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFilterSortDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // PDF Statement Export Dialog (Brief vs Detailed)
+    if (showPdfDialog) {
+        AlertDialog(
+            onDismissRequest = { showPdfDialog = false },
+            title = { Text("Export Debt Statement", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text("Choose statement format for ${person?.name}:", fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    OutlinedButton(
+                        onClick = {
+                            showPdfDialog = false
+                            if (person != null) viewModel.exportPdfForPerson(person, allPersonItems, isDetailed = false)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Brief Summary (Overview of balances)")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            showPdfDialog = false
+                            if (person != null) viewModel.exportPdfForPerson(person, allPersonItems, isDetailed = true)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Detailed Statement (Every single payment & date)")
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPdfDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Delete Single Debt Confirmation
+    itemToDeleteConfirm?.let { item ->
+        AlertDialog(
+            onDismissRequest = { itemToDeleteConfirm = null },
+            title = { Text("Move to Recycle Bin?", fontWeight = FontWeight.Bold) },
+            text = { Text("This entry will be moved to the Recycle Bin. You can restore it within 30 days.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.moveDebtToRecycleBin(item)
+                        itemToDeleteConfirm = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Move to Bin")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemToDeleteConfirm = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Debt Detail View Dialog
+    itemToView?.let { item ->
         DebtDetailViewDialog(
-            item = current,
-            personName = person.name,
+            item = item,
             currency = currency,
             onDismiss = { itemToView = null },
             onEdit = {
-                val toEdit = current
                 itemToView = null
-                itemToEdit = toEdit
-            }
-        )
-    }
-
-    // Add Debt Bottom Sheet
-    if (showAddDebtSheet && person != null) {
-        AddDebtBottomSheet(
-            allPersons = listOf(person),
-            preselectedPersonId = person.id,
-            currency = currency,
-            onDismiss = { showAddDebtSheet = false },
-            onResolveContactFromUri = { null },
-            onSaveDebt = { personId, _, _, amount, isIOwe, note, _, date ->
-                showAddDebtSheet = false
-                viewModel.addDebt(personId, amount, isIOwe, note, date)
-            }
-        )
-    }
-
-    // Edit Debt Bottom Sheet
-    if (itemToEdit != null) {
-        val current = itemToEdit!!
-        EditDebtBottomSheet(
-            item = current,
-            currency = currency,
-            onDismiss = { itemToEdit = null },
-            onSave = { amount, isIOwe, note, date ->
-                itemToEdit = null
-                viewModel.updateDebt(current, amount, isIOwe, note, date)
+                onNavigateToEditDebt(item.id)
             },
             onDelete = {
-                val toDelete = current
-                itemToEdit = null
-                itemToDelete = toDelete
-            }
-        )
-    }
-
-    // Add Payment Dialog for specific parent debt (links debt via [ref:id])
-    if (selectedDebtForPayment != null && person != null) {
-        val targetDebt = selectedDebtForPayment!!
-        AddPaymentDialog(
-            targetDebt = targetDebt,
-            personName = person.name,
-            currency = currency,
-            onDismiss = { selectedDebtForPayment = null },
-            onConfirm = { amount, note ->
-                val pId = person.id
-                val dId = targetDebt.id
-                selectedDebtForPayment = null
-                viewModel.addPaymentForDebt(pId, dId, amount, note)
-            }
-        )
-    }
-
-    // Single item delete dialog
-    if (itemToDelete != null) {
-        val toDelete = itemToDelete!!
-        AlertDialog(
-            onDismissRequest = { itemToDelete = null },
-            title = { Text("Delete Entry") },
-            text = { Text("Are you sure you want to delete this entry? This action cannot be undone.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        itemToDelete = null
-                        viewModel.deleteItem(toDelete)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { itemToDelete = null }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // Batch items delete dialog
-    if (showBatchDeleteConfirm) {
-        val count = selectedDebtIds.size
-        AlertDialog(
-            onDismissRequest = { showBatchDeleteConfirm = false },
-            title = { Text("Delete $count Selected Entry(ies)") },
-            text = { Text("Are you sure you want to delete the selected $count entries? This action cannot be undone.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val ids = selectedDebtIds.toList()
-                        showBatchDeleteConfirm = false
-                        isSelectionMode = false
-                        selectedDebtIds = emptySet()
-                        viewModel.deleteDebtsByIds(ids)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete All ($count)")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showBatchDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // Contact Options Sheet (triggered by long-pressing contact name in header)
-    if (showContactOptions && summary != null) {
-        ContactOptionsSheet(
-            summary = summary,
-            currency = currency,
-            onDismiss = { showContactOptions = false },
-            onSettleAll = {
-                showContactOptions = false
-                viewModel.settleAll(contactId)
-            },
-            onCustomizeAvatar = {
-                showContactOptions = false
-                showAvatarCustomization = true
-            },
-            onDeleteContact = {
-                showContactOptions = false
-                viewModel.deletePerson(summary.person)
-                onNavigateBack()
+                itemToView = null
+                itemToDeleteConfirm = item
             }
         )
     }
@@ -971,9 +1042,9 @@ fun ContactDetailScreen(
         CustomizeAvatarDialog(
             person = person,
             onDismiss = { showAvatarCustomization = false },
-            onSave = { colorIdx, initials ->
+            onSave = { colorIdx, initialsStr ->
+                viewModel.updateAvatar(person.id, colorIdx, initialsStr)
                 showAvatarCustomization = false
-                viewModel.updateAvatar(contactId, colorIdx, initials)
             }
         )
     }

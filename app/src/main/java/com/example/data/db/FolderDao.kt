@@ -11,10 +11,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FolderDao {
-    @Query("SELECT * FROM iou_folder ORDER BY name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 ORDER BY is_pinned DESC, name ASC")
     fun getAllFoldersFlow(): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM iou_folder ORDER BY name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 ORDER BY is_pinned DESC, name ASC")
     suspend fun getAllFolders(): List<FolderEntity>
 
     @Query("SELECT * FROM iou_folder WHERE id = :id LIMIT 1")
@@ -28,6 +28,18 @@ interface FolderDao {
 
     @Update
     suspend fun update(folder: FolderEntity)
+
+    @Query("UPDATE iou_folder SET is_pinned = :isPinned WHERE id = :id")
+    suspend fun setPinned(id: Long, isPinned: Boolean)
+
+    @Query("UPDATE iou_folder SET is_deleted = 1, deleted_timestamp = :timestamp WHERE id = :id")
+    suspend fun moveToRecycleBin(id: Long, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE iou_folder SET is_deleted = 0, deleted_timestamp = 0 WHERE id = :id")
+    suspend fun restoreFromRecycleBin(id: Long)
+
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 1 ORDER BY deleted_timestamp DESC")
+    fun getRecycleBinFoldersFlow(): Flow<List<FolderEntity>>
 
     @Delete
     suspend fun delete(folder: FolderEntity)
