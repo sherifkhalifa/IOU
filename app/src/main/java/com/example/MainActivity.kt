@@ -1,17 +1,12 @@
 package com.example
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +40,7 @@ sealed interface Screen {
     data object AdvancedSearch : Screen
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val viewModel: DebtViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,21 +82,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val snackbarHostState = remember { SnackbarHostState() }
-                    val snackbarMessage by viewModel.snackbarMessage.collectAsState()
-
-                    LaunchedEffect(snackbarMessage) {
-                        snackbarMessage?.let { msg ->
-                            snackbarHostState.showSnackbar(msg)
-                            viewModel.clearSnackbar()
-                        }
-                    }
-
-                    Scaffold(
-                        modifier = Modifier.fillMaxSize(),
-                        snackbarHost = { SnackbarHost(snackbarHostState) }
-                    ) { innerPadding ->
-                        when (currentScreen) {
+                    when (currentScreen) {
                             is Screen.Home -> {
                                 HomeScreen(
                                     viewModel = viewModel,
@@ -197,4 +178,3 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-}

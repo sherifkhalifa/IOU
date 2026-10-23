@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -31,6 +30,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,7 +72,6 @@ import com.example.ui.DebtViewModel
 import com.example.ui.components.CalculatorKeypad
 import com.example.util.CurrencyHelper
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -103,6 +104,7 @@ fun EditDebtScreen(
     var isIOwe by remember { mutableStateOf(initialItem.amount < 0) }
     var noteText by remember { mutableStateOf(initialItem.note ?: "") }
     var selectedDateMillis by remember { mutableLongStateOf(initialItem.date) }
+    var showDatePickerDialog by remember { mutableStateOf(false) }
 
     var debtCurrency by remember {
         mutableStateOf(
@@ -121,6 +123,30 @@ fun EditDebtScreen(
             isCalculatorVisible = false
         } else {
             onNavigateBack()
+        }
+    }
+
+    if (showDatePickerDialog) {
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDatePickerDialog = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    datePickerState.selectedDateMillis?.let {
+                        selectedDateMillis = it
+                    }
+                    showDatePickerDialog = false
+                }) {
+                    Text("OK", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePickerDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
         }
     }
 
@@ -163,22 +189,6 @@ fun EditDebtScreen(
         )
     }
 
-    fun showDatePicker() {
-        val cal = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val newCal = Calendar.getInstance().apply {
-                    set(year, month, dayOfMonth, 12, 0, 0)
-                }
-                selectedDateMillis = newCal.timeInMillis
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -209,21 +219,29 @@ fun EditDebtScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Type Selector: They owe me (+) vs I owe them (-)
+                // Type Selector: I Owe on Left (Red), They Owe on Right (Green)
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !isIOwe,
-                        onClick = { isIOwe = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) {
-                        Text("They Owe Me (+)", fontWeight = FontWeight.Bold)
-                    }
                     SegmentedButton(
                         selected = isIOwe,
                         onClick = { isIOwe = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = Color(0xFFDC2626),
+                            activeContentColor = Color.White
+                        )
                     ) {
-                        Text("I Owe Them (-)", fontWeight = FontWeight.Bold)
+                        Text("I Owe (-)", fontWeight = FontWeight.Bold)
+                    }
+                    SegmentedButton(
+                        selected = !isIOwe,
+                        onClick = { isIOwe = false },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = Color(0xFF16A34A),
+                            activeContentColor = Color.White
+                        )
+                    ) {
+                        Text("They Owe (+)", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -275,11 +293,11 @@ fun EditDebtScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                // Date Picker
+                // Date Picker field
                 OutlinedCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showDatePicker() },
+                        .clickable { showDatePickerDialog = true },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -316,7 +334,7 @@ fun EditDebtScreen(
                 // Save Changes Button
                 Button(
                     onClick = {
-                        val amt = amountText.trim().toDoubleOrNull()
+                        val amt = CurrencyHelper.parseAmount(amountText)
                         if (amt == null || amt <= 0.0) {
                             errorMessage = "Please enter a valid amount"
                             return@Button

@@ -24,6 +24,63 @@ object PdfStatementGenerator {
     private val dateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
     private val shortDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
 
+    private fun createPaints(): Map<String, Paint> {
+        val titlePaint = Paint().apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 18f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val subPaint = Paint().apply {
+            color = Color.rgb(100, 116, 139)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            isAntiAlias = true
+        }
+        val bodyPaint = Paint().apply {
+            color = Color.rgb(30, 41, 59)
+            textSize = 10f
+            isAntiAlias = true
+        }
+        val boldPaint = Paint().apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val greenPaint = Paint().apply {
+            color = Color.rgb(22, 163, 74)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val redPaint = Paint().apply {
+            color = Color.rgb(220, 38, 38)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val borderPaint = Paint().apply {
+            color = Color.rgb(226, 232, 240)
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+        }
+        val boxPaint = Paint().apply {
+            color = Color.rgb(241, 245, 249)
+            style = Paint.Style.FILL
+        }
+        return mapOf(
+            "title" to titlePaint,
+            "sub" to subPaint,
+            "body" to bodyPaint,
+            "bold" to boldPaint,
+            "green" to greenPaint,
+            "red" to redPaint,
+            "border" to borderPaint,
+            "box" to boxPaint
+        )
+    }
+
     fun generateContactStatementPdf(
         context: Context,
         person: PersonEntity,
@@ -39,16 +96,128 @@ object PdfStatementGenerator {
         val fileName = "IOU_${modeStr}_${safeContactName}_${System.currentTimeMillis()}.pdf"
         val pdfFile = File(pdfDir, fileName)
 
-        val pageWidth = 595 // A4 pt width
-        val pageHeight = 842 // A4 pt height
+        val pageWidth = 595
+        val pageHeight = 842
         val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
-        val page = document.startPage(pageInfo)
-        val canvas = page.canvas
+        val paints = createPaints()
 
-        drawContactPage(canvas, pageWidth, pageHeight, person, items, currency, isDetailed)
+        var pageNumber = 1
+        var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+        var page = document.startPage(pageInfo)
+        var canvas = page.canvas
 
+        // Header on page 1
+        canvas.drawText("IOU Personal Ledger Statement", 40f, 45f, paints["title"]!!)
+        canvas.drawText("Statement Type: ${if (isDetailed) "Detailed Transaction Ledger" else "Brief Summary"}", 40f, 60f, paints["sub"]!!)
+        canvas.drawText("Generated on: ${dateFormat.format(Date())}", 40f, 72f, paints["sub"]!!)
+
+        // Contact info box
+        val boxRect = RectF(40f, 85f, (pageWidth - 40).toFloat(), 145f)
+        canvas.drawRoundRect(boxRect, 8f, 8f, paints["box"]!!)
+        canvas.drawRoundRect(boxRect, 8f, 8f, paints["border"]!!)
+
+        canvas.drawText("Contact: ${person.name}", 56f, 108f, paints["bold"]!!)
+        canvas.drawText("Phone: ${person.phone ?: "None"}", 56f, 126f, paints["sub"]!!)
+
+        val summary = PersonSummary(person = person, items = items)
+        val net = summary.netBalance
+        val balanceText = if (net > 0) {
+            "They Owe You: +${CurrencyHelper.formatAmount(net, currency)}"
+        } else if (net < 0) {
+            "You Owe Them: -${CurrencyHelper.formatAmount(abs(net), currency)}"
+        } else {
+            "Settled (0.00 ${currency.symbol})"
+        }
+        val balancePaint = if (net > 0) paints["green"]!! else if (net < 0) paints["red"]!! else paints["bold"]!!
+        canvas.drawText(balanceText, 320f, 108f, balancePaint)
+        canvas.drawText("Total Transactions: ${items.size}", 320f, 126f, paints["sub"]!!)
+
+        var currentY = 170f
+
+        if (!isDetailed) {
+            // Brief Summary
+            canvas.drawText("BALANCE BREAKDOWN", 40f, currentY, paints["bold"]!!)
+            currentY += 14f
+            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+            currentY += 22f
+
+            canvas.drawText("Total Amount Owed To You:", 50f, currentY, paints["body"]!!)
+            canvas.drawText(CurrencyHelper.formatAmount(summary.theyOweMe, currency), 450f, currentY, paints["green"]!!)
+            currentY += 20f
+
+            canvas.drawText("Total Amount You Owe:", 50f, currentY, paints["body"]!!)
+            canvas.drawText(CurrencyHelper.formatAmount(summary.iOweThem, currency), 450f, currentY, paints["red"]!!)
+            currentY += 20f
+
+            canvas.drawText("Current Net Balance:", 50f, currentY, paints["bold"]!!)
+            canvas.drawText(balanceText, 450f, currentY, balancePaint)
+            currentY += 26f
+
+            canvas.drawText("Status: ${if (net == 0.0) "Fully Settled" else "Pending Clear"}", 50f, currentY, paints["sub"]!!)
+        } else {
+            // Detailed itemized table across pages
+            canvas.drawText("DATE", 50f, currentY, paints["bold"]!!)
+            canvas.drawText("TYPE", 135f, currentY, paints["bold"]!!)
+            canvas.drawText("DESCRIPTION / NOTE", 215f, currentY, paints["bold"]!!)
+            canvas.drawText("AMOUNT", 460f, currentY, paints["bold"]!!)
+
+            currentY += 8f
+            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+            currentY += 18f
+
+            if (items.isEmpty()) {
+                canvas.drawText("No transactions recorded for this contact.", 50f, currentY, paints["sub"]!!)
+            } else {
+                items.forEach { item ->
+                    if (currentY > pageHeight - 50f) {
+                        // Finish current page and start next page
+                        canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                        document.finishPage(page)
+
+                        pageNumber++
+                        pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                        page = document.startPage(pageInfo)
+                        canvas = page.canvas
+
+                        currentY = 45f
+                        canvas.drawText("IOU Statement • ${person.name} (Cont.)", 40f, currentY, paints["bold"]!!)
+                        currentY += 20f
+                        canvas.drawText("DATE", 50f, currentY, paints["bold"]!!)
+                        canvas.drawText("TYPE", 135f, currentY, paints["bold"]!!)
+                        canvas.drawText("DESCRIPTION / NOTE", 215f, currentY, paints["bold"]!!)
+                        canvas.drawText("AMOUNT", 460f, currentY, paints["bold"]!!)
+                        currentY += 8f
+                        canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                        currentY += 18f
+                    }
+
+                    val dateStr = shortDateFormat.format(Date(item.date))
+                    val isDebt = item.isDebt == 1
+                    val typeStr = if (isDebt) "Debt" else "Payment"
+                    val typePaint = if (isDebt) paints["red"]!! else paints["green"]!!
+                    val desc = if (!item.note.isNullOrBlank()) {
+                        if (item.note.length > 35) item.note.take(32) + "..." else item.note
+                    } else "-"
+
+                    val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+
+                    canvas.drawText(dateStr, 50f, currentY, paints["body"]!!)
+                    canvas.drawText(typeStr, 135f, currentY, typePaint)
+                    canvas.drawText(desc, 215f, currentY, paints["body"]!!)
+                    val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
+                    canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", 460f, currentY, paints["bold"]!!)
+
+                    currentY += 14f
+                    canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                    currentY += 14f
+                }
+            }
+        }
+
+        // Footer on last page
+        canvas.drawText("Page $pageNumber • Generated by IOU Ledger", 40f, (pageHeight - 20).toFloat(), paints["sub"]!!)
         document.finishPage(page)
+
         FileOutputStream(pdfFile).use { out ->
             document.writeTo(out)
         }
@@ -72,238 +241,17 @@ object PdfStatementGenerator {
         val pageWidth = 595
         val pageHeight = 842
         val document = PdfDocument()
-        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
-        val page = document.startPage(pageInfo)
-        val canvas = page.canvas
+        val paints = createPaints()
 
-        drawAllPeoplePage(canvas, pageWidth, pageHeight, summaries, currency, isDetailed)
-
-        document.finishPage(page)
-        FileOutputStream(pdfFile).use { out ->
-            document.writeTo(out)
-        }
-        document.close()
-        return pdfFile
-    }
-
-    private fun drawContactPage(
-        canvas: Canvas,
-        pageWidth: Int,
-        pageHeight: Int,
-        person: PersonEntity,
-        items: List<DebtPaybackEntity>,
-        currency: CurrencyOption,
-        isDetailed: Boolean
-    ) {
-        val titlePaint = Paint().apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 20f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val subPaint = Paint().apply {
-            color = Color.rgb(100, 116, 139)
-            textSize = 10f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            isAntiAlias = true
-        }
-
-        val bodyPaint = Paint().apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 11f
-            isAntiAlias = true
-        }
-
-        val boldPaint = Paint().apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val greenPaint = Paint().apply {
-            color = Color.rgb(22, 163, 74)
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val redPaint = Paint().apply {
-            color = Color.rgb(220, 38, 38)
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val borderPaint = Paint().apply {
-            color = Color.rgb(226, 232, 240)
-            strokeWidth = 1f
-            style = Paint.Style.STROKE
-        }
+        var pageNumber = 1
+        var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+        var page = document.startPage(pageInfo)
+        var canvas = page.canvas
 
         // Header
-        canvas.drawText("IOU Personal Ledger Statement", 40f, 50f, titlePaint)
-        canvas.drawText("Statement Type: ${if (isDetailed) "Detailed Transaction Ledger" else "Brief Balance Summary"}", 40f, 68f, subPaint)
-        canvas.drawText("Generated on: ${dateFormat.format(Date())}", 40f, 82f, subPaint)
-
-        // Contact Info Box
-        val boxRect = RectF(40f, 98f, (pageWidth - 40).toFloat(), 158f)
-        val boxPaint = Paint().apply {
-            color = Color.rgb(241, 245, 249)
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(boxRect, 8f, 8f, boxPaint)
-        canvas.drawRoundRect(boxRect, 8f, 8f, borderPaint)
-
-        canvas.drawText("Contact Name: ${person.name}", 56f, 122f, boldPaint)
-        canvas.drawText("Phone: ${person.phone ?: "Not specified"}", 56f, 142f, subPaint)
-
-        // Net Balance Calculations
-        val summary = PersonSummary(person = person, items = items)
-        val net = summary.netBalance
-        val balanceText = if (net > 0) {
-            "They Owe You: +${CurrencyHelper.formatAmount(net, currency)}"
-        } else if (net < 0) {
-            "You Owe Them: -${CurrencyHelper.formatAmount(abs(net), currency)}"
-        } else {
-            "Settled (Balance: 0.00 ${currency.symbol})"
-        }
-        val balancePaint = if (net > 0) greenPaint else if (net < 0) redPaint else boldPaint
-        canvas.drawText(balanceText, 320f, 122f, balancePaint)
-
-        val totalTxCount = items.size
-        canvas.drawText("Total Transactions: $totalTxCount", 320f, 142f, subPaint)
-
-        var currentY = 185f
-
-        if (!isDetailed) {
-            // Brief Summary Mode
-            canvas.drawText("BRIEF BALANCE BREAKDOWN", 40f, currentY, boldPaint)
-            currentY += 16f
-            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, borderPaint)
-            currentY += 24f
-
-            val totalOwed = summary.theyOweMe
-            val totalOwing = summary.iOweThem
-
-            canvas.drawText("Total Amount Owed To You:", 50f, currentY, bodyPaint)
-            canvas.drawText(CurrencyHelper.formatAmount(totalOwed, currency), 450f, currentY, greenPaint)
-            currentY += 22f
-
-            canvas.drawText("Total Amount You Owe:", 50f, currentY, bodyPaint)
-            canvas.drawText(CurrencyHelper.formatAmount(totalOwing, currency), 450f, currentY, redPaint)
-            currentY += 22f
-
-            canvas.drawText("Current Net Balance:", 50f, currentY, boldPaint)
-            canvas.drawText(balanceText, 450f, currentY, balancePaint)
-            currentY += 30f
-
-            canvas.drawText("Status: ${if (net == 0.0) "Fully Settled" else "Pending Clear"}", 50f, currentY, subPaint)
-        } else {
-            // Detailed Mode: Table Header
-            canvas.drawText("DATE", 50f, currentY, boldPaint)
-            canvas.drawText("TYPE", 140f, currentY, boldPaint)
-            canvas.drawText("DESCRIPTION / NOTE", 230f, currentY, boldPaint)
-            canvas.drawText("AMOUNT", 460f, currentY, boldPaint)
-
-            currentY += 8f
-            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, borderPaint)
-            currentY += 20f
-
-            if (items.isEmpty()) {
-                canvas.drawText("No transactions recorded for this contact.", 50f, currentY, subPaint)
-            } else {
-                items.forEach { item ->
-                    if (currentY > pageHeight - 60f) return@forEach
-
-                    val dateStr = shortDateFormat.format(Date(item.date))
-                    val isDebt = item.isDebt == 1
-                    val typeStr = if (isDebt) "Debt" else "Payment"
-                    val typePaint = if (isDebt) redPaint else greenPaint
-                    val desc = if (!item.note.isNullOrBlank()) {
-                        if (item.note.length > 32) item.note.take(29) + "..." else item.note
-                    } else "-"
-
-                    val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
-
-                    canvas.drawText(dateStr, 50f, currentY, bodyPaint)
-                    canvas.drawText(typeStr, 140f, currentY, typePaint)
-                    canvas.drawText(desc, 230f, currentY, bodyPaint)
-                    val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
-                    canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", 460f, currentY, boldPaint)
-
-                    currentY += 16f
-                    canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, borderPaint)
-                    currentY += 16f
-                }
-            }
-        }
-
-        // Footer
-        val footerY = (pageHeight - 35).toFloat()
-        canvas.drawLine(40f, footerY - 10f, (pageWidth - 40).toFloat(), footerY - 10f, borderPaint)
-        canvas.drawText("Generated by IOU • Simple Personal Debt Ledger", 40f, footerY, subPaint)
-    }
-
-    private fun drawAllPeoplePage(
-        canvas: Canvas,
-        pageWidth: Int,
-        pageHeight: Int,
-        summaries: List<PersonSummary>,
-        currency: CurrencyOption,
-        isDetailed: Boolean
-    ) {
-        val titlePaint = Paint().apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 20f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val subPaint = Paint().apply {
-            color = Color.rgb(100, 116, 139)
-            textSize = 10f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            isAntiAlias = true
-        }
-
-        val bodyPaint = Paint().apply {
-            color = Color.rgb(30, 41, 59)
-            textSize = 11f
-            isAntiAlias = true
-        }
-
-        val boldPaint = Paint().apply {
-            color = Color.rgb(15, 23, 42)
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val greenPaint = Paint().apply {
-            color = Color.rgb(22, 163, 74)
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val redPaint = Paint().apply {
-            color = Color.rgb(220, 38, 38)
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val borderPaint = Paint().apply {
-            color = Color.rgb(226, 232, 240)
-            strokeWidth = 1f
-            style = Paint.Style.STROKE
-        }
-
-        canvas.drawText("IOU Master Debt Report", 40f, 50f, titlePaint)
-        canvas.drawText("All Contacts • ${if (isDetailed) "Detailed Transaction Ledger" else "Brief Balance Summary"}", 40f, 68f, subPaint)
-        canvas.drawText("Generated on: ${dateFormat.format(Date())}", 40f, 82f, subPaint)
+        canvas.drawText("IOU Master Debt Ledger Report", 40f, 45f, paints["title"]!!)
+        canvas.drawText("Report Type: ${if (isDetailed) "Detailed Full Transaction Ledger" else "Brief Contact Summary"}", 40f, 60f, paints["sub"]!!)
+        canvas.drawText("Generated on: ${dateFormat.format(Date())}", 40f, 72f, paints["sub"]!!)
 
         // Grand Totals Box
         var totalTheyOwe = 0.0
@@ -314,58 +262,164 @@ object PdfStatementGenerator {
         }
         val netOverall = totalTheyOwe - totalIOwe
 
-        val boxRect = RectF(40f, 98f, (pageWidth - 40).toFloat(), 158f)
-        val boxPaint = Paint().apply {
-            color = Color.rgb(241, 245, 249)
-            style = Paint.Style.FILL
-        }
-        canvas.drawRoundRect(boxRect, 8f, 8f, boxPaint)
-        canvas.drawRoundRect(boxRect, 8f, 8f, borderPaint)
+        val boxRect = RectF(40f, 85f, (pageWidth - 40).toFloat(), 145f)
+        canvas.drawRoundRect(boxRect, 8f, 8f, paints["box"]!!)
+        canvas.drawRoundRect(boxRect, 8f, 8f, paints["border"]!!)
 
-        canvas.drawText("Total Contacts: ${summaries.size}", 56f, 122f, boldPaint)
-        canvas.drawText("They Owe Total: +${CurrencyHelper.formatAmount(totalTheyOwe, currency)}", 56f, 142f, greenPaint)
-        canvas.drawText("You Owe Total: -${CurrencyHelper.formatAmount(totalIOwe, currency)}", 300f, 122f, redPaint)
+        canvas.drawText("Total Contacts: ${summaries.size}", 56f, 108f, paints["bold"]!!)
+        canvas.drawText("They Owe Total: +${CurrencyHelper.formatAmount(totalTheyOwe, currency)}", 56f, 126f, paints["green"]!!)
+        canvas.drawText("You Owe Total: -${CurrencyHelper.formatAmount(totalIOwe, currency)}", 300f, 108f, paints["red"]!!)
 
         val netSign = if (netOverall > 0) "+" else if (netOverall < 0) "-" else ""
-        val netPaint = if (netOverall > 0) greenPaint else if (netOverall < 0) redPaint else boldPaint
-        canvas.drawText("Net Balance: $netSign${CurrencyHelper.formatAmount(abs(netOverall), currency)}", 300f, 142f, netPaint)
+        val netPaint = if (netOverall > 0) paints["green"]!! else if (netOverall < 0) paints["red"]!! else paints["bold"]!!
+        canvas.drawText("Net Balance: $netSign${CurrencyHelper.formatAmount(abs(netOverall), currency)}", 300f, 126f, netPaint)
 
-        var currentY = 185f
+        var currentY = 170f
 
-        // Table Header
-        canvas.drawText("CONTACT NAME", 50f, currentY, boldPaint)
-        canvas.drawText("PHONE", 200f, currentY, boldPaint)
-        canvas.drawText("TX COUNT", 330f, currentY, boldPaint)
-        canvas.drawText("NET BALANCE", 440f, currentY, boldPaint)
+        if (!isDetailed) {
+            // Brief mode: Table of contacts with net balances
+            canvas.drawText("CONTACT NAME", 50f, currentY, paints["bold"]!!)
+            canvas.drawText("PHONE", 200f, currentY, paints["bold"]!!)
+            canvas.drawText("TX COUNT", 330f, currentY, paints["bold"]!!)
+            canvas.drawText("NET BALANCE", 440f, currentY, paints["bold"]!!)
 
-        currentY += 8f
-        canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, borderPaint)
-        currentY += 20f
+            currentY += 8f
+            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+            currentY += 18f
 
-        summaries.forEach { summary ->
-            if (currentY > pageHeight - 60f) return@forEach
+            summaries.forEach { summary ->
+                if (currentY > pageHeight - 50f) {
+                    canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                    document.finishPage(page)
 
-            val name = if (summary.person.name.length > 20) summary.person.name.take(18) + ".." else summary.person.name
-            val phone = summary.person.phone ?: "-"
-            val txCount = "${summary.activeItems.size}"
-            val netVal = summary.netBalance
-            val pSign = if (netVal > 0) "+" else if (netVal < 0) "-" else ""
-            val pPaint = if (netVal > 0) greenPaint else if (netVal < 0) redPaint else bodyPaint
+                    pageNumber++
+                    pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                    page = document.startPage(pageInfo)
+                    canvas = page.canvas
 
-            canvas.drawText(name, 50f, currentY, boldPaint)
-            canvas.drawText(phone, 200f, currentY, subPaint)
-            canvas.drawText(txCount, 340f, currentY, bodyPaint)
-            canvas.drawText("$pSign${CurrencyHelper.formatAmount(abs(netVal), currency)}", 440f, currentY, pPaint)
+                    currentY = 45f
+                    canvas.drawText("IOU Master Debt Report (Cont.)", 40f, currentY, paints["bold"]!!)
+                    currentY += 20f
+                    canvas.drawText("CONTACT NAME", 50f, currentY, paints["bold"]!!)
+                    canvas.drawText("PHONE", 200f, currentY, paints["bold"]!!)
+                    canvas.drawText("TX COUNT", 330f, currentY, paints["bold"]!!)
+                    canvas.drawText("NET BALANCE", 440f, currentY, paints["bold"]!!)
+                    currentY += 8f
+                    canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                    currentY += 18f
+                }
 
-            currentY += 16f
-            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, borderPaint)
-            currentY += 16f
+                val name = if (summary.person.name.length > 20) summary.person.name.take(18) + ".." else summary.person.name
+                val phone = summary.person.phone ?: "-"
+                val txCount = "${summary.activeItems.size}"
+                val netVal = summary.netBalance
+                val pSign = if (netVal > 0) "+" else if (netVal < 0) "-" else ""
+                val pPaint = if (netVal > 0) paints["green"]!! else if (netVal < 0) paints["red"]!! else paints["body"]!!
+
+                canvas.drawText(name, 50f, currentY, paints["bold"]!!)
+                canvas.drawText(phone, 200f, currentY, paints["sub"]!!)
+                canvas.drawText(txCount, 340f, currentY, paints["body"]!!)
+                canvas.drawText("$pSign${CurrencyHelper.formatAmount(abs(netVal), currency)}", 440f, currentY, pPaint)
+
+                currentY += 14f
+                canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                currentY += 14f
+            }
+        } else {
+            // Detailed Mode: Itemize each contact with their debts & partial payments
+            summaries.forEach { summary ->
+                if (currentY > pageHeight - 90f) {
+                    canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                    document.finishPage(page)
+
+                    pageNumber++
+                    pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                    page = document.startPage(pageInfo)
+                    canvas = page.canvas
+                    currentY = 45f
+                }
+
+                // Contact Section Header
+                val contactNet = summary.netBalance
+                val netStr = if (contactNet > 0) "+${CurrencyHelper.formatAmount(contactNet, currency)}" else if (contactNet < 0) "-${CurrencyHelper.formatAmount(abs(contactNet), currency)}" else "Settled"
+                val netColor = if (contactNet > 0) paints["green"]!! else if (contactNet < 0) paints["red"]!! else paints["bold"]!!
+
+                val contactBoxRect = RectF(40f, currentY, (pageWidth - 40).toFloat(), currentY + 28f)
+                canvas.drawRoundRect(contactBoxRect, 4f, 4f, paints["box"]!!)
+                canvas.drawRoundRect(contactBoxRect, 4f, 4f, paints["border"]!!)
+
+                canvas.drawText("Contact: ${summary.person.name} (${summary.person.phone ?: "No phone"})", 50f, currentY + 18f, paints["bold"]!!)
+                canvas.drawText("Net: $netStr", (pageWidth - 160).toFloat(), currentY + 18f, netColor)
+                currentY += 36f
+
+                // Table sub-header
+                canvas.drawText("DATE", 50f, currentY, paints["sub"]!!)
+                canvas.drawText("TYPE", 135f, currentY, paints["sub"]!!)
+                canvas.drawText("NOTE / DESCRIPTION", 215f, currentY, paints["sub"]!!)
+                canvas.drawText("AMOUNT", 460f, currentY, paints["sub"]!!)
+                currentY += 6f
+                canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                currentY += 14f
+
+                if (summary.activeItems.isEmpty()) {
+                    canvas.drawText("No transactions recorded.", 50f, currentY, paints["sub"]!!)
+                    currentY += 16f
+                } else {
+                    summary.activeItems.forEach { item ->
+                        if (currentY > pageHeight - 50f) {
+                            canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                            document.finishPage(page)
+
+                            pageNumber++
+                            pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                            page = document.startPage(pageInfo)
+                            canvas = page.canvas
+                            currentY = 45f
+
+                            canvas.drawText("Contact: ${summary.person.name} (Cont.)", 50f, currentY, paints["bold"]!!)
+                            currentY += 16f
+                            canvas.drawText("DATE", 50f, currentY, paints["sub"]!!)
+                            canvas.drawText("TYPE", 135f, currentY, paints["sub"]!!)
+                            canvas.drawText("NOTE / DESCRIPTION", 215f, currentY, paints["sub"]!!)
+                            canvas.drawText("AMOUNT", 460f, currentY, paints["sub"]!!)
+                            currentY += 6f
+                            canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                            currentY += 14f
+                        }
+
+                        val dateStr = shortDateFormat.format(Date(item.date))
+                        val isDebt = item.isDebt == 1
+                        val typeStr = if (isDebt) "Debt" else "Payment"
+                        val typePaint = if (isDebt) paints["red"]!! else paints["green"]!!
+                        val desc = if (!item.note.isNullOrBlank()) {
+                            if (item.note.length > 35) item.note.take(32) + "..." else item.note
+                        } else "-"
+                        val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+
+                        canvas.drawText(dateStr, 50f, currentY, paints["body"]!!)
+                        canvas.drawText(typeStr, 135f, currentY, typePaint)
+                        canvas.drawText(desc, 215f, currentY, paints["body"]!!)
+                        val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
+                        canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", 460f, currentY, paints["bold"]!!)
+
+                        currentY += 14f
+                        canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
+                        currentY += 14f
+                    }
+                }
+                currentY += 12f
+            }
         }
 
-        // Footer
-        val footerY = (pageHeight - 35).toFloat()
-        canvas.drawLine(40f, footerY - 10f, (pageWidth - 40).toFloat(), footerY - 10f, borderPaint)
-        canvas.drawText("Generated by IOU • Master Ledger Summary", 40f, footerY, subPaint)
+        // Footer on last page
+        canvas.drawText("Page $pageNumber • Generated by IOU Master Ledger", 40f, (pageHeight - 20).toFloat(), paints["sub"]!!)
+        document.finishPage(page)
+
+        FileOutputStream(pdfFile).use { out ->
+            document.writeTo(out)
+        }
+        document.close()
+        return pdfFile
     }
 
     fun sharePdfFile(context: Context, pdfFile: File) {

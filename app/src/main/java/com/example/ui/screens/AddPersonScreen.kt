@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,8 +86,9 @@ fun AddPersonScreen(
     var selectedPhoneNumberIndex by remember { mutableStateOf(0) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickContact()
-    ) { uri: Uri? ->
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri: Uri? = result.data?.data
         if (uri != null) {
             val resolved: PickedContactData? = viewModel.resolveContactFromUri(uri)
             if (resolved != null) {
@@ -181,7 +184,10 @@ fun AddPersonScreen(
         ) {
             // Pick from phone contacts button
             OutlinedButton(
-                onClick = { contactPickerLauncher.launch(null) },
+                onClick = {
+                    val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                    contactPickerLauncher.launch(intent)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)
             ) {

@@ -238,6 +238,10 @@ class DebtRepository(
         triggerAutoBackup()
     }
 
+    suspend fun getDebtById(id: Long): DebtPaybackEntity? = withContext(Dispatchers.IO) {
+        debtPaybackDao.getItemById(id)
+    }
+
     suspend fun deleteItem(item: DebtPaybackEntity) = moveDebtToRecycleBin(item.id)
     suspend fun deleteDebtsByIds(ids: List<Long>) = moveMultipleDebtsToRecycleBin(ids)
 
@@ -270,41 +274,72 @@ class DebtRepository(
             var name = ""
             val phoneNumbers = mutableListOf<String>()
 
-            // 1. Query Data directory with cascaded permissions
+            // 0. If the picked URI is directly a Phone Data URI (CommonDataKinds.Phone.CONTENT_URI)
             try {
-                val dataUri = Uri.withAppendedPath(contactUri, ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
                 resolver.query(
-                    dataUri,
+                    contactUri,
                     arrayOf(
-                        ContactsContract.Contacts.DISPLAY_NAME,
-                        ContactsContract.CommonDataKinds.Phone.NUMBER,
-                        ContactsContract.CommonDataKinds.Phone.IS_PRIMARY,
-                        ContactsContract.Data.MIMETYPE
+                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER
                     ),
                     null,
                     null,
-                    "${ContactsContract.CommonDataKinds.Phone.IS_PRIMARY} DESC"
+                    null
                 )?.use { cursor ->
-                    val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-                    val numberIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                    val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
-
-                    while (cursor.moveToNext()) {
-                        if (name.isBlank() && nameIdx >= 0) {
-                            name = cursor.getString(nameIdx) ?: ""
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                        val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        if (nameIdx >= 0) {
+                            val n = cursor.getString(nameIdx)
+                            if (!n.isNullOrBlank()) name = n.trim()
                         }
-                        if (mimeIdx >= 0) {
-                            val mime = cursor.getString(mimeIdx)
-                            if (mime == ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE && numberIdx >= 0) {
-                                val num = cursor.getString(numberIdx)?.trim()
-                                if (!num.isNullOrBlank() && !phoneNumbers.contains(num)) {
-                                    phoneNumbers.add(num)
-                                }
+                        if (numIdx >= 0) {
+                            val num = cursor.getString(numIdx)?.trim()
+                            if (!num.isNullOrBlank()) {
+                                phoneNumbers.add(num)
                             }
                         }
                     }
                 }
             } catch (_: Exception) {}
+
+            // 1. Query Data directory with cascaded permissions if phone was not resolved
+            if (phoneNumbers.isEmpty()) {
+                try {
+                    val dataUri = Uri.withAppendedPath(contactUri, ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
+                    resolver.query(
+                        dataUri,
+                        arrayOf(
+                            ContactsContract.Contacts.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER,
+                            ContactsContract.CommonDataKinds.Phone.IS_PRIMARY,
+                            ContactsContract.Data.MIMETYPE
+                        ),
+                        null,
+                        null,
+                        "${ContactsContract.CommonDataKinds.Phone.IS_PRIMARY} DESC"
+                    )?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+                        val numberIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
+
+                        while (cursor.moveToNext()) {
+                            if (name.isBlank() && nameIdx >= 0) {
+                                name = cursor.getString(nameIdx) ?: ""
+                            }
+                            if (mimeIdx >= 0) {
+                                val mime = cursor.getString(mimeIdx)
+                                if (mime == ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE && numberIdx >= 0) {
+                                    val num = cursor.getString(numberIdx)?.trim()
+                                    if (!num.isNullOrBlank() && !phoneNumbers.contains(num)) {
+                                        phoneNumbers.add(num)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
 
             // 2. Fallback query directly on picked URI if phone numbers were not retrieved
             if (phoneNumbers.isEmpty()) {

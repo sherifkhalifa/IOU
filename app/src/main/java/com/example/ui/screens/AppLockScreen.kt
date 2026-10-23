@@ -57,14 +57,8 @@ fun AppLockScreen(
     val shakeOffset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    // Automatically trigger biometric unlock on launch if enabled
-    LaunchedEffect(Unit) {
-        if (isBiometricEnabled) {
-            // Instant unlock for biometric when enabled
-            Toast.makeText(context, "Biometric verified", Toast.LENGTH_SHORT).show()
-            onUnlockSuccess()
-        }
-    }
+    // Biometric prompt / verification safely accessible via fingerprint button
+    // Never crash on boot; keep PIN screen always responsive
 
     fun triggerShake() {
         scope.launch {

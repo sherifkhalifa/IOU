@@ -21,7 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -29,10 +34,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
@@ -48,6 +56,8 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -163,6 +173,26 @@ fun HomeScreen(
 
     var personForAvatarCustomization by remember { mutableStateOf<PersonEntity?>(null) }
     var personToDeleteConfirm by remember { mutableStateOf<PersonEntity?>(null) }
+
+    val pageCount = 3000
+    val initialPage = 1500
+    val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
+    val currentTabOrdinal = pagerState.currentPage % 3
+
+    LaunchedEffect(currentTabOrdinal) {
+        val tab = MainTab.entries[currentTabOrdinal]
+        if (viewModel.activeTab.value != tab) {
+            viewModel.setActiveTab(tab)
+        }
+    }
+
+    LaunchedEffect(activeTab) {
+        val currentMod = pagerState.currentPage % 3
+        if (currentMod != activeTab.ordinal) {
+            val offset = activeTab.ordinal - currentMod
+            pagerState.scrollToPage(pagerState.currentPage + offset)
+        }
+    }
 
     // PDF options dialog (Brief vs Detailed)
     var showAllPdfDialog by remember { mutableStateOf(false) }
@@ -379,19 +409,41 @@ fun HomeScreen(
                 )
 
                 // Return Tabs: People, Favorites, Debts
+                // Return Tabs: People, Favorites, Debts (with visible 4dp indicator and loop swipe support)
                 TabRow(
-                    selectedTabIndex = activeTab.ordinal,
+                    selectedTabIndex = currentTabOrdinal,
                     containerColor = primaryColor,
-                    contentColor = Color.White
+                    contentColor = Color.White,
+                    indicator = { tabPositions ->
+                        if (currentTabOrdinal in tabPositions.indices) {
+                            TabRowDefaults.SecondaryIndicator(
+                                Modifier.tabIndicatorOffset(tabPositions[currentTabOrdinal]),
+                                height = 4.dp,
+                                color = Color.White
+                            )
+                        }
+                    }
                 ) {
                     Tab(
-                        selected = activeTab == MainTab.PEOPLE,
-                        onClick = { viewModel.setActiveTab(MainTab.PEOPLE) },
+                        selected = currentTabOrdinal == 0,
+                        onClick = {
+                            scope.launch {
+                                val current = pagerState.currentPage
+                                val target = current + (0 - (current % 3))
+                                pagerState.animateScrollToPage(target)
+                            }
+                        },
                         text = { Text("People", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White) }
                     )
                     Tab(
-                        selected = activeTab == MainTab.FAVORITES,
-                        onClick = { viewModel.setActiveTab(MainTab.FAVORITES) },
+                        selected = currentTabOrdinal == 1,
+                        onClick = {
+                            scope.launch {
+                                val current = pagerState.currentPage
+                                val target = current + (1 - (current % 3))
+                                pagerState.animateScrollToPage(target)
+                            }
+                        },
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFBBF24))
@@ -401,8 +453,14 @@ fun HomeScreen(
                         }
                     )
                     Tab(
-                        selected = activeTab == MainTab.DEBTS,
-                        onClick = { viewModel.setActiveTab(MainTab.DEBTS) },
+                        selected = currentTabOrdinal == 2,
+                        onClick = {
+                            scope.launch {
+                                val current = pagerState.currentPage
+                                val target = current + (2 - (current % 3))
+                                pagerState.animateScrollToPage(target)
+                            }
+                        },
                         text = { Text("Debts", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White) }
                     )
                 }
@@ -494,48 +552,133 @@ fun HomeScreen(
                     }
                 }
 
-                // Balance summary card
-                if (showBalanceSummary && activeTab != MainTab.DEBTS) {
+                // Balance summary card (Redesigned with prominent Net Balance hero row and 2 balanced columns to prevent text clipping/wrapping)
+                if (showBalanceSummary && currentTabOrdinal != 2) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        tonalElevation = 1.dp
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            // Row 1: Hero Net Balance
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text("Net Balance", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                                    val netSign = if (totals.netBalance > 0) "+" else if (totals.netBalance < 0) "-" else ""
+                                    Text(
+                                        text = "$netSign${CurrencyHelper.formatAmount(abs(totals.netBalance), currency)}",
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (totals.netBalance > 0) Color(0xFF16A34A) else if (totals.netBalance < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (totals.netBalance > 0) Color(0xFFDCFCE7) else if (totals.netBalance < 0) Color(0xFFFFE4E6) else MaterialTheme.colorScheme.surface
+                                ) {
+                                    Text(
+                                        text = if (totals.netBalance > 0) "They Owe You" else if (totals.netBalance < 0) "You Owe Them" else "Settled",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (totals.netBalance > 0) Color(0xFF15803D) else if (totals.netBalance < 0) Color(0xFFB91C1C) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            // Row 2: Sub-totals in two balanced columns
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Total They Owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "+${CurrencyHelper.formatAmount(totals.totalTheyOwe, currency)}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF16A34A),
+                                        maxLines = 1
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Total You Owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        text = "-${CurrencyHelper.formatAmount(totals.totalIOwe, currency)}",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFFDC2626),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Active Filter Indicator Line with clear (X) button
+                if (filterOption != FilterOption.ALL) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
-                                Text("Total They Owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.FilterAlt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                val filterText = when (filterOption) {
+                                    FilterOption.THEY_OWE -> "Filter: They Owe Me (+)"
+                                    FilterOption.I_OWE -> "Filter: I Owe Them (-)"
+                                    FilterOption.WITH_PAYMENTS -> "Filter: With Partial Payments"
+                                    FilterOption.SETTLED -> "Filter: Settled Records"
+                                    else -> "Filter Active"
+                                }
                                 Text(
-                                    text = "+${CurrencyHelper.formatAmount(totals.totalTheyOwe, currency)}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF16A34A)
+                                    text = filterText,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Total You Owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    text = "-${CurrencyHelper.formatAmount(totals.totalIOwe, currency)}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFDC2626)
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("Net Balance", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val netSign = if (totals.netBalance > 0) "+" else if (totals.netBalance < 0) "-" else ""
-                                Text(
-                                    text = "$netSign${CurrencyHelper.formatAmount(abs(totals.netBalance), currency)}",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (totals.netBalance > 0) Color(0xFF16A34A) else if (totals.netBalance < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
+                            IconButton(
+                                onClick = { viewModel.setFilterOption(FilterOption.ALL) },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear filter",
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -543,7 +686,7 @@ fun HomeScreen(
                 }
 
                 // Folders Bar (shown in People tab at root)
-                if (activeTab == MainTab.PEOPLE && currentFolderId == null && allFolders.isNotEmpty()) {
+                if (currentTabOrdinal == 0 && currentFolderId == null && allFolders.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -580,124 +723,184 @@ fun HomeScreen(
                     }
                 }
 
-                // Content list
-                if (activeTab == MainTab.DEBTS) {
-                    // Global Debts Tab
-                    if (displayedAllDebts.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No debts recorded yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            itemsIndexed(displayedAllDebts, key = { _, item -> item.first.id }) { _, pair ->
-                                val debt = pair.first
-                                val person = pair.second
-                                val isTheyOwe = (debt.isDebt == 1 && debt.amount > 0) || (debt.isDebt == 0 && debt.amount < 0)
-                                val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+                // HorizontalPager with Looping Swipe Navigation
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .weight(1f)
+                ) { page ->
+                    val pageTabOrdinal = page % 3
+                    when (pageTabOrdinal) {
+                        0, 1 -> {
+                            // People (0) or Favorites (1)
+                            val summariesToDisplay = if (pageTabOrdinal == 1) {
+                                displayedSummaries.filter { it.person.isFavorite || it.person.isPinned }
+                            } else {
+                                displayedSummaries
+                            }
 
-                                Card(
+                            if (summariesToDisplay.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (pageTabOrdinal == 1) "No favorite contacts yet. Star or pin contacts to see them here." else "No contacts yet. Tap 'Add Person' to start.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(24.dp)
+                                    )
+                                }
+                            } else if (viewMode == ThemeHelper.VIEW_MODE_SQUARE) {
+                                // Square 2-Column Grid
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(2),
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            if (person != null) onNavigateToContact(person.id)
-                                        },
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                            Icon(
-                                                imageVector = Icons.Default.ReceiptLong,
-                                                contentDescription = null,
-                                                tint = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Column {
-                                                Text(person?.name ?: "Contact", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                                Text(debt.note ?: (if (debt.isDebt == 1) "Debt" else "Payment"), fontSize = 12.sp)
-                                                Text(dateFormat.format(Date(debt.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    gridItemsIndexed(summariesToDisplay, key = { _, s -> s.person.id }) { index, summary ->
+                                        IouContactCard(
+                                            summary = summary,
+                                            currency = currency,
+                                            viewMode = viewMode,
+                                            isSelected = selectedPersonIds.contains(summary.person.id),
+                                            swipeEnabled = swipeEnabled,
+                                            onClick = {
+                                                if (isMultiSelectMode) {
+                                                    viewModel.toggleSelectPerson(summary.person.id, index)
+                                                } else {
+                                                    onNavigateToContact(summary.person.id)
+                                                }
+                                            },
+                                            onAvatarClick = {
+                                                personForAvatarCustomization = summary.person
+                                            },
+                                            onLongClick = {
+                                                if (!isMultiSelectMode) {
+                                                    viewModel.enterMultiSelectMode(summary.person.id, index)
+                                                } else {
+                                                    viewModel.selectRange(index, summariesToDisplay)
+                                                }
+                                            },
+                                            onSwipeEdit = {
+                                                onNavigateToContact(summary.person.id)
+                                            },
+                                            onSwipeDelete = {
+                                                personToDeleteConfirm = summary.person
                                             }
-                                        }
-
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = "${if (debt.amount < 0) "-" else "+"}${CurrencyHelper.formatAmount(abs(debt.amount), itemCurr)}",
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
-                                                color = if (debt.amount < 0) Color(0xFFDC2626) else Color(0xFF16A34A)
-                                            )
-                                            Text(
-                                                text = if (isTheyOwe) "they owe you" else "you owe them",
-                                                fontSize = 10.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                        )
+                                    }
+                                }
+                            } else {
+                                // List or Dialer Mode
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    itemsIndexed(summariesToDisplay, key = { _, s -> s.person.id }) { index, summary ->
+                                        IouContactCard(
+                                            summary = summary,
+                                            currency = currency,
+                                            viewMode = viewMode,
+                                            isSelected = selectedPersonIds.contains(summary.person.id),
+                                            swipeEnabled = swipeEnabled,
+                                            onClick = {
+                                                if (isMultiSelectMode) {
+                                                    viewModel.toggleSelectPerson(summary.person.id, index)
+                                                } else {
+                                                    onNavigateToContact(summary.person.id)
+                                                }
+                                            },
+                                            onAvatarClick = {
+                                                personForAvatarCustomization = summary.person
+                                            },
+                                            onLongClick = {
+                                                if (!isMultiSelectMode) {
+                                                    viewModel.enterMultiSelectMode(summary.person.id, index)
+                                                } else {
+                                                    viewModel.selectRange(index, summariesToDisplay)
+                                                }
+                                            },
+                                            onSwipeEdit = {
+                                                onNavigateToContact(summary.person.id)
+                                            },
+                                            onSwipeDelete = {
+                                                personToDeleteConfirm = summary.person
+                                            }
+                                        )
                                     }
                                 }
                             }
                         }
-                    }
-                } else {
-                    // People & Favorites Tab
-                    if (displayedSummaries.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (activeTab == MainTab.FAVORITES) "No favorite contacts yet. Star or pin contacts to see them here." else "No contacts yet. Tap 'Add Person' to start.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(24.dp)
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            itemsIndexed(displayedSummaries, key = { _, s -> s.person.id }) { index, summary ->
-                                IouContactCard(
-                                    summary = summary,
-                                    currency = currency,
-                                    viewMode = viewMode,
-                                    isSelected = selectedPersonIds.contains(summary.person.id),
-                                    swipeEnabled = swipeEnabled,
-                                    onClick = {
-                                        if (isMultiSelectMode) {
-                                            viewModel.toggleSelectPerson(summary.person.id, index)
-                                        } else {
-                                            onNavigateToContact(summary.person.id)
+                        2 -> {
+                            // Debts Tab
+                            if (displayedAllDebts.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("No debts recorded yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    itemsIndexed(displayedAllDebts, key = { _, item -> item.first.id }) { _, pair ->
+                                        val debt = pair.first
+                                        val person = pair.second
+                                        val isTheyOwe = (debt.isDebt == 1 && debt.amount > 0) || (debt.isDebt == 0 && debt.amount < 0)
+                                        val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (person != null) onNavigateToContact(person.id)
+                                                },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.ReceiptLong,
+                                                        contentDescription = null,
+                                                        tint = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Column {
+                                                        Text(person?.name ?: "Contact", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                                        Text(debt.note ?: (if (debt.isDebt == 1) "Debt" else "Payment"), fontSize = 12.sp)
+                                                        Text(dateFormat.format(Date(debt.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    Text(
+                                                        text = "${if (debt.amount < 0) "-" else "+"}${CurrencyHelper.formatAmount(abs(debt.amount), itemCurr)}",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 15.sp,
+                                                        color = if (debt.amount < 0) Color(0xFFDC2626) else Color(0xFF16A34A)
+                                                    )
+                                                    Text(
+                                                        text = if (isTheyOwe) "they owe you" else "you owe them",
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
                                         }
-                                    },
-                                    onAvatarClick = {
-                                        personForAvatarCustomization = summary.person
-                                    },
-                                    onLongClick = {
-                                        if (!isMultiSelectMode) {
-                                            viewModel.enterMultiSelectMode(summary.person.id, index)
-                                        } else {
-                                            // Long press first and last selects all in-between!
-                                            viewModel.selectRange(index, displayedSummaries)
-                                        }
-                                    },
-                                    onSwipeEdit = {
-                                        onNavigateToContact(summary.person.id)
-                                    },
-                                    onSwipeDelete = {
-                                        personToDeleteConfirm = summary.person
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -921,6 +1124,18 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Copy Folder")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.cutItem("FOLDER", folder.id)
+                            folderForOptions = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cut / Move Folder")
                     }
 
                     OutlinedButton(

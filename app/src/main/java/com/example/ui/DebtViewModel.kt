@@ -22,6 +22,7 @@ import com.example.util.SqliteBackupHelper
 import com.example.util.SyncStatus
 import com.example.util.ThemeHelper
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.abs
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -801,24 +802,71 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         snackbarMessage.value = "$type copied. Open destination and tap 'Paste Here'."
     }
 
+    fun cutItem(type: String, id: Long) {
+        copiedItem.value = Pair("CUT_$type", id)
+        snackbarMessage.value = "$type cut. Open destination and tap 'Paste Here'."
+    }
+
     fun clearCopiedItem() {
         copiedItem.value = null
     }
 
-    fun pasteCopiedItem(destinationFolderId: Long = 0L) {
+    fun pasteCopiedItem(destinationFolderId: Long = 0L, targetPersonId: Long? = null) {
         val item = copiedItem.value ?: return
         viewModelScope.launch {
-            if (item.first == "PERSON") {
-                repository.setPersonFolder(item.second, destinationFolderId)
-                snackbarMessage.value = "Contact pasted successfully"
-            } else if (item.first == "FOLDER") {
-                val folder = allFolders.value.find { it.id == item.second }
-                if (folder != null) {
-                    repository.createFolder("${folder.name} (Copy)", folder.colorIndex)
-                    snackbarMessage.value = "Folder copied"
+            when (item.first) {
+                "PERSON", "CUT_PERSON" -> {
+                    repository.setPersonFolder(item.second, destinationFolderId)
+                    snackbarMessage.value = "Contact moved successfully"
+                }
+                "FOLDER" -> {
+                    val folder = allFolders.value.find { it.id == item.second }
+                    if (folder != null) {
+                        repository.createFolder("${folder.name} (Copy)", folder.colorIndex)
+                        snackbarMessage.value = "Folder copied"
+                    }
+                }
+                "DEBT" -> {
+                    if (targetPersonId != null) {
+                        val debt = repository.getDebtById(item.second)
+                        if (debt != null) {
+                            repository.addDebt(
+                                personId = targetPersonId,
+                                amount = abs(debt.amount),
+                                isIOwe = debt.amount < 0,
+                                note = if (debt.note != null) "${debt.note} (Copy)" else "Copy",
+                                date = System.currentTimeMillis(),
+                                currencyCode = debt.currencyCode
+                            )
+                            snackbarMessage.value = "Debt copied to contact"
+                        }
+                    }
+                }
+                "CUT_DEBT" -> {
+                    if (targetPersonId != null) {
+                        val debt = repository.getDebtById(item.second)
+                        if (debt != null) {
+                            repository.updateDebt(debt.copy(personId = targetPersonId))
+                            snackbarMessage.value = "Debt moved to contact"
+                        }
+                    }
                 }
             }
             copiedItem.value = null
+        }
+    }
+
+    fun deleteDebt(debtId: Long) {
+        viewModelScope.launch {
+            repository.moveDebtToRecycleBin(debtId)
+            snackbarMessage.value = "Debt moved to Recycle Bin"
+        }
+    }
+
+    fun deletePayment(paymentId: Long) {
+        viewModelScope.launch {
+            repository.moveDebtToRecycleBin(paymentId)
+            snackbarMessage.value = "Payment deleted"
         }
     }
 

@@ -428,7 +428,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // ==========================================
-            // 3. GOOGLE ACCOUNT & DRIVE CLOUD SYNC
+            // 3. GOOGLE DRIVE & STORAGE CLOUD BACKUP
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -439,74 +439,38 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(imageVector = Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB))
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Google Drive & Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Google Drive & Storage Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Save your real SQLite database backup directly into your personal Google Drive, SD card, or Downloads folder using Android's native file picker. You can restore or merge your database anytime.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                    // Connected Account Info Banner
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFEFF6FF)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF2563EB)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.AccountCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = GoogleDriveSyncHelper.getConnectedAccountEmail(context),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = Color(0xFF1E3A8A)
-                                )
-                                Text(
-                                    text = "Google Drive Connected • $relativeSyncDuration",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF3B82F6)
-                                )
-                            }
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Direct Backup & Restore Buttons (No local file manager)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { viewModel.backupToGoogleDriveDirect() },
+                            onClick = {
+                                exportDriveDocLauncher.launch("iou_ledger_backup_${System.currentTimeMillis()}.db")
+                            },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                         ) {
                             Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Backup to Drive", fontSize = 12.sp)
+                            Text("Export to Drive", fontSize = 12.sp)
                         }
 
                         OutlinedButton(
                             onClick = {
-                                if (cloudBackups.isNotEmpty()) {
-                                    pendingRestoreCloudItem = cloudBackups.first()
-                                } else {
-                                    Toast.makeText(context, "No cloud backups found in Drive", Toast.LENGTH_SHORT).show()
-                                }
+                                restoreDriveDocLauncher.launch(arrayOf("*/*"))
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp)
@@ -517,37 +481,11 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Sync Options: App Start checkbox & Daily, NO background sync
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = syncOnAppStart,
-                            onCheckedChange = { checked ->
-                                syncOnAppStart = checked
-                                ThemeHelper.setSyncOnAppStart(context, checked)
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Column {
-                            Text("Sync on App Start", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text(
-                                "Automatically sync debts when you launch the app",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "⚡ No background sync (conserves your battery and mobile data. Sync runs on app open or when you tap Backup).",
+                        text = "Last synced / saved: $relativeSyncDuration",
                         fontSize = 11.sp,
-                        color = Color(0xFF059669),
-                        fontWeight = FontWeight.Medium
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -789,7 +727,7 @@ fun SettingsScreen(
                             onClick = { showCurrencyDialog = true },
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("${currency.code} (${currency.symbol})")
+                            Text("${currency.flag} ${currency.code} (${currency.symbol})")
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1269,7 +1207,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${option.name} (${option.symbol})", fontWeight = FontWeight.Medium)
+                            Text("${option.flag} ${option.name} (${option.symbol})", fontWeight = FontWeight.Medium)
                             if (currency.code == option.code) {
                                 Icon(imageVector = Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                             }

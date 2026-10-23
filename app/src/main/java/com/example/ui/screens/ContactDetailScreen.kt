@@ -33,19 +33,28 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -56,6 +65,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,6 +86,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,9 +135,13 @@ fun ContactDetailScreen(
     val person = summary?.person
     val allPersonItems = summary?.activeItems ?: emptyList()
 
+    val copiedItem by viewModel.copiedItem.collectAsState()
+
     // Dialog & View States
     var itemToView by remember { mutableStateOf<DebtPaybackEntity?>(null) }
     var itemToDeleteConfirm by remember { mutableStateOf<DebtPaybackEntity?>(null) }
+    var paymentToEdit by remember { mutableStateOf<DebtPaybackEntity?>(null) }
+    var paymentToDeleteConfirm by remember { mutableStateOf<DebtPaybackEntity?>(null) }
     var showAvatarCustomization by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showPdfDialog by remember { mutableStateOf(false) }
@@ -350,22 +365,8 @@ fun ContactDetailScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text(if (person?.isPinned == true) "Unpin Contact" else "Pin Contact to Top") },
-                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                if (person != null) viewModel.togglePersonPinned(person.id, person.isPinned)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (person?.isFavorite == true) "Remove from Favorites" else "Add to Favorites") },
-                            onClick = {
-                                showMenu = false
-                                if (person != null) viewModel.togglePersonFavorite(person.id, person.isFavorite)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Settle All (Zero Balance)") },
+                            text = { Text("Settle All Debts (Zero Balance)") },
+                            leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null) },
                             onClick = {
                                 showMenu = false
                                 viewModel.settleAll(contactId)
@@ -373,16 +374,26 @@ fun ContactDetailScreen(
                         )
                         DropdownMenuItem(
                             text = { Text("Separate Partial Payments") },
+                            leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
                             onClick = {
                                 showMenu = false
                                 viewModel.separatePayments(contactId)
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Customize Avatar") },
+                            text = { Text("Select Multiple Debts") },
+                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
                             onClick = {
                                 showMenu = false
-                                showAvatarCustomization = true
+                                isSelectionMode = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Export PDF Statement") },
+                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                showPdfDialog = true
                             }
                         )
                         DropdownMenuItem(
@@ -402,21 +413,41 @@ fun ContactDetailScreen(
             )
         },
         floatingActionButton = {
-            // Replace plus button with explicit "Add Debt" ExtendedFloatingActionButton!
-            ExtendedFloatingActionButton(
-                onClick = {
-                    if (isSelectionMode) {
-                        isSelectionMode = false
-                        selectedDebtIds = emptySet()
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (copiedItem != null && (copiedItem?.first == "DEBT" || copiedItem?.first == "CUT_DEBT")) {
+                    FloatingActionButton(
+                        onClick = {
+                            viewModel.pasteCopiedItem(destinationFolderId = 0L, targetPersonId = contactId)
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = Color.White
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = "Paste Debt")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Paste Debt", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
                     }
-                    onNavigateToAddDebt(contactId)
-                },
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Add Debt", fontWeight = FontWeight.Bold) },
-                containerColor = primaryColor,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp)
-            )
+                }
+
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (isSelectionMode) {
+                            isSelectionMode = false
+                            selectedDebtIds = emptySet()
+                        }
+                        onNavigateToAddDebt(contactId)
+                    },
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Add Debt", fontWeight = FontWeight.Bold) },
+                    containerColor = primaryColor,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -573,6 +604,57 @@ fun ContactDetailScreen(
                                     Text("-${CurrencyHelper.formatAmount(recv, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
                                 }
                             }
+                        }
+                    }
+                }
+            // Active Filter Indicator Line with clear (X) button
+            if (contactFilter != FilterOption.ALL) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.FilterAlt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val filterText = when (contactFilter) {
+                                FilterOption.THEY_OWE -> "Filter: They Owe Me (+)"
+                                FilterOption.I_OWE -> "Filter: I Owe Them (-)"
+                                FilterOption.WITH_PAYMENTS -> "Filter: With Partial Payments"
+                                FilterOption.SETTLED -> "Filter: Settled Records"
+                                else -> "Filter Active"
+                            }
+                            Text(
+                                text = filterText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        IconButton(
+                            onClick = { contactFilter = FilterOption.ALL },
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Clear,
+                                contentDescription = "Clear filter",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
                         }
                     }
                 }
@@ -741,14 +823,25 @@ fun ContactDetailScreen(
                                         // Prominent Net Balance with Original Debt in Smaller Font
                                         Column(horizontalAlignment = Alignment.End) {
                                             if (hasPayments) {
+                                                val netDiff = origAmount - totalPaid
+                                                val isSettled = abs(netDiff) <= 0.001
+                                                val isOverpaid = netDiff < -0.001
+                                                val currentIsTheyOwe = if (isOverpaid) !isTheyOwe else isTheyOwe
+                                                val displayNet = if (isOverpaid) abs(netDiff) else netDiff
+                                                val displayColor = if (isSettled) Color(0xFF16A34A) else if (currentIsTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+
                                                 // Net Remaining Balance in Large Bold Font
                                                 Text(
-                                                    text = if (netRemaining <= 0.001) "SETTLED" else "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(netRemaining, itemCurr)}",
+                                                    text = if (isSettled) "SETTLED" else "${if (currentIsTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(displayNet, itemCurr)}",
                                                     fontSize = 19.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (netRemaining <= 0.001) Color(0xFF16A34A) else if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                                    color = displayColor
                                                 )
-                                                // Original debt in smaller font
+                                                Text(
+                                                    text = if (isSettled) "fully settled" else if (isOverpaid) (if (currentIsTheyOwe) "they owe you (overpaid net)" else "you owe them (overpaid net)") else (if (currentIsTheyOwe) "they owe you" else "you owe them"),
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                                 Text(
                                                     text = "Original: ${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
                                                     fontSize = 11.sp,
@@ -813,44 +906,83 @@ fun ContactDetailScreen(
                                             Spacer(modifier = Modifier.width(1.dp))
                                         }
 
-                                        // Quick Action Buttons
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        // Quick Action Buttons (Pin, Record Payment, Copy, Cut, Edit, Delete)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                             // Pin Debt
                                             IconButton(
                                                 onClick = { viewModel.toggleDebtPinned(item.id, item.isPinned) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.PushPin,
                                                     contentDescription = "Pin",
                                                     tint = if (item.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(16.dp)
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                             }
 
                                             // Record Payment for this debt
                                             IconButton(
                                                 onClick = { onNavigateToAddPayment(contactId, item.id) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Payment,
                                                     contentDescription = "Pay",
                                                     tint = primaryColor,
-                                                    modifier = Modifier.size(16.dp)
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+
+                                            // Copy Debt
+                                            IconButton(
+                                                onClick = { viewModel.copyItem("DEBT", item.id) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCopy,
+                                                    contentDescription = "Copy Debt",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+
+                                            // Cut / Move Debt
+                                            IconButton(
+                                                onClick = { viewModel.cutItem("DEBT", item.id) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ContentCut,
+                                                    contentDescription = "Cut Debt",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                             }
 
                                             // Edit Debt
                                             IconButton(
                                                 onClick = { onNavigateToEditDebt(item.id) },
-                                                modifier = Modifier.size(32.dp)
+                                                modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Edit,
                                                     contentDescription = "Edit",
                                                     tint = primaryColor,
-                                                    modifier = Modifier.size(16.dp)
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
+
+                                            // Delete Debt
+                                            IconButton(
+                                                onClick = { itemToDeleteConfirm = item },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Delete,
+                                                    contentDescription = "Delete",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(15.dp)
                                                 )
                                             }
                                         }
@@ -870,18 +1002,34 @@ fun ContactDetailScreen(
                                             payments.forEach { p ->
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Column {
+                                                    Column(modifier = Modifier.weight(1f)) {
                                                         Text(p.note ?: "Payment", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                                         Text(dateFormat.format(Date(p.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
-                                                    Text(
-                                                        text = "-${CurrencyHelper.formatAmount(abs(p.amount), itemCurr)}",
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color(0xFF16A34A)
-                                                    )
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text = "-${CurrencyHelper.formatAmount(abs(p.amount), itemCurr)}",
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = Color(0xFF16A34A)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        IconButton(
+                                                            onClick = { paymentToEdit = p },
+                                                            modifier = Modifier.size(28.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.Edit, contentDescription = "Edit Payment", tint = primaryColor, modifier = Modifier.size(14.dp))
+                                                        }
+                                                        IconButton(
+                                                            onClick = { paymentToDeleteConfirm = p },
+                                                            modifier = Modifier.size(28.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.Delete, contentDescription = "Delete Payment", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1037,6 +1185,128 @@ fun ContactDetailScreen(
         )
     }
 
+    // Edit Partial Payment Dialog
+    paymentToEdit?.let { payment ->
+        var editAmountText by remember(payment) { mutableStateOf(CurrencyHelper.formatAmountRaw(abs(payment.amount))) }
+        var editNoteText by remember(payment) { mutableStateOf(payment.note ?: "Payment") }
+        var editDate by remember(payment) { mutableLongStateOf(payment.date) }
+        var showDatePicker by remember { mutableStateOf(false) }
+        var amountError by remember { mutableStateOf(false) }
+
+        if (showDatePicker) {
+            val datePickerState = rememberDatePickerState(initialSelectedDateMillis = editDate)
+            DatePickerDialog(
+                onDismissRequest = { showDatePicker = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        datePickerState.selectedDateMillis?.let { selected ->
+                            editDate = selected
+                        }
+                        showDatePicker = false
+                    }) {
+                        Text("OK", color = primaryColor)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDatePicker = false }) {
+                        Text("Cancel")
+                    }
+                }
+            ) {
+                DatePicker(state = datePickerState)
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { paymentToEdit = null },
+            title = { Text("Edit Partial Payment", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editAmountText,
+                        onValueChange = {
+                            editAmountText = it
+                            amountError = false
+                        },
+                        label = { Text("Amount (${currency.code})") },
+                        isError = amountError,
+                        supportingText = if (amountError) { { Text("Enter a valid amount", color = MaterialTheme.colorScheme.error) } } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = editNoteText,
+                        onValueChange = { editNoteText = it },
+                        label = { Text("Note / Description") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Date: ${dateFormat.format(Date(editDate))}")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = CurrencyHelper.parseAmount(editAmountText)
+                        if (parsed == null || parsed <= 0) {
+                            amountError = true
+                        } else {
+                            val signed = if (payment.amount < 0) -parsed else parsed
+                            viewModel.updateDebt(
+                                payment.copy(
+                                    amount = signed,
+                                    note = editNoteText.trim(),
+                                    date = editDate
+                                )
+                            )
+                            paymentToEdit = null
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
+                ) {
+                    Text("Save Changes")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { paymentToEdit = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Delete Partial Payment Confirmation
+    paymentToDeleteConfirm?.let { p ->
+        AlertDialog(
+            onDismissRequest = { paymentToDeleteConfirm = null },
+            title = { Text("Delete Partial Payment?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to delete this payment of ${CurrencyHelper.formatAmount(abs(p.amount), currency)}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deletePayment(p.id)
+                        paymentToDeleteConfirm = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { paymentToDeleteConfirm = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     // Customize Avatar Dialog
     if (showAvatarCustomization && person != null) {
         CustomizeAvatarDialog(
@@ -1048,4 +1318,5 @@ fun ContactDetailScreen(
             }
         )
     }
+}
 }
