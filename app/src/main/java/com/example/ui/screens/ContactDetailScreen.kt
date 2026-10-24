@@ -8,6 +8,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -106,6 +107,7 @@ import com.example.ui.FilterOption
 import com.example.ui.SortOption
 import com.example.ui.components.CustomizeAvatarDialog
 import com.example.ui.components.DebtDetailViewDialog
+import com.example.ui.components.EditContactDialog
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
 import java.text.SimpleDateFormat
@@ -127,6 +129,7 @@ fun ContactDetailScreen(
     val context = LocalContext.current
 
     val currency by viewModel.currency.collectAsState()
+    val allFolders by viewModel.allFolders.collectAsState()
     val personSummaries by viewModel.personSummaries.collectAsState()
     val themeOption by viewModel.themeOption.collectAsState()
     val swipeEnabled by viewModel.swipeActionsEnabled.collectAsState()
@@ -143,6 +146,7 @@ fun ContactDetailScreen(
     var paymentToEdit by remember { mutableStateOf<DebtPaybackEntity?>(null) }
     var paymentToDeleteConfirm by remember { mutableStateOf<DebtPaybackEntity?>(null) }
     var showAvatarCustomization by remember { mutableStateOf(false) }
+    var showEditContactDialog by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showPdfDialog by remember { mutableStateOf(false) }
 
@@ -270,7 +274,7 @@ fun ContactDetailScreen(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showAvatarCustomization = true }
+                        modifier = Modifier.clickable { showEditContactDialog = true }
                     ) {
                         Box(
                             modifier = Modifier
@@ -356,6 +360,14 @@ fun ContactDetailScreen(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Edit Contact Details") },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = {
+                                showMenu = false
+                                showEditContactDialog = true
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Record Partial Payment") },
                             leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null) },
@@ -465,7 +477,7 @@ fun ContactDetailScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search debts by note, #ID, amount...") },
+                        placeholder = { Text("Search debts by note or amount...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -614,7 +626,9 @@ fun ContactDetailScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    tonalElevation = 1.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -627,7 +641,7 @@ fun ContactDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.FilterAlt,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = Color(0xFF2563EB),
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
@@ -641,8 +655,8 @@ fun ContactDetailScreen(
                             Text(
                                 text = filterText,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                         IconButton(
@@ -652,7 +666,7 @@ fun ContactDetailScreen(
                             Icon(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = "Clear filter",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -1315,6 +1329,19 @@ fun ContactDetailScreen(
             onSave = { colorIdx, initialsStr ->
                 viewModel.updateAvatar(person.id, colorIdx, initialsStr)
                 showAvatarCustomization = false
+            }
+        )
+    }
+
+    // Edit Contact Dialog (Name, Phone, Folder, Avatar)
+    if (showEditContactDialog && person != null) {
+        EditContactDialog(
+            person = person,
+            allFolders = allFolders,
+            onDismiss = { showEditContactDialog = false },
+            onSave = { updatedPerson ->
+                viewModel.updatePerson(updatedPerson)
+                showEditContactDialog = false
             }
         )
     }

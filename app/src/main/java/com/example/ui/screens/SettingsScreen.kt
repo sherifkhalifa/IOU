@@ -320,6 +320,32 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
+                    Text("Default Start Tab", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val defaultStartTab by viewModel.defaultStartTab.collectAsState()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = defaultStartTab == 0,
+                            onClick = { viewModel.setDefaultStartTab(0) },
+                            label = { Text("People (Default)") }
+                        )
+                        FilterChip(
+                            selected = defaultStartTab == 1,
+                            onClick = { viewModel.setDefaultStartTab(1) },
+                            label = { Text("Favorites") }
+                        )
+                        FilterChip(
+                            selected = defaultStartTab == 2,
+                            onClick = { viewModel.setDefaultStartTab(2) },
+                            label = { Text("Debts") }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(10.dp))
 

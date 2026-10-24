@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,22 +87,28 @@ fun AddPersonScreen(
     var pendingPhoneNumbers by remember { mutableStateOf<List<String>?>(null) }
     var selectedPhoneNumberIndex by remember { mutableStateOf(0) }
 
+    val context = LocalContext.current
+
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uri: Uri? = result.data?.data
-        if (uri != null) {
-            val resolved: PickedContactData? = viewModel.resolveContactFromUri(uri)
-            if (resolved != null) {
-                name = resolved.name
-                errorMessage = null
-                if (resolved.phoneNumbers.size > 1) {
-                    pendingPhoneNumbers = resolved.phoneNumbers
-                    selectedPhoneNumberIndex = 0
-                } else if (resolved.phoneNumbers.isNotEmpty()) {
-                    phone = resolved.phoneNumbers.first()
+        try {
+            val uri: Uri? = result.data?.data
+            if (uri != null) {
+                val resolved: PickedContactData? = viewModel.resolveContactFromUri(uri)
+                if (resolved != null) {
+                    name = resolved.name
+                    errorMessage = null
+                    if (resolved.phoneNumbers.size > 1) {
+                        pendingPhoneNumbers = resolved.phoneNumbers
+                        selectedPhoneNumberIndex = 0
+                    } else if (resolved.phoneNumbers.isNotEmpty()) {
+                        phone = resolved.phoneNumbers.first()
+                    }
                 }
             }
+        } catch (e: Exception) {
+            Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -185,8 +193,17 @@ fun AddPersonScreen(
             // Pick from phone contacts button
             OutlinedButton(
                 onClick = {
-                    val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-                    contactPickerLauncher.launch(intent)
+                    try {
+                        val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                        contactPickerLauncher.launch(intent)
+                    } catch (e: Exception) {
+                        try {
+                            val fallbackIntent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
+                            contactPickerLauncher.launch(fallbackIntent)
+                        } catch (e2: Exception) {
+                            Toast.makeText(context, "No contacts app available on this device", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)

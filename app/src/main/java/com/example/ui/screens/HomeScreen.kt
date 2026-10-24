@@ -4,6 +4,7 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -34,12 +37,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
@@ -50,10 +56,13 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.TabRowDefaults
@@ -116,8 +125,11 @@ import com.example.ui.FilterOption
 import com.example.ui.MainTab
 import com.example.ui.SortOption
 import com.example.ui.components.CustomizeAvatarDialog
+import com.example.ui.components.EditContactDialog
 import com.example.ui.components.IouContactCard
+import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
+import com.example.util.SyncStatus
 import com.example.util.ThemeHelper
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -152,6 +164,9 @@ fun HomeScreen(
     val showBalanceSummary by viewModel.showBalanceSummary.collectAsState()
     val totals by viewModel.totals.collectAsState()
     val swipeEnabled by viewModel.swipeActionsEnabled.collectAsState()
+    val defaultStartTab by viewModel.defaultStartTab.collectAsState()
+    val hasPendingUndo by viewModel.hasPendingUndo.collectAsState()
+    val syncStatus by viewModel.syncStatus.collectAsState()
 
     // Multi-select
     val isMultiSelectMode by viewModel.isMultiSelectMode.collectAsState()
@@ -171,11 +186,17 @@ fun HomeScreen(
     var showFolderRenameDialog by remember { mutableStateOf(false) }
     var renameFolderName by remember { mutableStateOf("") }
 
+    var defaultTabMenuIndex by remember { mutableStateOf<Int?>(null) }
+    var showAddFavoriteDialog by remember { mutableStateOf(false) }
+    var showBatchCopyFolderDialog by remember { mutableStateOf(false) }
+    var showBatchMoveFolderDialog by remember { mutableStateOf(false) }
+    var personToEditContact by remember { mutableStateOf<PersonEntity?>(null) }
+
     var personForAvatarCustomization by remember { mutableStateOf<PersonEntity?>(null) }
     var personToDeleteConfirm by remember { mutableStateOf<PersonEntity?>(null) }
 
     val pageCount = 3000
-    val initialPage = 1500
+    val initialPage = remember { 1500 + defaultStartTab }
     val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
     val currentTabOrdinal = pagerState.currentPage % 3
 
@@ -267,149 +288,230 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .background(primaryColor)
             ) {
-                // Top App Bar
-                TopAppBar(
-                    title = {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (currentFolder != null) {
-                                    IconButton(
-                                        onClick = { viewModel.setCurrentFolder(null) },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                            contentDescription = "Back",
-                                            tint = Color.White
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = currentFolder.name,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 19.sp,
-                                        maxLines = 1
+                // Top App Bar - Seamlessly switches to Multi-select action bar without extra spacing
+                if (isMultiSelectMode) {
+                    TopAppBar(
+                        navigationIcon = {
+                            IconButton(onClick = { viewModel.exitMultiSelectMode() }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Exit selection",
+                                    tint = Color.White
+                                )
+                            }
+                        },
+                        title = {
+                            Text(
+                                text = "${selectedPersonIds.size} selected",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            )
+                        },
+                        actions = {
+                            // UNDO button in the same line after actions
+                            if (hasPendingUndo) {
+                                TextButton(onClick = { viewModel.undo() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Undo,
+                                        contentDescription = "Undo",
+                                        tint = Color(0xFFFBBF24),
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                } else {
+                                    Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "IOU Ledger",
-                                        color = Color.White,
+                                        text = "UNDO",
+                                        color = Color(0xFFFBBF24),
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
-
-                            // Sub-line: Last synced status
-                            Text(
-                                text = "Last synced: $relativeSyncDuration",
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Normal
-                            )
-                        }
-                    },
-                    actions = {
-                        // 1. Dedicated Sync Button
-                        ToolbarIconButton(
-                            icon = Icons.Default.Sync,
-                            description = "Sync with Google Drive now"
-                        ) {
-                            viewModel.syncGoogleDriveNow()
-                        }
-
-                        // 2. Filter & Sort Button
-                        ToolbarIconButton(
-                            icon = Icons.Default.FilterList,
-                            description = "Filter and Sort records"
-                        ) {
-                            showFilterSortDialog = true
-                        }
-
-                        // 3. Search Button (Opens dedicated Advanced Search)
-                        ToolbarIconButton(
-                            icon = Icons.Default.Search,
-                            description = "Advanced Search (Date range, amount, contacts)"
-                        ) {
-                            onNavigateToAdvancedSearch()
-                        }
-
-                        // 4. View Mode Switcher
-                        ToolbarIconButton(
-                            icon = when (viewMode) {
-                                ThemeHelper.VIEW_MODE_LIST -> Icons.Default.ViewList
-                                ThemeHelper.VIEW_MODE_SQUARE -> Icons.Default.GridView
-                                else -> Icons.Default.ViewAgenda
-                            },
-                            description = "Switch layout (Dialer / List / Square)"
-                        ) {
-                            viewModel.cycleViewMode()
-                        }
-
-                        // 5. Settings Gear
-                        ToolbarIconButton(
-                            icon = Icons.Default.Settings,
-                            description = "Settings & Preferences"
-                        ) {
-                            onNavigateToSettings()
-                        }
-
-                        // 6. 3-Dots Menu
-                        ToolbarIconButton(
-                            icon = Icons.Default.MoreVert,
-                            description = "More options"
-                        ) {
-                            showMenu = true
-                        }
-
-                        DropdownMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Add Folder") },
-                                leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    newFolderName = ""
-                                    showAddFolderDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Export All (PDF Report)") },
-                                leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    showAllPdfDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Recycle Bin (Trash)") },
-                                leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onNavigateToRecycleBin()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settings & Themes") },
-                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onNavigateToSettings()
-                                }
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = primaryColor,
-                        titleContentColor = Color.White
+                            ToolbarIconButton(
+                                icon = Icons.Default.ContentCopy,
+                                description = "Copy to folder"
+                            ) {
+                                showBatchCopyFolderDialog = true
+                            }
+                            ToolbarIconButton(
+                                icon = Icons.Default.DriveFileMove,
+                                description = "Move to folder"
+                            ) {
+                                showBatchMoveFolderDialog = true
+                            }
+                            ToolbarIconButton(
+                                icon = Icons.Default.Delete,
+                                description = "Delete selected"
+                            ) {
+                                viewModel.deleteSelectedPersons()
+                            }
+                            ToolbarIconButton(
+                                icon = Icons.Default.SelectAll,
+                                description = "Select all"
+                            ) {
+                                viewModel.selectAllPersons()
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = primaryColor,
+                            titleContentColor = Color.White
+                        )
                     )
-                )
+                } else {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (currentFolder != null) {
+                                        IconButton(
+                                            onClick = { viewModel.setCurrentFolder(null) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                contentDescription = "Back",
+                                                tint = Color.White
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = currentFolder.name,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 19.sp,
+                                            maxLines = 1
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "IOU Ledger",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 20.sp
+                                        )
+                                    }
+                                }
 
-                // Return Tabs: People, Favorites, Debts
-                // Return Tabs: People, Favorites, Debts (with visible 4dp indicator and loop swipe support)
+                                // Sub-line: Sync status dot and duration
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                when (syncStatus) {
+                                                    SyncStatus.SYNCED_OK -> Color(0xFF4ADE80)
+                                                    SyncStatus.SYNCED_LONG_AGO -> Color(0xFFFBBF24)
+                                                    SyncStatus.NEVER_SYNCED -> Color(0xFF9CA3AF)
+                                                }
+                                            )
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Last synced: $relativeSyncDuration",
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Normal
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            ToolbarIconButton(
+                                icon = Icons.Default.Sync,
+                                description = "Sync with Google Drive now"
+                            ) {
+                                viewModel.syncGoogleDriveNow()
+                            }
+
+                            ToolbarIconButton(
+                                icon = Icons.Default.FilterList,
+                                description = "Filter and Sort records"
+                            ) {
+                                showFilterSortDialog = true
+                            }
+
+                            ToolbarIconButton(
+                                icon = Icons.Default.Search,
+                                description = "Advanced Search"
+                            ) {
+                                onNavigateToAdvancedSearch()
+                            }
+
+                            ToolbarIconButton(
+                                icon = when (viewMode) {
+                                    ThemeHelper.VIEW_MODE_LIST -> Icons.Default.ViewList
+                                    ThemeHelper.VIEW_MODE_SQUARE -> Icons.Default.GridView
+                                    else -> Icons.Default.ViewAgenda
+                                },
+                                description = "Switch layout (Dialer / List / Square)"
+                            ) {
+                                viewModel.cycleViewMode()
+                            }
+
+                            ToolbarIconButton(
+                                icon = Icons.Default.Settings,
+                                description = "Settings & Preferences"
+                            ) {
+                                onNavigateToSettings()
+                            }
+
+                            ToolbarIconButton(
+                                icon = Icons.Default.MoreVert,
+                                description = "More options"
+                            ) {
+                                showMenu = true
+                            }
+
+                            DropdownMenu(
+                                expanded = showMenu,
+                                onDismissRequest = { showMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Add Folder") },
+                                    leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        newFolderName = ""
+                                        showAddFolderDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export All (PDF Report)") },
+                                    leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        showAllPdfDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Recycle Bin (Trash)") },
+                                    leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        onNavigateToRecycleBin()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Settings & Themes") },
+                                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        onNavigateToSettings()
+                                    }
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = primaryColor,
+                            titleContentColor = Color.White
+                        )
+                    )
+                }
+
+                // Return Tabs: People, Favorites, Debts (high-contrast amber gold indicator and long-press default selector)
                 TabRow(
                     selectedTabIndex = currentTabOrdinal,
                     containerColor = primaryColor,
@@ -419,50 +521,161 @@ fun HomeScreen(
                             TabRowDefaults.SecondaryIndicator(
                                 Modifier.tabIndicatorOffset(tabPositions[currentTabOrdinal]),
                                 height = 4.dp,
-                                color = Color.White
+                                color = Color(0xFFFBBF24)
                             )
                         }
                     }
                 ) {
-                    Tab(
-                        selected = currentTabOrdinal == 0,
-                        onClick = {
-                            scope.launch {
-                                val current = pagerState.currentPage
-                                val target = current + (0 - (current % 3))
-                                pagerState.animateScrollToPage(target)
-                            }
-                        },
-                        text = { Text("People", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White) }
-                    )
-                    Tab(
-                        selected = currentTabOrdinal == 1,
-                        onClick = {
-                            scope.launch {
-                                val current = pagerState.currentPage
-                                val target = current + (1 - (current % 3))
-                                pagerState.animateScrollToPage(target)
-                            }
-                        },
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFFFBBF24))
+                    // Tab 0: People
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .combinedClickable(
+                                onClick = {
+                                    scope.launch {
+                                        val current = pagerState.currentPage
+                                        val target = current + (0 - (current % 3))
+                                        pagerState.animateScrollToPage(target)
+                                    }
+                                },
+                                onLongClick = {
+                                    defaultTabMenuIndex = 0
+                                }
+                            )
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "People",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            if (defaultStartTab == 0) {
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Favorites", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
+                                Text("★", color = Color(0xFFFBBF24), fontSize = 12.sp)
                             }
                         }
-                    )
-                    Tab(
-                        selected = currentTabOrdinal == 2,
-                        onClick = {
-                            scope.launch {
-                                val current = pagerState.currentPage
-                                val target = current + (2 - (current % 3))
-                                pagerState.animateScrollToPage(target)
+
+                        DropdownMenu(
+                            expanded = defaultTabMenuIndex == 0,
+                            onDismissRequest = { defaultTabMenuIndex = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Set as default tab") },
+                                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
+                                onClick = {
+                                    viewModel.setDefaultStartTab(0)
+                                    defaultTabMenuIndex = null
+                                    Toast.makeText(context, "People set as default tab", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+
+                    // Tab 1: Favorites
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .combinedClickable(
+                                onClick = {
+                                    scope.launch {
+                                        val current = pagerState.currentPage
+                                        val target = current + (1 - (current % 3))
+                                        pagerState.animateScrollToPage(target)
+                                    }
+                                },
+                                onLongClick = {
+                                    defaultTabMenuIndex = 1
+                                }
+                            )
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = Color(0xFFFBBF24)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Favorites",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            if (defaultStartTab == 1) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("★", color = Color(0xFFFBBF24), fontSize = 12.sp)
                             }
-                        },
-                        text = { Text("Debts", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White) }
-                    )
+                        }
+
+                        DropdownMenu(
+                            expanded = defaultTabMenuIndex == 1,
+                            onDismissRequest = { defaultTabMenuIndex = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Set as default tab") },
+                                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
+                                onClick = {
+                                    viewModel.setDefaultStartTab(1)
+                                    defaultTabMenuIndex = null
+                                    Toast.makeText(context, "Favorites set as default tab", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+
+                    // Tab 2: Debts
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .combinedClickable(
+                                onClick = {
+                                    scope.launch {
+                                        val current = pagerState.currentPage
+                                        val target = current + (2 - (current % 3))
+                                        pagerState.animateScrollToPage(target)
+                                    }
+                                },
+                                onLongClick = {
+                                    defaultTabMenuIndex = 2
+                                }
+                            )
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Debts",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color.White
+                            )
+                            if (defaultStartTab == 2) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("★", color = Color(0xFFFBBF24), fontSize = 12.sp)
+                            }
+                        }
+
+                        DropdownMenu(
+                            expanded = defaultTabMenuIndex == 2,
+                            onDismissRequest = { defaultTabMenuIndex = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Set as default tab") },
+                                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
+                                onClick = {
+                                    viewModel.setDefaultStartTab(2)
+                                    defaultTabMenuIndex = null
+                                    Toast.makeText(context, "Debts set as default tab", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
                 }
 
                 // Sub-chips for Debts tab: All, They Owe Me (+), I Owe Them (-)
@@ -494,21 +707,36 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            // Replace simple plus button with explicit "Add Person" ExtendedFloatingActionButton!
-            ExtendedFloatingActionButton(
-                onClick = {
-                    // Escape multi-select mode if active as requested
-                    if (isMultiSelectMode) {
-                        viewModel.exitMultiSelectMode()
-                    }
-                    onNavigateToAddPerson()
-                },
-                icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
-                text = { Text("Add Person", fontWeight = FontWeight.Bold) },
-                containerColor = primaryColor,
-                contentColor = Color.White,
-                shape = RoundedCornerShape(16.dp)
-            )
+            if (currentTabOrdinal == 1) {
+                // In Favorites Tab: Replace "Add Person" with "Add Favorite"
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (isMultiSelectMode) {
+                            viewModel.exitMultiSelectMode()
+                        }
+                        showAddFavoriteDialog = true
+                    },
+                    icon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
+                    text = { Text("Add Favorite", fontWeight = FontWeight.Bold) },
+                    containerColor = primaryColor,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp)
+                )
+            } else {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        if (isMultiSelectMode) {
+                            viewModel.exitMultiSelectMode()
+                        }
+                        onNavigateToAddPerson()
+                    },
+                    icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                    text = { Text("Add Person", fontWeight = FontWeight.Bold) },
+                    containerColor = primaryColor,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
         }
     ) { innerPadding ->
         Box(
@@ -517,40 +745,6 @@ fun HomeScreen(
                 .padding(innerPadding)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Multi-select Action Bar
-                if (isMultiSelectMode) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        tonalElevation = 4.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "${selectedPersonIds.size} selected (Long press first & last to select range)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { viewModel.selectAllPersons() }) {
-                                    Text("Select All", fontSize = 12.sp)
-                                }
-                                IconButton(onClick = { viewModel.deleteSelectedPersons() }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete Selected", tint = MaterialTheme.colorScheme.error)
-                                }
-                                TextButton(onClick = { viewModel.exitMultiSelectMode() }) {
-                                    Text("Done", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-                }
 
                 // Balance summary card (Redesigned with prominent Net Balance hero row and 2 balanced columns to prevent text clipping/wrapping)
                 if (showBalanceSummary && currentTabOrdinal != 2) {
@@ -639,7 +833,9 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        tonalElevation = 2.dp
                     ) {
                         Row(
                             modifier = Modifier
@@ -652,7 +848,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Default.FilterAlt,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = primaryColor,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -667,7 +863,7 @@ fun HomeScreen(
                                     text = filterText,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                             IconButton(
@@ -677,7 +873,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Clear filter",
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -773,7 +969,7 @@ fun HomeScreen(
                                                 }
                                             },
                                             onAvatarClick = {
-                                                personForAvatarCustomization = summary.person
+                                                personToEditContact = summary.person
                                             },
                                             onLongClick = {
                                                 if (!isMultiSelectMode) {
@@ -783,7 +979,7 @@ fun HomeScreen(
                                                 }
                                             },
                                             onSwipeEdit = {
-                                                onNavigateToContact(summary.person.id)
+                                                personToEditContact = summary.person
                                             },
                                             onSwipeDelete = {
                                                 personToDeleteConfirm = summary.person
@@ -814,7 +1010,7 @@ fun HomeScreen(
                                                 }
                                             },
                                             onAvatarClick = {
-                                                personForAvatarCustomization = summary.person
+                                                personToEditContact = summary.person
                                             },
                                             onLongClick = {
                                                 if (!isMultiSelectMode) {
@@ -824,7 +1020,7 @@ fun HomeScreen(
                                                 }
                                             },
                                             onSwipeEdit = {
-                                                onNavigateToContact(summary.person.id)
+                                                personToEditContact = summary.person
                                             },
                                             onSwipeDelete = {
                                                 personToDeleteConfirm = summary.person
@@ -1207,6 +1403,182 @@ fun HomeScreen(
             onSave = { colorIdx, initials ->
                 viewModel.updateAvatar(p.id, colorIdx, initials)
                 personForAvatarCustomization = null
+            }
+        )
+    }
+
+    // Edit Contact Dialog (Name, Phone, Folder, Avatar Color & Initials)
+    personToEditContact?.let { p ->
+        EditContactDialog(
+            person = p,
+            allFolders = allFolders,
+            onDismiss = { personToEditContact = null },
+            onSave = { updatedPerson ->
+                viewModel.updatePerson(updatedPerson)
+                personToEditContact = null
+            }
+        )
+    }
+
+    // Add Favorite Dialog (Select from existing contacts)
+    if (showAddFavoriteDialog) {
+        val nonFavoritePersons = displayedSummaries
+            .map { it.person }
+            .filter { !it.isFavorite }
+
+        AlertDialog(
+            onDismissRequest = { showAddFavoriteDialog = false },
+            title = { Text("Add to Favorites", fontWeight = FontWeight.Bold) },
+            text = {
+                if (nonFavoritePersons.isEmpty()) {
+                    Text(
+                        text = "All contacts are already added to favorites.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 350.dp)
+                    ) {
+                        items(nonFavoritePersons, key = { it.id }) { person ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.togglePersonFavorite(person.id, person.isFavorite)
+                                        showAddFavoriteDialog = false
+                                        Toast.makeText(context, "${person.name} added to favorites", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = AvatarColors.getColor(person.profileImgColorIndex),
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = AvatarColors.getInitials(person.name, person.address),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(person.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                                    if (!person.phone.isNullOrBlank()) {
+                                        Text(person.phone, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.StarBorder,
+                                    contentDescription = "Add to Favorite",
+                                    tint = Color(0xFFFBBF24)
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showAddFavoriteDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    // Batch Copy to Folder Dialog
+    if (showBatchCopyFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchCopyFolderDialog = false },
+            title = { Text("Copy Selected to Folder", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                    item {
+                        TextButton(
+                            onClick = {
+                                viewModel.copySelectedPersonsToFolder(0L)
+                                showBatchCopyFolderDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Root (No folder)", fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    items(allFolders, key = { it.id }) { folder ->
+                        TextButton(
+                            onClick = {
+                                viewModel.copySelectedPersonsToFolder(folder.id)
+                                showBatchCopyFolderDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(folder.name, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showBatchCopyFolderDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Batch Move to Folder Dialog
+    if (showBatchMoveFolderDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchMoveFolderDialog = false },
+            title = { Text("Move Selected to Folder", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                    item {
+                        TextButton(
+                            onClick = {
+                                viewModel.moveSelectedPersonsToFolder(0L)
+                                showBatchMoveFolderDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Root (No folder)", fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    items(allFolders, key = { it.id }) { folder ->
+                        TextButton(
+                            onClick = {
+                                viewModel.moveSelectedPersonsToFolder(folder.id)
+                                showBatchMoveFolderDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(folder.name, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showBatchMoveFolderDialog = false }) { Text("Cancel") }
             }
         )
     }

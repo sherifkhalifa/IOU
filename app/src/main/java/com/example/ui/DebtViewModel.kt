@@ -109,6 +109,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
     val syncStatus = MutableStateFlow(GoogleDriveSyncHelper.getSyncStatus(application))
 
+    // Default Start Tab & Undo
+    val defaultStartTab = MutableStateFlow(ThemeHelper.getDefaultStartTab(application))
+    val hasPendingUndo = MutableStateFlow(false)
+
     // Messages & Undo
     val snackbarMessage = MutableStateFlow<String?>(null)
     var pendingUndoAction: (() -> Unit)? = null
@@ -378,13 +382,91 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.moveMultiplePersonsToRecycleBin(ids)
             exitMultiSelectMode()
+            hasPendingUndo.value = true
             pendingUndoAction = {
                 viewModelScope.launch {
                     ids.forEach { repository.restorePersonFromRecycleBin(it) }
+                    hasPendingUndo.value = false
                 }
             }
             snackbarMessage.value = "Moved ${ids.size} contact(s) to Recycle Bin"
         }
+    }
+
+    fun moveSelectedPersonsToFolder(targetFolderId: Long) {
+        val ids = selectedPersonIds.value.toList()
+        viewModelScope.launch {
+            val previousFolders = mutableMapOf<Long, Long>()
+            ids.forEach { personId ->
+                val p = personSummaries.value.find { it.person.id == personId }?.person
+                if (p != null) {
+                    previousFolders[personId] = p.folderId
+                    repository.setPersonFolder(personId, targetFolderId)
+                }
+            }
+            exitMultiSelectMode()
+            hasPendingUndo.value = true
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    previousFolders.forEach { (pId, oldFId) ->
+                        repository.setPersonFolder(pId, oldFId)
+                    }
+                    hasPendingUndo.value = false
+                }
+            }
+            snackbarMessage.value = "Moved ${ids.size} contact(s) to folder"
+        }
+    }
+
+    fun copySelectedPersonsToFolder(targetFolderId: Long) {
+        val ids = selectedPersonIds.value.toList()
+        viewModelScope.launch {
+            val createdIds = mutableListOf<Long>()
+            ids.forEach { pId ->
+                val summary = personSummaries.value.find { it.person.id == pId }
+                if (summary != null) {
+                    val p = summary.person
+                    val newPId = repository.addPerson(
+                        name = "${p.name} (Copy)",
+                        phone = p.phone ?: "",
+                        address = p.address,
+                        folderId = targetFolderId,
+                        colorIndex = p.profileImgColorIndex
+                    )
+                    createdIds.add(newPId)
+                    summary.activeItems.forEach { d ->
+                        repository.addDebt(
+                            personId = newPId,
+                            amount = kotlin.math.abs(d.amount),
+                            isIOwe = d.amount < 0,
+                            note = d.note,
+                            date = d.date,
+                            currencyCode = d.currencyCode
+                        )
+                    }
+                }
+            }
+            exitMultiSelectMode()
+            hasPendingUndo.value = true
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    createdIds.forEach { repository.moveToRecycleBin(it) }
+                    hasPendingUndo.value = false
+                }
+            }
+            snackbarMessage.value = "Copied ${ids.size} contact(s) to folder"
+        }
+    }
+
+    fun setDefaultStartTab(tabIndex: Int) {
+        ThemeHelper.setDefaultStartTab(getApplication(), tabIndex)
+        defaultStartTab.value = tabIndex
+        val name = when (tabIndex) {
+            1 -> "Favorites"
+            2 -> "Debts"
+            else -> "People"
+        }
+        snackbarMessage.value = "Default tab set to $name"
     }
 
     // --- Pinning ---
@@ -532,6 +614,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun undo() {
         pendingUndoAction?.invoke()
         pendingUndoAction = null
+        hasPendingUndo.value = false
         snackbarMessage.value = "Action undone"
     }
 

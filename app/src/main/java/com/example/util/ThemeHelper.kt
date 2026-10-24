@@ -55,11 +55,22 @@ object ThemeHelper {
     private const val KEY_SHOW_BALANCE_SUMMARY = "show_balance_summary"
 
     fun getShowBalanceSummary(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_SHOW_BALANCE_SUMMARY, true)
+        return getPrefs(context).getBoolean(KEY_SHOW_BALANCE_SUMMARY, false)
     }
 
     fun setShowBalanceSummary(context: Context, show: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SHOW_BALANCE_SUMMARY, show).apply()
+    }
+
+    // --- Default Start Tab (0: People, 1: Favorites, 2: Debts) ---
+    private const val KEY_DEFAULT_START_TAB = "default_start_tab"
+
+    fun getDefaultStartTab(context: Context): Int {
+        return getPrefs(context).getInt(KEY_DEFAULT_START_TAB, 0)
+    }
+
+    fun setDefaultStartTab(context: Context, tabIndex: Int) {
+        getPrefs(context).edit().putInt(KEY_DEFAULT_START_TAB, tabIndex).apply()
     }
 
     private const val KEY_CUSTOM_BACKUP_URI = "custom_backup_uri"

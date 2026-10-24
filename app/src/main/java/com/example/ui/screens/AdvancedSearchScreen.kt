@@ -202,7 +202,7 @@ fun AdvancedSearchScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search name, note, #ID, amount...") },
+                        placeholder = { Text("Search by name, note, or amount...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
