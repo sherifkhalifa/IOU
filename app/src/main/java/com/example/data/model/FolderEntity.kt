@@ -16,11 +16,17 @@ data class FolderEntity(
     @ColumnInfo(name = "color_index")
     val colorIndex: Int = 0,
 
+    @ColumnInfo(name = "icon_index", defaultValue = "0")
+    val iconIndex: Int = 0,
+
     @ColumnInfo(name = "parent_folder_id")
     val parentFolderId: Long? = null,
 
     @ColumnInfo(name = "is_pinned", defaultValue = "0")
     val isPinned: Boolean = false,
+
+    @ColumnInfo(name = "is_archived", defaultValue = "0")
+    val isArchived: Boolean = false,
 
     @ColumnInfo(name = "is_deleted", defaultValue = "0")
     val isDeleted: Boolean = false,

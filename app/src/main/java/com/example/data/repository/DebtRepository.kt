@@ -41,6 +41,10 @@ class DebtRepository(
     val recycleBinPersonsFlow: Flow<List<PersonEntity>> = personDao.getRecycleBinPersonsFlow()
     val recycleBinDebtsFlow: Flow<List<DebtPaybackEntity>> = debtPaybackDao.getRecycleBinDebtsFlow()
 
+    // Archive flows
+    val archivedPersonsFlow: Flow<List<PersonEntity>> = personDao.getArchivedPersonsFlow()
+    val archivedFoldersFlow: Flow<List<FolderEntity>> = folderDao.getArchivedFoldersFlow()
+
     fun getPersonByIdFlow(id: Long): Flow<PersonEntity?> = personDao.getPersonByIdFlow(id)
 
     fun getItemsForPersonFlow(personId: Long): Flow<List<DebtPaybackEntity>> =
@@ -383,8 +387,14 @@ class DebtRepository(
         }
     }
 
-    suspend fun createFolder(name: String, colorIndex: Int = 0): Long = withContext(Dispatchers.IO) {
-        val f = FolderEntity(name = name.trim(), colorIndex = colorIndex)
+    suspend fun insertRawDebtItem(item: DebtPaybackEntity): Long = withContext(Dispatchers.IO) {
+        val id = debtPaybackDao.insert(item)
+        triggerAutoBackup()
+        id
+    }
+
+    suspend fun createFolder(name: String, colorIndex: Int = 0, iconIndex: Int = 0): Long = withContext(Dispatchers.IO) {
+        val f = FolderEntity(name = name.trim(), colorIndex = colorIndex, iconIndex = iconIndex)
         val id = folderDao.insert(f)
         triggerAutoBackup()
         id
@@ -392,6 +402,26 @@ class DebtRepository(
 
     suspend fun updateFolder(folder: FolderEntity) = withContext(Dispatchers.IO) {
         folderDao.update(folder)
+        triggerAutoBackup()
+    }
+
+    suspend fun updateFolderDetails(id: Long, name: String, iconIndex: Int, colorIndex: Int) = withContext(Dispatchers.IO) {
+        folderDao.updateFolderDetails(id, name.trim(), iconIndex, colorIndex)
+        triggerAutoBackup()
+    }
+
+    suspend fun setFolderArchived(id: Long, isArchived: Boolean) = withContext(Dispatchers.IO) {
+        folderDao.setArchived(id, isArchived)
+        triggerAutoBackup()
+    }
+
+    suspend fun setPersonArchived(id: Long, isArchived: Boolean) = withContext(Dispatchers.IO) {
+        personDao.setArchived(id, isArchived)
+        triggerAutoBackup()
+    }
+
+    suspend fun setMultiplePersonsArchived(ids: List<Long>, isArchived: Boolean) = withContext(Dispatchers.IO) {
+        personDao.setMultipleArchived(ids, isArchived)
         triggerAutoBackup()
     }
 

@@ -11,11 +11,14 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FolderDao {
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name ASC")
     fun getAllFoldersFlow(): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name ASC")
     suspend fun getAllFolders(): List<FolderEntity>
+
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name ASC")
+    fun getArchivedFoldersFlow(): Flow<List<FolderEntity>>
 
     @Query("SELECT * FROM iou_folder WHERE id = :id LIMIT 1")
     suspend fun getFolderById(id: Long): FolderEntity?
@@ -31,6 +34,12 @@ interface FolderDao {
 
     @Query("UPDATE iou_folder SET is_pinned = :isPinned WHERE id = :id")
     suspend fun setPinned(id: Long, isPinned: Boolean)
+
+    @Query("UPDATE iou_folder SET is_archived = :isArchived WHERE id = :id")
+    suspend fun setArchived(id: Long, isArchived: Boolean)
+
+    @Query("UPDATE iou_folder SET name = :name, icon_index = :iconIndex, color_index = :colorIndex WHERE id = :id")
+    suspend fun updateFolderDetails(id: Long, name: String, iconIndex: Int, colorIndex: Int)
 
     @Query("UPDATE iou_folder SET is_deleted = 1, deleted_timestamp = :timestamp WHERE id = :id")
     suspend fun moveToRecycleBin(id: Long, timestamp: Long = System.currentTimeMillis())

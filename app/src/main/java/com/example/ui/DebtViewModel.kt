@@ -109,13 +109,15 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
     val syncStatus = MutableStateFlow(GoogleDriveSyncHelper.getSyncStatus(application))
 
-    // Default Start Tab & Undo
+    // Default Start Tab & Undo / Redo
     val defaultStartTab = MutableStateFlow(ThemeHelper.getDefaultStartTab(application))
     val hasPendingUndo = MutableStateFlow(false)
+    val hasPendingRedo = MutableStateFlow(false)
 
-    // Messages & Undo
+    // Messages & Undo / Redo
     val snackbarMessage = MutableStateFlow<String?>(null)
     var pendingUndoAction: (() -> Unit)? = null
+    var pendingRedoAction: (() -> Unit)? = null
 
     // Room Flows
     val personSummaries: StateFlow<List<PersonSummary>> = repository.personSummariesFlow
@@ -135,6 +137,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recycleBinDebts: StateFlow<List<DebtPaybackEntity>> = repository.recycleBinDebtsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Archive flows
+    val archivedPersons: StateFlow<List<PersonEntity>> = repository.archivedPersonsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val archivedFolders: StateFlow<List<FolderEntity>> = repository.archivedFoldersFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Totals
@@ -383,13 +392,47 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             repository.moveMultiplePersonsToRecycleBin(ids)
             exitMultiSelectMode()
             hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     ids.forEach { repository.restorePersonFromRecycleBin(it) }
                     hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.moveMultiplePersonsToRecycleBin(ids)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
                 }
             }
             snackbarMessage.value = "Moved ${ids.size} contact(s) to Recycle Bin"
+        }
+    }
+
+    fun archiveSelectedPersons() {
+        val ids = selectedPersonIds.value.toList()
+        viewModelScope.launch {
+            repository.setMultiplePersonsArchived(ids, true)
+            exitMultiSelectMode()
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.setMultiplePersonsArchived(ids, false)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.setMultiplePersonsArchived(ids, true)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Archived ${ids.size} contact(s)"
         }
     }
 
@@ -406,12 +449,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             }
             exitMultiSelectMode()
             hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     previousFolders.forEach { (pId, oldFId) ->
                         repository.setPersonFolder(pId, oldFId)
                     }
                     hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    ids.forEach { personId ->
+                        repository.setPersonFolder(personId, targetFolderId)
+                    }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
                 }
             }
             snackbarMessage.value = "Moved ${ids.size} contact(s) to folder"
@@ -435,23 +489,35 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     createdIds.add(newPId)
                     summary.activeItems.forEach { d ->
-                        repository.addDebt(
-                            personId = newPId,
-                            amount = kotlin.math.abs(d.amount),
-                            isIOwe = d.amount < 0,
-                            note = d.note,
-                            date = d.date,
-                            currencyCode = d.currencyCode
+                        repository.insertRawDebtItem(
+                            DebtPaybackEntity(
+                                personId = newPId,
+                                amount = d.amount,
+                                date = d.date,
+                                isDebt = d.isDebt,
+                                note = d.note,
+                                currencyCode = d.currencyCode,
+                                isPinned = d.isPinned
+                            )
                         )
                     }
                 }
             }
             exitMultiSelectMode()
             hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     createdIds.forEach { repository.moveToRecycleBin(it) }
                     hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    createdIds.forEach { repository.restorePersonFromRecycleBin(it) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
                 }
             }
             snackbarMessage.value = "Copied ${ids.size} contact(s) to folder"
@@ -612,10 +678,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun undo() {
-        pendingUndoAction?.invoke()
-        pendingUndoAction = null
-        hasPendingUndo.value = false
-        snackbarMessage.value = "Action undone"
+        val action = pendingUndoAction
+        if (action != null) {
+            action.invoke()
+            pendingUndoAction = null
+            hasPendingUndo.value = false
+            snackbarMessage.value = "Action undone"
+        }
+    }
+
+    fun redo() {
+        val action = pendingRedoAction
+        if (action != null) {
+            action.invoke()
+            pendingRedoAction = null
+            hasPendingRedo.value = false
+            snackbarMessage.value = "Action redone"
+        }
     }
 
     // --- Add Debt / Payment with currency support ---
@@ -746,6 +825,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val file = SqliteBackupHelper.createBackup(getApplication())
                 GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
+                relativeSyncDuration.value = "Just now"
+                syncStatus.value = SyncStatus.SYNCED_OK
                 refreshBackups()
                 snackbarMessage.value = "Synced successfully with Google Drive"
             } catch (e: Exception) {
@@ -848,10 +929,18 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Folder operations ---
-    fun createFolder(name: String, colorIndex: Int = 0) {
+    fun createFolder(name: String, colorIndex: Int = 0, iconIndex: Int = 0, onCreated: (Long) -> Unit = {}) {
         viewModelScope.launch {
-            repository.createFolder(name, colorIndex)
+            val id = repository.createFolder(name, colorIndex, iconIndex)
             snackbarMessage.value = "Folder created: $name"
+            onCreated(id)
+        }
+    }
+
+    fun updateFolderDetails(id: Long, name: String, iconIndex: Int, colorIndex: Int) {
+        viewModelScope.launch {
+            repository.updateFolderDetails(id, name, iconIndex, colorIndex)
+            snackbarMessage.value = "Folder updated"
         }
     }
 
@@ -859,6 +948,119 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateFolder(folder.copy(name = newName.trim()))
             snackbarMessage.value = "Folder renamed to $newName"
+        }
+    }
+
+    fun duplicateFolder(folderId: Long) {
+        viewModelScope.launch {
+            val folder = allFolders.value.find { it.id == folderId } ?: return@launch
+            val newFolderId = repository.createFolder(
+                name = "${folder.name} (Copy)",
+                colorIndex = folder.colorIndex,
+                iconIndex = folder.iconIndex
+            )
+            val personsInFolder = personSummaries.value.filter { it.person.folderId == folderId }
+            val createdPersons = mutableListOf<Long>()
+            personsInFolder.forEach { summary ->
+                val p = summary.person
+                val newPersonId = repository.addPerson(
+                    name = p.name,
+                    phone = p.phone ?: "",
+                    address = p.address,
+                    folderId = newFolderId,
+                    colorIndex = p.profileImgColorIndex
+                )
+                createdPersons.add(newPersonId)
+                // Copy ALL items with exact isDebt (0 for payment, 1 for debt) and signed amounts!
+                summary.activeItems.forEach { item ->
+                    repository.insertRawDebtItem(
+                        DebtPaybackEntity(
+                            personId = newPersonId,
+                            amount = item.amount,
+                            date = item.date,
+                            isDebt = item.isDebt,
+                            note = item.note,
+                            currencyCode = item.currencyCode,
+                            isPinned = item.isPinned
+                        )
+                    )
+                }
+            }
+
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    createdPersons.forEach { repository.deletePersonPermanently(it) }
+                    repository.deleteFolder(newFolderId)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                duplicateFolder(folderId)
+            }
+            snackbarMessage.value = "Folder duplicated with all contacts and debt records"
+        }
+    }
+
+    fun archiveFolder(folderId: Long) {
+        viewModelScope.launch {
+            repository.setFolderArchived(folderId, true)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.setFolderArchived(folderId, false)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.setFolderArchived(folderId, true)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Folder archived"
+        }
+    }
+
+    fun unarchiveFolder(folderId: Long) {
+        viewModelScope.launch {
+            repository.setFolderArchived(folderId, false)
+            snackbarMessage.value = "Folder restored from archive"
+        }
+    }
+
+    fun archivePerson(personId: Long) {
+        viewModelScope.launch {
+            repository.setPersonArchived(personId, true)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.setPersonArchived(personId, false)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.setPersonArchived(personId, true)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Contact archived"
+        }
+    }
+
+    fun unarchivePerson(personId: Long) {
+        viewModelScope.launch {
+            repository.setPersonArchived(personId, false)
+            snackbarMessage.value = "Contact restored from archive"
         }
     }
 

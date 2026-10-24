@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
@@ -62,6 +64,7 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewList
@@ -124,11 +127,14 @@ import com.example.ui.DebtViewModel
 import com.example.ui.FilterOption
 import com.example.ui.MainTab
 import com.example.ui.SortOption
+import com.example.ui.components.ArchivedItemsDialog
 import com.example.ui.components.CustomizeAvatarDialog
 import com.example.ui.components.EditContactDialog
+import com.example.ui.components.EditFolderDialog
 import com.example.ui.components.IouContactCard
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
+import com.example.util.FolderIcons
 import com.example.util.SyncStatus
 import com.example.util.ThemeHelper
 import kotlinx.coroutines.launch
@@ -166,7 +172,10 @@ fun HomeScreen(
     val swipeEnabled by viewModel.swipeActionsEnabled.collectAsState()
     val defaultStartTab by viewModel.defaultStartTab.collectAsState()
     val hasPendingUndo by viewModel.hasPendingUndo.collectAsState()
+    val hasPendingRedo by viewModel.hasPendingRedo.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
+    val archivedPersons by viewModel.archivedPersons.collectAsState()
+    val archivedFolders by viewModel.archivedFolders.collectAsState()
 
     // Multi-select
     val isMultiSelectMode by viewModel.isMultiSelectMode.collectAsState()
@@ -183,6 +192,7 @@ fun HomeScreen(
     var showAddFolderDialog by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var folderForOptions by remember { mutableStateOf<FolderEntity?>(null) }
+    var folderToEdit by remember { mutableStateOf<FolderEntity?>(null) }
     var showFolderRenameDialog by remember { mutableStateOf(false) }
     var renameFolderName by remember { mutableStateOf("") }
 
@@ -190,13 +200,18 @@ fun HomeScreen(
     var showAddFavoriteDialog by remember { mutableStateOf(false) }
     var showBatchCopyFolderDialog by remember { mutableStateOf(false) }
     var showBatchMoveFolderDialog by remember { mutableStateOf(false) }
+    var showArchivedItemsDialog by remember { mutableStateOf(false) }
+    var showCreateFolderDialogInBatch by remember { mutableStateOf(false) }
+    var onFolderCreatedBatchCallback by remember { mutableStateOf<((Long) -> Unit)?>(null) }
+    var newBatchFolderName by remember { mutableStateOf("") }
     var personToEditContact by remember { mutableStateOf<PersonEntity?>(null) }
 
     var personForAvatarCustomization by remember { mutableStateOf<PersonEntity?>(null) }
     var personToDeleteConfirm by remember { mutableStateOf<PersonEntity?>(null) }
 
     val pageCount = 3000
-    val initialPage = remember { 1500 + defaultStartTab }
+    // Fix: initialize to activeTab ordinal to prevent screen flashing/transitioning when returning from settings or details
+    val initialPage = remember { 1500 + viewModel.activeTab.value.ordinal }
     val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
     val currentTabOrdinal = pagerState.currentPage % 3
 
@@ -327,6 +342,30 @@ fun HomeScreen(
                                     )
                                 }
                             }
+                            // REDO button in the same line after actions
+                            if (hasPendingRedo) {
+                                TextButton(onClick = { viewModel.redo() }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Redo,
+                                        contentDescription = "Redo",
+                                        tint = Color(0xFFFBBF24),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "REDO",
+                                        color = Color(0xFFFBBF24),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            ToolbarIconButton(
+                                icon = Icons.Default.Archive,
+                                description = "Archive selected"
+                            ) {
+                                viewModel.archiveSelectedPersons()
+                            }
                             ToolbarIconButton(
                                 icon = Icons.Default.ContentCopy,
                                 description = "Copy to folder"
@@ -378,7 +417,7 @@ fun HomeScreen(
                                             text = currentFolder.name,
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 19.sp,
+                                            fontSize = 18.sp,
                                             maxLines = 1
                                         )
                                     } else {
@@ -386,7 +425,8 @@ fun HomeScreen(
                                             text = "IOU Ledger",
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 20.sp
+                                            fontSize = 18.sp,
+                                            maxLines = 1
                                         )
                                     }
                                 }
@@ -394,7 +434,7 @@ fun HomeScreen(
                                 // Sub-line: Sync status dot and duration
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(top = 2.dp)
+                                    modifier = Modifier.padding(top = 1.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -411,19 +451,38 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = "Last synced: $relativeSyncDuration",
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = Color.White.copy(alpha = 0.9f),
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Normal
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 1
                                     )
                                 }
                             }
                         },
                         actions = {
+                            if (hasPendingUndo) {
+                                ToolbarIconButton(
+                                    icon = Icons.Default.Undo,
+                                    description = "Undo last action"
+                                ) {
+                                    viewModel.undo()
+                                }
+                            }
+                            if (hasPendingRedo) {
+                                ToolbarIconButton(
+                                    icon = Icons.Default.Redo,
+                                    description = "Redo action"
+                                ) {
+                                    viewModel.redo()
+                                }
+                            }
+
                             ToolbarIconButton(
                                 icon = Icons.Default.Sync,
                                 description = "Sync with Google Drive now"
                             ) {
                                 viewModel.syncGoogleDriveNow()
+                                Toast.makeText(context, "Google Drive synced: Just now", Toast.LENGTH_SHORT).show()
                             }
 
                             ToolbarIconButton(
@@ -476,6 +535,14 @@ fun HomeScreen(
                                         showMenu = false
                                         newFolderName = ""
                                         showAddFolderDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Archived Items (${archivedPersons.size + archivedFolders.size})") },
+                                    leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        showArchivedItemsDialog = true
                                     }
                                 )
                                 DropdownMenuItem(
@@ -574,7 +641,7 @@ fun HomeScreen(
                         }
                     }
 
-                    // Tab 1: Favorites
+                    // Tab 1: Favorites (star icon removed next to text per request)
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -594,13 +661,6 @@ fun HomeScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = Color(0xFFFBBF24)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Favorites",
                                 fontWeight = FontWeight.Bold,
@@ -887,31 +947,57 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         allFolders.forEach { folder ->
+                            val folderColor = FolderIcons.getColor(folder.colorIndex)
+                            val folderIcon = FolderIcons.getIcon(folder.iconIndex)
                             Surface(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .combinedClickable(
                                         onClick = { viewModel.setCurrentFolder(folder.id) },
                                         onLongClick = { folderForOptions = folder }
                                     ),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
-                                tonalElevation = 2.dp
+                                tonalElevation = 3.dp,
+                                border = BorderStroke(1.dp, folderColor.copy(alpha = 0.35f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(folder.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = folderColor.copy(alpha = 0.15f),
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = folderIcon,
+                                                contentDescription = null,
+                                                tint = folderColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = folder.name,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                     if (folder.isPinned) {
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(Icons.Default.PushPin, contentDescription = null, tint = primaryColor, modifier = Modifier.size(12.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.PushPin,
+                                            contentDescription = "Pinned",
+                                            tint = folderColor,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 }
                             }
@@ -1293,13 +1379,57 @@ fun HomeScreen(
         )
     }
 
-    // Folder Options Dialog (Pin, Copy, Rename, Delete)
+    // Folder Options Dialog (Edit, Duplicate, Archive, Pin, Delete)
     folderForOptions?.let { folder ->
         AlertDialog(
             onDismissRequest = { folderForOptions = null },
-            title = { Text("Folder: ${folder.name}", fontWeight = FontWeight.Bold) },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val folderColor = FolderIcons.getColor(folder.colorIndex)
+                    val folderIcon = FolderIcons.getIcon(folder.iconIndex)
+                    Icon(folderIcon, contentDescription = null, tint = folderColor, modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Folder: ${folder.name}", fontWeight = FontWeight.Bold)
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            folderToEdit = folder
+                            folderForOptions = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Edit Name, Icon & Color")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.duplicateFolder(folder.id)
+                            folderForOptions = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Duplicate Folder & Debts")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.archiveFolder(folder.id)
+                            folderForOptions = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Archive Folder")
+                    }
+
                     OutlinedButton(
                         onClick = {
                             viewModel.toggleFolderPinned(folder.id, folder.isPinned)
@@ -1307,42 +1437,9 @@ fun HomeScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.PushPin, contentDescription = null)
+                        Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(if (folder.isPinned) "Unpin Folder" else "Pin Folder to Top")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.copyItem("FOLDER", folder.id)
-                            folderForOptions = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Copy Folder")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.cutItem("FOLDER", folder.id)
-                            folderForOptions = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Cut / Move Folder")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            renameFolderName = folder.name
-                            showFolderRenameDialog = true
-                            folderForOptions = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Rename Folder")
                     }
 
                     Button(
@@ -1353,6 +1450,8 @@ fun HomeScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text("Delete Folder")
                     }
                 }
@@ -1497,7 +1596,24 @@ fun HomeScreen(
             onDismissRequest = { showBatchCopyFolderDialog = false },
             title = { Text("Copy Selected to Folder", fontWeight = FontWeight.Bold) },
             text = {
-                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                    item {
+                        Button(
+                            onClick = {
+                                newBatchFolderName = ""
+                                onFolderCreatedBatchCallback = { newFolderId ->
+                                    viewModel.copySelectedPersonsToFolder(newFolderId)
+                                }
+                                showBatchCopyFolderDialog = false
+                                showCreateFolderDialogInBatch = true
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("+ Create New Folder")
+                        }
+                    }
                     item {
                         TextButton(
                             onClick = {
@@ -1514,6 +1630,8 @@ fun HomeScreen(
                         }
                     }
                     items(allFolders, key = { it.id }) { folder ->
+                        val folderColor = FolderIcons.getColor(folder.colorIndex)
+                        val folderIcon = FolderIcons.getIcon(folder.iconIndex)
                         TextButton(
                             onClick = {
                                 viewModel.copySelectedPersonsToFolder(folder.id)
@@ -1522,7 +1640,7 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                                Icon(folderIcon, contentDescription = null, tint = folderColor)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(folder.name, fontWeight = FontWeight.Medium)
                             }
@@ -1543,7 +1661,24 @@ fun HomeScreen(
             onDismissRequest = { showBatchMoveFolderDialog = false },
             title = { Text("Move Selected to Folder", fontWeight = FontWeight.Bold) },
             text = {
-                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp)) {
+                    item {
+                        Button(
+                            onClick = {
+                                newBatchFolderName = ""
+                                onFolderCreatedBatchCallback = { newFolderId ->
+                                    viewModel.moveSelectedPersonsToFolder(newFolderId)
+                                }
+                                showBatchMoveFolderDialog = false
+                                showCreateFolderDialogInBatch = true
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("+ Create New Folder")
+                        }
+                    }
                     item {
                         TextButton(
                             onClick = {
@@ -1560,6 +1695,8 @@ fun HomeScreen(
                         }
                     }
                     items(allFolders, key = { it.id }) { folder ->
+                        val folderColor = FolderIcons.getColor(folder.colorIndex)
+                        val folderIcon = FolderIcons.getIcon(folder.iconIndex)
                         TextButton(
                             onClick = {
                                 viewModel.moveSelectedPersonsToFolder(folder.id)
@@ -1568,7 +1705,7 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                                Icon(folderIcon, contentDescription = null, tint = folderColor)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(folder.name, fontWeight = FontWeight.Medium)
                             }
@@ -1580,6 +1717,65 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(onClick = { showBatchMoveFolderDialog = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    // Create New Folder Dialog in Batch Move/Copy
+    if (showCreateFolderDialogInBatch) {
+        AlertDialog(
+            onDismissRequest = { showCreateFolderDialogInBatch = false },
+            title = { Text("New Folder", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newBatchFolderName,
+                    onValueChange = { newBatchFolderName = it },
+                    label = { Text("Folder Name") },
+                    placeholder = { Text("e.g. Work, Trips") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = newBatchFolderName.trim()
+                        if (trimmed.isNotBlank()) {
+                            viewModel.createFolder(trimmed) { createdFolderId ->
+                                onFolderCreatedBatchCallback?.invoke(createdFolderId)
+                            }
+                        }
+                        showCreateFolderDialogInBatch = false
+                    }
+                ) {
+                    Text("Create & Apply")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolderDialogInBatch = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Edit Folder Dialog (Name, Icon, Color)
+    folderToEdit?.let { folder ->
+        EditFolderDialog(
+            folder = folder,
+            onDismiss = { folderToEdit = null },
+            onSave = { name, iconIdx, colorIdx ->
+                viewModel.updateFolderDetails(folder.id, name, iconIdx, colorIdx)
+                folderToEdit = null
+            }
+        )
+    }
+
+    // Archived Items Dialog
+    if (showArchivedItemsDialog) {
+        ArchivedItemsDialog(
+            archivedPersons = archivedPersons,
+            archivedFolders = archivedFolders,
+            onDismiss = { showArchivedItemsDialog = false },
+            onUnarchivePerson = { personId -> viewModel.unarchivePerson(personId) },
+            onUnarchiveFolder = { folderId -> viewModel.unarchiveFolder(folderId) }
         )
     }
 }

@@ -11,14 +11,23 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PersonDao {
-    @Query("SELECT * FROM person WHERE is_deleted = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
     fun getAllPersonsFlow(): Flow<List<PersonEntity>>
 
-    @Query("SELECT * FROM person WHERE is_deleted = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
     suspend fun getAllPersons(): List<PersonEntity>
 
-    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_favorite = 1 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_favorite = 1 AND is_archived = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
     fun getFavoritePersonsFlow(): Flow<List<PersonEntity>>
+
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name COLLATE NOCASE ASC")
+    fun getArchivedPersonsFlow(): Flow<List<PersonEntity>>
+
+    @Query("UPDATE person SET is_archived = :isArchived WHERE id = :id")
+    suspend fun setArchived(id: Long, isArchived: Boolean)
+
+    @Query("UPDATE person SET is_archived = :isArchived WHERE id IN (:ids)")
+    suspend fun setMultipleArchived(ids: List<Long>, isArchived: Boolean)
 
     @Query("SELECT * FROM person WHERE id = :id LIMIT 1")
     suspend fun getPersonById(id: Long): PersonEntity?
