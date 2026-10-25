@@ -46,13 +46,14 @@ import com.example.util.FolderIcons
 @Composable
 fun EditFolderDialog(
     folder: FolderEntity,
+    isNameDuplicate: (String) -> Boolean = { false },
     onDismiss: () -> Unit,
     onSave: (name: String, iconIndex: Int, colorIndex: Int) -> Unit
 ) {
     var name by remember(folder) { mutableStateOf(folder.name) }
     var selectedIconIndex by remember(folder) { mutableIntStateOf(folder.iconIndex) }
     var selectedColorIndex by remember(folder) { mutableIntStateOf(folder.colorIndex) }
-    var nameError by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val liveColor = FolderIcons.getColor(selectedColorIndex)
     val liveIcon = FolderIcons.getIcon(selectedIconIndex)
@@ -102,10 +103,11 @@ fun EditFolderDialog(
                     value = name,
                     onValueChange = {
                         name = it
-                        nameError = false
+                        errorMessage = null
                     },
                     label = { Text("Folder Name *") },
-                    isError = nameError,
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -237,10 +239,13 @@ fun EditFolderDialog(
         },
         confirmButton = {
             Button(onClick = {
-                if (name.isBlank()) {
-                    nameError = true
+                val trimmed = name.trim()
+                if (trimmed.isBlank()) {
+                    errorMessage = "Folder name cannot be empty"
+                } else if (isNameDuplicate(trimmed)) {
+                    errorMessage = "A folder named '$trimmed' already exists"
                 } else {
-                    onSave(name.trim(), selectedIconIndex, selectedColorIndex)
+                    onSave(trimmed, selectedIconIndex, selectedColorIndex)
                 }
             }) {
                 Text("Save")

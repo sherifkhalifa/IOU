@@ -8,6 +8,7 @@ import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -86,6 +89,8 @@ fun AddPersonScreen(
     // Multi-phone selection dialog state
     var pendingPhoneNumbers by remember { mutableStateOf<List<String>?>(null) }
     var selectedPhoneNumberIndex by remember { mutableStateOf(0) }
+    var showNoContactsAppDialog by remember { mutableStateOf(false) }
+    var fallbackContactsList by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
 
     val context = LocalContext.current
 
@@ -110,6 +115,64 @@ fun AddPersonScreen(
         } catch (e: Exception) {
             Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // Direct in-app contact selection dialog when no third-party contacts app is present
+    if (fallbackContactsList != null) {
+        val contacts = fallbackContactsList!!
+        AlertDialog(
+            onDismissRequest = { fallbackContactsList = null },
+            title = { Text("Select Contact from Device", fontWeight = FontWeight.Bold) },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 350.dp)
+                ) {
+                    items(contacts.size) { idx ->
+                        val item = contacts[idx]
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    name = item.first
+                                    phone = item.second
+                                    errorMessage = null
+                                    fallbackContactsList = null
+                                }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(item.first, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                if (item.second.isNotBlank()) {
+                                    Text(item.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { fallbackContactsList = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showNoContactsAppDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showNoContactsAppDialog = false },
+            title = { Text("No Contacts App Found", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("No contacts app or address book records were found on this system/device. You can enter the contact's name and phone number directly into the form fields.")
+            },
+            confirmButton = {
+                Button(onClick = { showNoContactsAppDialog = false }) {
+                    Text("Enter Manually")
+                }
+            }
+        )
     }
 
     // Dialog for picking between multiple phone numbers
@@ -193,15 +256,26 @@ fun AddPersonScreen(
             // Pick from phone contacts button
             OutlinedButton(
                 onClick = {
+                    var launched = false
                     try {
                         val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
                         contactPickerLauncher.launch(intent)
-                    } catch (e: Exception) {
+                        launched = true
+                    } catch (_: Exception) {
                         try {
                             val fallbackIntent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
                             contactPickerLauncher.launch(fallbackIntent)
-                        } catch (e2: Exception) {
-                            Toast.makeText(context, "No contacts app available on this device", Toast.LENGTH_SHORT).show()
+                            launched = true
+                        } catch (_: Exception) {
+                            launched = false
+                        }
+                    }
+                    if (!launched) {
+                        val deviceContacts = viewModel.queryAllDeviceContacts()
+                        if (deviceContacts.isNotEmpty()) {
+                            fallbackContactsList = deviceContacts
+                        } else {
+                            showNoContactsAppDialog = true
                         }
                     }
                 },
@@ -309,12 +383,17 @@ fun AddPersonScreen(
             // Save Button (Adds person without requiring any debt!)
             Button(
                 onClick = {
-                    if (name.trim().isBlank()) {
+                    val trimmedName = name.trim()
+                    if (trimmedName.isBlank()) {
                         errorMessage = "Please enter contact name"
                         return@Button
                     }
+                    if (viewModel.isPersonNameDuplicate(trimmedName)) {
+                        errorMessage = "A contact with the name '$trimmedName' already exists"
+                        return@Button
+                    }
                     viewModel.addPerson(
-                        name = name.trim(),
+                        name = trimmedName,
                         phone = phone.trim(),
                         address = notes.trim().ifEmpty { null },
                         folderId = selectedFolderId

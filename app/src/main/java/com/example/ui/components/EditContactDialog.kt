@@ -55,6 +55,7 @@ import com.example.util.AvatarColors
 fun EditContactDialog(
     person: PersonEntity,
     allFolders: List<FolderEntity>,
+    isNameDuplicate: (String) -> Boolean = { false },
     onDismiss: () -> Unit,
     onSave: (updatedPerson: PersonEntity) -> Unit
 ) {
@@ -64,7 +65,7 @@ fun EditContactDialog(
     var selectedColorIndex by remember(person) { mutableIntStateOf(person.profileImgColorIndex) }
     var customInitials by remember(person) { mutableStateOf(person.address ?: "") }
     var folderMenuExpanded by remember { mutableStateOf(false) }
-    var nameError by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val liveInitials = customInitials.trim().ifBlank {
         AvatarColors.getInitials(name, null)
@@ -106,12 +107,12 @@ fun EditContactDialog(
                     value = name,
                     onValueChange = {
                         name = it
-                        nameError = false
+                        errorMessage = null
                     },
                     label = { Text("Contact Name *") },
                     leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                    isError = nameError,
-                    supportingText = if (nameError) { { Text("Name cannot be empty", color = MaterialTheme.colorScheme.error) } } else null,
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -232,12 +233,15 @@ fun EditContactDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.trim().isBlank()) {
-                        nameError = true
+                    val trimmed = name.trim()
+                    if (trimmed.isBlank()) {
+                        errorMessage = "Name cannot be empty"
+                    } else if (isNameDuplicate(trimmed)) {
+                        errorMessage = "A contact named '$trimmed' already exists"
                     } else {
                         onSave(
                             person.copy(
-                                name = name.trim(),
+                                name = trimmed,
                                 phone = phone.trim().ifBlank { null },
                                 folderId = selectedFolderId,
                                 profileImgColorIndex = selectedColorIndex,

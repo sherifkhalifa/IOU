@@ -346,6 +346,33 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
+                    Text("Folder Position in List", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("Choose where folders appear relative to contacts", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    val currentFolderPosition by viewModel.folderPosition.collectAsState()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = currentFolderPosition == ThemeHelper.FOLDER_POS_AFTER_PINNED,
+                            onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_AFTER_PINNED) },
+                            label = { Text("After Pinned (Default)") }
+                        )
+                        FilterChip(
+                            selected = currentFolderPosition == ThemeHelper.FOLDER_POS_VERY_TOP,
+                            onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_VERY_TOP) },
+                            label = { Text("At Very Top") }
+                        )
+                        FilterChip(
+                            selected = currentFolderPosition == ThemeHelper.FOLDER_POS_MIXED,
+                            onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_MIXED) },
+                            label = { Text("Mixed") }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(10.dp))
 

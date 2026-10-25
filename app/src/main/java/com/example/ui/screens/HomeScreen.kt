@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -80,6 +82,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -117,6 +120,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.FolderEntity
@@ -132,6 +136,7 @@ import com.example.ui.components.CustomizeAvatarDialog
 import com.example.ui.components.EditContactDialog
 import com.example.ui.components.EditFolderDialog
 import com.example.ui.components.IouContactCard
+import com.example.ui.components.IouFolderCard
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
 import com.example.util.FolderIcons
@@ -143,6 +148,11 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
+sealed interface IouListItem {
+    data class Folder(val folder: FolderEntity) : IouListItem
+    data class Contact(val summary: PersonSummary, val originalIndex: Int) : IouListItem
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
@@ -151,6 +161,7 @@ fun HomeScreen(
     onNavigateToAddPerson: () -> Unit,
     onNavigateToRecycleBin: () -> Unit,
     onNavigateToAdvancedSearch: () -> Unit,
+    onNavigateToArchivedItems: () -> Unit,
     onNavigateToSettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -176,10 +187,12 @@ fun HomeScreen(
     val syncStatus by viewModel.syncStatus.collectAsState()
     val archivedPersons by viewModel.archivedPersons.collectAsState()
     val archivedFolders by viewModel.archivedFolders.collectAsState()
+    val folderPosition by viewModel.folderPosition.collectAsState()
 
     // Multi-select
     val isMultiSelectMode by viewModel.isMultiSelectMode.collectAsState()
     val selectedPersonIds by viewModel.selectedPersonIds.collectAsState()
+    val selectedFolderIds by viewModel.selectedFolderIds.collectAsState()
     val copiedItem by viewModel.copiedItem.collectAsState()
 
     // Filter & Sort
@@ -317,7 +330,7 @@ fun HomeScreen(
                         },
                         title = {
                             Text(
-                                text = "${selectedPersonIds.size} selected",
+                                text = "${selectedPersonIds.size + selectedFolderIds.size} selected",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
@@ -364,7 +377,7 @@ fun HomeScreen(
                                 icon = Icons.Default.Archive,
                                 description = "Archive selected"
                             ) {
-                                viewModel.archiveSelectedPersons()
+                                viewModel.archiveSelectedItems()
                             }
                             ToolbarIconButton(
                                 icon = Icons.Default.ContentCopy,
@@ -382,13 +395,17 @@ fun HomeScreen(
                                 icon = Icons.Default.Delete,
                                 description = "Delete selected"
                             ) {
-                                viewModel.deleteSelectedPersons()
+                                viewModel.deleteSelectedItems()
                             }
                             ToolbarIconButton(
                                 icon = Icons.Default.SelectAll,
                                 description = "Select all"
                             ) {
-                                viewModel.selectAllPersons()
+                                val visibleFolderIds = if (currentTabOrdinal == 0 && currentFolderId == null) {
+                                    allFolders.filter { !it.isArchived }.map { it.id }
+                                } else emptyList()
+                                val visiblePersonIds = displayedSummaries.map { it.person.id }
+                                viewModel.selectAll(visibleFolderIds, visiblePersonIds)
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -418,7 +435,8 @@ fun HomeScreen(
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 18.sp,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     } else {
                                         Text(
@@ -426,12 +444,13 @@ fun HomeScreen(
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 18.sp,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
 
-                                // Sub-line: Sync status dot and duration
+                                // Sub-line: Sync status dot and duration (plenty of room to display in full)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(top = 1.dp)
@@ -450,11 +469,12 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = "Last synced: $relativeSyncDuration",
-                                        color = Color.White.copy(alpha = 0.9f),
+                                        text = if (relativeSyncDuration.isNotBlank()) "Synced: $relativeSyncDuration" else "Ready to sync",
+                                        color = Color.White.copy(alpha = 0.95f),
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -486,35 +506,10 @@ fun HomeScreen(
                             }
 
                             ToolbarIconButton(
-                                icon = Icons.Default.FilterList,
-                                description = "Filter and Sort records"
-                            ) {
-                                showFilterSortDialog = true
-                            }
-
-                            ToolbarIconButton(
                                 icon = Icons.Default.Search,
                                 description = "Advanced Search"
                             ) {
                                 onNavigateToAdvancedSearch()
-                            }
-
-                            ToolbarIconButton(
-                                icon = when (viewMode) {
-                                    ThemeHelper.VIEW_MODE_LIST -> Icons.Default.ViewList
-                                    ThemeHelper.VIEW_MODE_SQUARE -> Icons.Default.GridView
-                                    else -> Icons.Default.ViewAgenda
-                                },
-                                description = "Switch layout (Dialer / List / Square)"
-                            ) {
-                                viewModel.cycleViewMode()
-                            }
-
-                            ToolbarIconButton(
-                                icon = Icons.Default.Settings,
-                                description = "Settings & Preferences"
-                            ) {
-                                onNavigateToSettings()
                             }
 
                             ToolbarIconButton(
@@ -529,6 +524,38 @@ fun HomeScreen(
                                 onDismissRequest = { showMenu = false }
                             ) {
                                 DropdownMenuItem(
+                                    text = {
+                                        val modeName = when (viewMode) {
+                                            ThemeHelper.VIEW_MODE_LIST -> "List Mode"
+                                            ThemeHelper.VIEW_MODE_SQUARE -> "Square Grid Mode"
+                                            else -> "Dialer Modern Mode"
+                                        }
+                                        Text("Layout: $modeName (Tap to switch)")
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = when (viewMode) {
+                                                ThemeHelper.VIEW_MODE_LIST -> Icons.Default.ViewList
+                                                ThemeHelper.VIEW_MODE_SQUARE -> Icons.Default.GridView
+                                                else -> Icons.Default.ViewAgenda
+                                            },
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        viewModel.cycleViewMode()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Filter & Sort Records") },
+                                    leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        showFilterSortDialog = true
+                                    }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Add Folder") },
                                     leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
                                     onClick = {
@@ -542,7 +569,7 @@ fun HomeScreen(
                                     leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
-                                        showArchivedItemsDialog = true
+                                        onNavigateToArchivedItems()
                                     }
                                 )
                                 DropdownMenuItem(
@@ -562,7 +589,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Settings & Themes") },
+                                    text = { Text("Settings & Preferences") },
                                     leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -740,6 +767,12 @@ fun HomeScreen(
 
                 // Sub-chips for Debts tab: All, They Owe Me (+), I Owe Them (-)
                 if (activeTab == MainTab.DEBTS) {
+                    val chipColors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.White.copy(alpha = 0.22f),
+                        labelColor = Color.White,
+                        selectedContainerColor = Color.White,
+                        selectedLabelColor = primaryColor
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -750,17 +783,23 @@ fun HomeScreen(
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.ALL,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.ALL) },
-                            label = { Text("All Debts") }
+                            label = { Text("All Debts", fontWeight = if (debtSubFilter == DebtSubFilter.ALL) FontWeight.Bold else FontWeight.Medium) },
+                            colors = chipColors,
+                            border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.ALL) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.THEY_OWE,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.THEY_OWE) },
-                            label = { Text("They Owe (+)") }
+                            label = { Text("They Owe (+)", fontWeight = if (debtSubFilter == DebtSubFilter.THEY_OWE) FontWeight.Bold else FontWeight.Medium) },
+                            colors = chipColors,
+                            border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.THEY_OWE) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.I_OWE,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.I_OWE) },
-                            label = { Text("I Owe (-)") }
+                            label = { Text("I Owe (-)", fontWeight = if (debtSubFilter == DebtSubFilter.I_OWE) FontWeight.Bold else FontWeight.Medium) },
+                            colors = chipColors,
+                            border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.I_OWE) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                     }
                 }
@@ -941,70 +980,6 @@ fun HomeScreen(
                     }
                 }
 
-                // Folders Bar (shown in People tab at root)
-                if (currentTabOrdinal == 0 && currentFolderId == null && allFolders.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        allFolders.forEach { folder ->
-                            val folderColor = FolderIcons.getColor(folder.colorIndex)
-                            val folderIcon = FolderIcons.getIcon(folder.iconIndex)
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .combinedClickable(
-                                        onClick = { viewModel.setCurrentFolder(folder.id) },
-                                        onLongClick = { folderForOptions = folder }
-                                    ),
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                tonalElevation = 3.dp,
-                                border = BorderStroke(1.dp, folderColor.copy(alpha = 0.35f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = folderColor.copy(alpha = 0.15f),
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = folderIcon,
-                                                contentDescription = null,
-                                                tint = folderColor,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = folder.name,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (folder.isPinned) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Icon(
-                                            imageVector = Icons.Default.PushPin,
-                                            contentDescription = "Pinned",
-                                            tint = folderColor,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // HorizontalPager with Looping Swipe Navigation
                 HorizontalPager(
                     state = pagerState,
@@ -1022,10 +997,52 @@ fun HomeScreen(
                                 displayedSummaries
                             }
 
-                            if (summariesToDisplay.isEmpty()) {
+                            val activeFolders = allFolders.filter { !it.isArchived }
+                            val listItems: List<IouListItem> = remember(
+                                pageTabOrdinal,
+                                currentFolderId,
+                                folderPosition,
+                                activeFolders,
+                                summariesToDisplay
+                            ) {
+                                if (pageTabOrdinal == 1) {
+                                    summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
+                                } else if (currentFolderId != null) {
+                                    summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
+                                } else {
+                                    val pinned = summariesToDisplay.filter { it.person.isPinned }
+                                    val unpinned = summariesToDisplay.filter { !it.person.isPinned }
+                                    val folderItems = activeFolders.map { IouListItem.Folder(it) }
+
+                                    when (folderPosition) {
+                                        ThemeHelper.FOLDER_POS_VERY_TOP -> {
+                                            folderItems +
+                                                pinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx) } +
+                                                unpinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx + pinned.size) }
+                                        }
+                                        ThemeHelper.FOLDER_POS_MIXED -> {
+                                            pinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx) } +
+                                                (folderItems + unpinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx + pinned.size) })
+                                                    .sortedBy { item ->
+                                                        when (item) {
+                                                            is IouListItem.Folder -> item.folder.name.lowercase()
+                                                            is IouListItem.Contact -> item.summary.person.name.lowercase()
+                                                        }
+                                                    }
+                                        }
+                                        else -> { // FOLDER_POS_AFTER_PINNED (Default)
+                                            pinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx) } +
+                                                folderItems +
+                                                unpinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx + pinned.size) }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (listItems.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = if (pageTabOrdinal == 1) "No favorite contacts yet. Star or pin contacts to see them here." else "No contacts yet. Tap 'Add Person' to start.",
+                                        text = if (pageTabOrdinal == 1) "No favorite contacts yet. Star or pin contacts to see them here." else "No contacts or folders yet. Tap 'Add Person' or use Menu > 'Add Folder' to start.",
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(24.dp)
                                     )
@@ -1040,37 +1057,101 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    gridItemsIndexed(summariesToDisplay, key = { _, s -> s.person.id }) { index, summary ->
-                                        IouContactCard(
-                                            summary = summary,
-                                            currency = currency,
-                                            viewMode = viewMode,
-                                            isSelected = selectedPersonIds.contains(summary.person.id),
-                                            swipeEnabled = swipeEnabled,
-                                            onClick = {
-                                                if (isMultiSelectMode) {
-                                                    viewModel.toggleSelectPerson(summary.person.id, index)
-                                                } else {
-                                                    onNavigateToContact(summary.person.id)
+                                    if (currentFolderId != null && pageTabOrdinal == 0) {
+                                        item(span = { GridItemSpan(2) }, key = "folder_breadcrumb") {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { viewModel.setCurrentFolder(null) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Folders / ${currentFolder?.name ?: "Folder"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                    Text("Tap to exit folder", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
-                                            },
-                                            onAvatarClick = {
-                                                personToEditContact = summary.person
-                                            },
-                                            onLongClick = {
-                                                if (!isMultiSelectMode) {
-                                                    viewModel.enterMultiSelectMode(summary.person.id, index)
-                                                } else {
-                                                    viewModel.selectRange(index, summariesToDisplay)
-                                                }
-                                            },
-                                            onSwipeEdit = {
-                                                personToEditContact = summary.person
-                                            },
-                                            onSwipeDelete = {
-                                                personToDeleteConfirm = summary.person
                                             }
-                                        )
+                                        }
+                                    }
+                                    gridItems(listItems, key = { item ->
+                                        when (item) {
+                                            is IouListItem.Folder -> "f_${item.folder.id}"
+                                            is IouListItem.Contact -> "p_${item.summary.person.id}"
+                                        }
+                                    }) { item ->
+                                        when (item) {
+                                            is IouListItem.Folder -> {
+                                                val folder = item.folder
+                                                val (count, net) = viewModel.getFolderSummary(folder.id)
+                                                IouFolderCard(
+                                                    folder = folder,
+                                                    contactsCount = count,
+                                                    netBalance = net,
+                                                    currency = currency,
+                                                    showBalance = true,
+                                                    isSelected = selectedFolderIds.contains(folder.id),
+                                                    viewMode = viewMode,
+                                                    onClick = {
+                                                        if (isMultiSelectMode) {
+                                                            viewModel.toggleSelectFolder(folder.id)
+                                                        } else {
+                                                            viewModel.setCurrentFolder(folder.id)
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        if (!isMultiSelectMode) {
+                                                            viewModel.enterMultiSelectMode(initialFolderId = folder.id)
+                                                        } else {
+                                                            viewModel.toggleSelectFolder(folder.id)
+                                                        }
+                                                    },
+                                                    onOptionsClick = {
+                                                        folderForOptions = folder
+                                                    }
+                                                )
+                                            }
+                                            is IouListItem.Contact -> {
+                                                val summary = item.summary
+                                                val index = item.originalIndex
+                                                IouContactCard(
+                                                    summary = summary,
+                                                    currency = currency,
+                                                    viewMode = viewMode,
+                                                    isSelected = selectedPersonIds.contains(summary.person.id),
+                                                    swipeEnabled = swipeEnabled,
+                                                    onClick = {
+                                                        if (isMultiSelectMode) {
+                                                            viewModel.toggleSelectPerson(summary.person.id, index)
+                                                        } else {
+                                                            onNavigateToContact(summary.person.id)
+                                                        }
+                                                    },
+                                                    onAvatarClick = {
+                                                        personToEditContact = summary.person
+                                                    },
+                                                    onLongClick = {
+                                                        if (!isMultiSelectMode) {
+                                                            viewModel.enterMultiSelectMode(initialPersonId = summary.person.id, index = index)
+                                                        } else {
+                                                            viewModel.selectRange(index, summariesToDisplay)
+                                                        }
+                                                    },
+                                                    onSwipeEdit = {
+                                                        personToEditContact = summary.person
+                                                    },
+                                                    onSwipeDelete = {
+                                                        personToDeleteConfirm = summary.person
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             } else {
@@ -1081,37 +1162,101 @@ fun HomeScreen(
                                         .padding(horizontal = 14.dp, vertical = 6.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    itemsIndexed(summariesToDisplay, key = { _, s -> s.person.id }) { index, summary ->
-                                        IouContactCard(
-                                            summary = summary,
-                                            currency = currency,
-                                            viewMode = viewMode,
-                                            isSelected = selectedPersonIds.contains(summary.person.id),
-                                            swipeEnabled = swipeEnabled,
-                                            onClick = {
-                                                if (isMultiSelectMode) {
-                                                    viewModel.toggleSelectPerson(summary.person.id, index)
-                                                } else {
-                                                    onNavigateToContact(summary.person.id)
+                                    if (currentFolderId != null && pageTabOrdinal == 0) {
+                                        item(key = "folder_breadcrumb") {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { viewModel.setCurrentFolder(null) },
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(16.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text("Folders / ${currentFolder?.name ?: "Folder"}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                    Text("Tap to exit folder", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
-                                            },
-                                            onAvatarClick = {
-                                                personToEditContact = summary.person
-                                            },
-                                            onLongClick = {
-                                                if (!isMultiSelectMode) {
-                                                    viewModel.enterMultiSelectMode(summary.person.id, index)
-                                                } else {
-                                                    viewModel.selectRange(index, summariesToDisplay)
-                                                }
-                                            },
-                                            onSwipeEdit = {
-                                                personToEditContact = summary.person
-                                            },
-                                            onSwipeDelete = {
-                                                personToDeleteConfirm = summary.person
                                             }
-                                        )
+                                        }
+                                    }
+                                    items(listItems, key = { item ->
+                                        when (item) {
+                                            is IouListItem.Folder -> "f_${item.folder.id}"
+                                            is IouListItem.Contact -> "p_${item.summary.person.id}"
+                                        }
+                                    }) { item ->
+                                        when (item) {
+                                            is IouListItem.Folder -> {
+                                                val folder = item.folder
+                                                val (count, net) = viewModel.getFolderSummary(folder.id)
+                                                IouFolderCard(
+                                                    folder = folder,
+                                                    contactsCount = count,
+                                                    netBalance = net,
+                                                    currency = currency,
+                                                    showBalance = true,
+                                                    isSelected = selectedFolderIds.contains(folder.id),
+                                                    viewMode = viewMode,
+                                                    onClick = {
+                                                        if (isMultiSelectMode) {
+                                                            viewModel.toggleSelectFolder(folder.id)
+                                                        } else {
+                                                            viewModel.setCurrentFolder(folder.id)
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        if (!isMultiSelectMode) {
+                                                            viewModel.enterMultiSelectMode(initialFolderId = folder.id)
+                                                        } else {
+                                                            viewModel.toggleSelectFolder(folder.id)
+                                                        }
+                                                    },
+                                                    onOptionsClick = {
+                                                        folderForOptions = folder
+                                                    }
+                                                )
+                                            }
+                                            is IouListItem.Contact -> {
+                                                val summary = item.summary
+                                                val index = item.originalIndex
+                                                IouContactCard(
+                                                    summary = summary,
+                                                    currency = currency,
+                                                    viewMode = viewMode,
+                                                    isSelected = selectedPersonIds.contains(summary.person.id),
+                                                    swipeEnabled = swipeEnabled,
+                                                    onClick = {
+                                                        if (isMultiSelectMode) {
+                                                            viewModel.toggleSelectPerson(summary.person.id, index)
+                                                        } else {
+                                                            onNavigateToContact(summary.person.id)
+                                                        }
+                                                    },
+                                                    onAvatarClick = {
+                                                        personToEditContact = summary.person
+                                                    },
+                                                    onLongClick = {
+                                                        if (!isMultiSelectMode) {
+                                                            viewModel.enterMultiSelectMode(initialPersonId = summary.person.id, index = index)
+                                                        } else {
+                                                            viewModel.selectRange(index, summariesToDisplay)
+                                                        }
+                                                    },
+                                                    onSwipeEdit = {
+                                                        personToEditContact = summary.person
+                                                    },
+                                                    onSwipeDelete = {
+                                                        personToDeleteConfirm = summary.person
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1350,31 +1495,52 @@ fun HomeScreen(
 
     // Add Folder Dialog
     if (showAddFolderDialog) {
+        var addFolderError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { showAddFolderDialog = false },
+            onDismissRequest = {
+                showAddFolderDialog = false
+                newFolderName = ""
+                addFolderError = null
+            },
             title = { Text("Add Folder", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = newFolderName,
-                    onValueChange = { newFolderName = it },
-                    label = { Text("Folder Name") },
+                    onValueChange = {
+                        newFolderName = it
+                        addFolderError = null
+                    },
+                    label = { Text("Folder Name *") },
                     placeholder = { Text("e.g. Work, Family, Trip") },
+                    isError = addFolderError != null,
+                    supportingText = addFolderError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
                 Button(onClick = {
-                    if (newFolderName.isNotBlank()) {
-                        viewModel.createFolder(newFolderName.trim())
+                    val trimmed = newFolderName.trim()
+                    if (trimmed.isBlank()) {
+                        addFolderError = "Folder name cannot be empty"
+                    } else if (viewModel.isFolderNameDuplicate(trimmed)) {
+                        addFolderError = "A folder named '$trimmed' already exists"
+                    } else {
+                        viewModel.createFolder(trimmed)
+                        newFolderName = ""
+                        addFolderError = null
+                        showAddFolderDialog = false
                     }
-                    showAddFolderDialog = false
                 }) {
                     Text("Create")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddFolderDialog = false }) { Text("Cancel") }
+                TextButton(onClick = {
+                    showAddFolderDialog = false
+                    newFolderName = ""
+                    addFolderError = null
+                }) { Text("Cancel") }
             }
         )
     }
@@ -1511,6 +1677,7 @@ fun HomeScreen(
         EditContactDialog(
             person = p,
             allFolders = allFolders,
+            isNameDuplicate = { viewModel.isPersonNameDuplicate(it, p.id) },
             onDismiss = { personToEditContact = null },
             onSave = { updatedPerson ->
                 viewModel.updatePerson(updatedPerson)
@@ -1722,15 +1889,25 @@ fun HomeScreen(
 
     // Create New Folder Dialog in Batch Move/Copy
     if (showCreateFolderDialogInBatch) {
+        var batchFolderError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
-            onDismissRequest = { showCreateFolderDialogInBatch = false },
+            onDismissRequest = {
+                showCreateFolderDialogInBatch = false
+                newBatchFolderName = ""
+                batchFolderError = null
+            },
             title = { Text("New Folder", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = newBatchFolderName,
-                    onValueChange = { newBatchFolderName = it },
-                    label = { Text("Folder Name") },
+                    onValueChange = {
+                        newBatchFolderName = it
+                        batchFolderError = null
+                    },
+                    label = { Text("Folder Name *") },
                     placeholder = { Text("e.g. Work, Trips") },
+                    isError = batchFolderError != null,
+                    supportingText = batchFolderError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1739,19 +1916,29 @@ fun HomeScreen(
                 Button(
                     onClick = {
                         val trimmed = newBatchFolderName.trim()
-                        if (trimmed.isNotBlank()) {
+                        if (trimmed.isBlank()) {
+                            batchFolderError = "Folder name cannot be empty"
+                        } else if (viewModel.isFolderNameDuplicate(trimmed)) {
+                            batchFolderError = "A folder named '$trimmed' already exists"
+                        } else {
                             viewModel.createFolder(trimmed) { createdFolderId ->
                                 onFolderCreatedBatchCallback?.invoke(createdFolderId)
                             }
+                            newBatchFolderName = ""
+                            batchFolderError = null
+                            showCreateFolderDialogInBatch = false
                         }
-                        showCreateFolderDialogInBatch = false
                     }
                 ) {
                     Text("Create & Apply")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateFolderDialogInBatch = false }) { Text("Cancel") }
+                TextButton(onClick = {
+                    showCreateFolderDialogInBatch = false
+                    newBatchFolderName = ""
+                    batchFolderError = null
+                }) { Text("Cancel") }
             }
         )
     }
@@ -1760,6 +1947,7 @@ fun HomeScreen(
     folderToEdit?.let { folder ->
         EditFolderDialog(
             folder = folder,
+            isNameDuplicate = { viewModel.isFolderNameDuplicate(it, folder.id) },
             onDismiss = { folderToEdit = null },
             onSave = { name, iconIdx, colorIdx ->
                 viewModel.updateFolderDetails(folder.id, name, iconIdx, colorIdx)

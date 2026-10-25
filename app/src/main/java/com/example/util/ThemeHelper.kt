@@ -97,6 +97,21 @@ object ThemeHelper {
         getPrefs(context).edit().putString(KEY_VIEW_MODE, mode).apply()
     }
 
+    // --- Folder Position in List ---
+    // "AFTER_PINNED" (default), "VERY_TOP", "MIXED"
+    private const val KEY_FOLDER_POSITION = "folder_position_in_list"
+    const val FOLDER_POS_AFTER_PINNED = "AFTER_PINNED"
+    const val FOLDER_POS_VERY_TOP = "VERY_TOP"
+    const val FOLDER_POS_MIXED = "MIXED"
+
+    fun getFolderPosition(context: Context): String {
+        return getPrefs(context).getString(KEY_FOLDER_POSITION, FOLDER_POS_AFTER_PINNED) ?: FOLDER_POS_AFTER_PINNED
+    }
+
+    fun setFolderPosition(context: Context, pos: String) {
+        getPrefs(context).edit().putString(KEY_FOLDER_POSITION, pos).apply()
+    }
+
     // --- Swipe Actions ---
     private const val KEY_SWIPE_ACTIONS = "swipe_actions_enabled"
 

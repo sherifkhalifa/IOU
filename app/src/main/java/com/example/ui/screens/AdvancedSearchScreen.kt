@@ -57,8 +57,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DebtPaybackEntity
+import com.example.data.model.FolderEntity
 import com.example.data.model.PersonSummary
 import com.example.ui.DebtViewModel
+import com.example.ui.components.IouFolderCard
 import com.example.util.CurrencyHelper
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -80,9 +82,10 @@ fun AdvancedSearchScreen(
     val currency by viewModel.currency.collectAsState()
     val summaries by viewModel.personSummaries.collectAsState()
     val allDebts by viewModel.allItems.collectAsState()
+    val allFolders by viewModel.allFolders.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
-    var searchScope by remember { mutableStateOf("ALL") } // "ALL", "PEOPLE", "DEBTS"
+    var searchScope by remember { mutableStateOf("ALL") } // "ALL", "PEOPLE", "FOLDERS", "DEBTS"
     var typeFilter by remember { mutableStateOf("ALL") } // "ALL", "THEY_OWE", "I_OWE"
 
     var isCustomDateRange by remember { mutableStateOf(false) }
@@ -111,14 +114,26 @@ fun AdvancedSearchScreen(
         ).show()
     }
 
-    // Filtered Persons
-    val matchingPersons = remember(searchQuery, searchScope, typeFilter, summaries) {
-        if (searchScope == "DEBTS") return@remember emptyList<PersonSummary>()
+    val folderMap = remember(allFolders) { allFolders.associateBy { it.id } }
+
+    // Matching Folders
+    val matchingFolders = remember(searchQuery, searchScope, allFolders) {
+        if (searchScope == "DEBTS" || searchScope == "PEOPLE") return@remember emptyList<FolderEntity>()
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) return@remember emptyList<FolderEntity>()
+        allFolders.filter { !it.isArchived && it.name.lowercase().contains(q) }
+    }
+
+    // Filtered Persons (matches name, phone, or folder name)
+    val matchingPersons = remember(searchQuery, searchScope, typeFilter, summaries, allFolders) {
+        if (searchScope == "DEBTS" || searchScope == "FOLDERS") return@remember emptyList<PersonSummary>()
         val q = searchQuery.trim().lowercase()
         summaries.filter { s ->
+            val folderName = folderMap[s.person.folderId]?.name?.lowercase() ?: ""
             val matchesQuery = q.isEmpty() ||
                 s.person.name.lowercase().contains(q) ||
-                (s.person.phone?.lowercase()?.contains(q) ?: false)
+                (s.person.phone?.lowercase()?.contains(q) ?: false) ||
+                folderName.contains(q)
 
             val matchesType = when (typeFilter) {
                 "THEY_OWE" -> s.netBalance > 0
@@ -236,6 +251,11 @@ fun AdvancedSearchScreen(
                             label = { Text("People Only") }
                         )
                         FilterChip(
+                            selected = searchScope == "FOLDERS",
+                            onClick = { searchScope = "FOLDERS" },
+                            label = { Text("Folders Only") }
+                        )
+                        FilterChip(
                             selected = searchScope == "DEBTS",
                             onClick = { searchScope = "DEBTS" },
                             label = { Text("Debts Only") }
@@ -315,9 +335,38 @@ fun AdvancedSearchScreen(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Section: Matching Folders
+                if (matchingFolders.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Folders (${matchingFolders.size})",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    items(matchingFolders, key = { "folder_${it.id}" }) { folder ->
+                        val (count, net) = viewModel.getFolderSummary(folder.id)
+                        IouFolderCard(
+                            folder = folder,
+                            contactsCount = count,
+                            netBalance = net,
+                            currency = currency,
+                            showBalance = true,
+                            onClick = {
+                                viewModel.setCurrentFolder(folder.id)
+                                onNavigateBack()
+                            },
+                            onLongClick = {},
+                            onOptionsClick = {}
+                        )
+                    }
+                }
+
                 // Section: Matching People
                 if (matchingPersons.isNotEmpty()) {
                     item {
+                        if (matchingFolders.isNotEmpty()) Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Contacts (${matchingPersons.size})",
                             fontWeight = FontWeight.Bold,
@@ -346,6 +395,15 @@ fun AdvancedSearchScreen(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column {
                                         Text(summary.person.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        val folderName = folderMap[summary.person.folderId]?.name
+                                        if (!folderName.isNullOrBlank()) {
+                                            Text(
+                                                text = "📁 $folderName",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
                                         if (!summary.person.phone.isNullOrBlank()) {
                                             Text(summary.person.phone, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }

@@ -19,6 +19,7 @@ import com.example.ui.screens.AddPaymentScreen
 import com.example.ui.screens.AddPersonScreen
 import com.example.ui.screens.AdvancedSearchScreen
 import com.example.ui.screens.AppLockScreen
+import com.example.ui.screens.ArchivedItemsScreen
 import com.example.ui.screens.ContactDetailScreen
 import com.example.ui.screens.EditDebtScreen
 import com.example.ui.screens.HomeScreen
@@ -38,6 +39,7 @@ sealed interface Screen {
     data class AddPayment(val personId: Long, val targetDebtId: Long? = null) : Screen
     data object RecycleBin : Screen
     data object AdvancedSearch : Screen
+    data object ArchivedItems : Screen
 }
 
 class MainActivity : FragmentActivity() {
@@ -97,6 +99,9 @@ class MainActivity : FragmentActivity() {
                                     },
                                     onNavigateToAdvancedSearch = {
                                         navigateTo(Screen.AdvancedSearch)
+                                    },
+                                    onNavigateToArchivedItems = {
+                                        navigateTo(Screen.ArchivedItems)
                                     },
                                     onNavigateToSettings = {
                                         navigateTo(Screen.Settings)
@@ -170,6 +175,12 @@ class MainActivity : FragmentActivity() {
                                     onNavigateToContact = { id ->
                                         navigateTo(Screen.ContactDetail(id))
                                     }
+                                )
+                            }
+                            is Screen.ArchivedItems -> {
+                                ArchivedItemsScreen(
+                                    viewModel = viewModel,
+                                    onNavigateBack = { navigateBack() }
                                 )
                             }
                         }

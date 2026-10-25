@@ -1338,6 +1338,7 @@ fun ContactDetailScreen(
         EditContactDialog(
             person = person,
             allFolders = allFolders,
+            isNameDuplicate = { viewModel.isPersonNameDuplicate(it, person.id) },
             onDismiss = { showEditContactDialog = false },
             onSave = { updatedPerson ->
                 viewModel.updatePerson(updatedPerson)

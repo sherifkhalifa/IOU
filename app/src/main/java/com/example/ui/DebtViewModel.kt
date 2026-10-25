@@ -93,10 +93,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val defaultDebtType = MutableStateFlow(ThemeHelper.getDefaultDebtType(application))
     val showBalanceSummary = MutableStateFlow(ThemeHelper.getShowBalanceSummary(application))
     val swipeActionsEnabled = MutableStateFlow(ThemeHelper.isSwipeActionsEnabled(application))
+    val folderPosition = MutableStateFlow(ThemeHelper.getFolderPosition(application))
 
     // Multi-Select
     val isMultiSelectMode = MutableStateFlow(false)
     val selectedPersonIds = MutableStateFlow<Set<Long>>(emptySet())
+    val selectedFolderIds = MutableStateFlow<Set<Long>>(emptySet())
     val lastSelectedPersonIndex = MutableStateFlow<Int?>(null)
 
     // Clipboard for copy & move
@@ -340,16 +342,18 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         swipeActionsEnabled.value = enabled
     }
 
-    // --- Multi-Select with Range Selection ---
-    fun enterMultiSelectMode(initialId: Long? = null, index: Int? = null) {
+    // --- Multi-Select with Folders and Contacts ---
+    fun enterMultiSelectMode(initialPersonId: Long? = null, initialFolderId: Long? = null, index: Int? = null) {
         isMultiSelectMode.value = true
-        selectedPersonIds.value = if (initialId != null) setOf(initialId) else emptySet()
+        selectedPersonIds.value = if (initialPersonId != null) setOf(initialPersonId) else emptySet()
+        selectedFolderIds.value = if (initialFolderId != null) setOf(initialFolderId) else emptySet()
         lastSelectedPersonIndex.value = index
     }
 
     fun exitMultiSelectMode() {
         isMultiSelectMode.value = false
         selectedPersonIds.value = emptySet()
+        selectedFolderIds.value = emptySet()
         lastSelectedPersonIndex.value = null
     }
 
@@ -357,12 +361,25 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val current = selectedPersonIds.value.toMutableSet()
         if (current.contains(personId)) {
             current.remove(personId)
-            if (current.isEmpty()) isMultiSelectMode.value = false
+            if (current.isEmpty() && selectedFolderIds.value.isEmpty()) isMultiSelectMode.value = false
         } else {
             current.add(personId)
+            isMultiSelectMode.value = true
         }
         selectedPersonIds.value = current
         lastSelectedPersonIndex.value = index
+    }
+
+    fun toggleSelectFolder(folderId: Long) {
+        val current = selectedFolderIds.value.toMutableSet()
+        if (current.contains(folderId)) {
+            current.remove(folderId)
+            if (current.isEmpty() && selectedPersonIds.value.isEmpty()) isMultiSelectMode.value = false
+        } else {
+            current.add(folderId)
+            isMultiSelectMode.value = true
+        }
+        selectedFolderIds.value = current
     }
 
     fun selectRange(targetIndex: Int, allSummaries: List<PersonSummary>) {
@@ -380,71 +397,111 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         isMultiSelectMode.value = true
     }
 
+    fun selectAll(visibleFolderIds: List<Long>, visiblePersonIds: List<Long>) {
+        selectedFolderIds.value = visibleFolderIds.toSet()
+        selectedPersonIds.value = visiblePersonIds.toSet()
+        if (visibleFolderIds.isNotEmpty() || visiblePersonIds.isNotEmpty()) {
+            isMultiSelectMode.value = true
+        }
+    }
+
     fun selectAllPersons() {
         val allIds = displayedSummaries.value.map { it.person.id }.toSet()
         selectedPersonIds.value = allIds
         if (allIds.isNotEmpty()) isMultiSelectMode.value = true
     }
 
-    fun deleteSelectedPersons() {
-        val ids = selectedPersonIds.value.toList()
+    fun deleteSelectedItems() {
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
         viewModelScope.launch {
-            repository.moveMultiplePersonsToRecycleBin(ids)
+            if (personIds.isNotEmpty()) {
+                repository.moveMultiplePersonsToRecycleBin(personIds)
+            }
+            folderIds.forEach { fId ->
+                repository.deleteFolder(fId)
+            }
             exitMultiSelectMode()
             hasPendingUndo.value = true
             hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
-                    ids.forEach { repository.restorePersonFromRecycleBin(it) }
+                    personIds.forEach { repository.restorePersonFromRecycleBin(it) }
                     hasPendingUndo.value = false
                     hasPendingRedo.value = true
                 }
             }
             pendingRedoAction = {
                 viewModelScope.launch {
-                    repository.moveMultiplePersonsToRecycleBin(ids)
+                    if (personIds.isNotEmpty()) repository.moveMultiplePersonsToRecycleBin(personIds)
                     hasPendingRedo.value = false
                     hasPendingUndo.value = true
                 }
             }
-            snackbarMessage.value = "Moved ${ids.size} contact(s) to Recycle Bin"
+            val total = personIds.size + folderIds.size
+            snackbarMessage.value = "Deleted $total item(s)"
+        }
+    }
+
+    fun deleteSelectedPersons() {
+        deleteSelectedItems()
+    }
+
+    fun archiveSelectedItems() {
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
+        viewModelScope.launch {
+            if (personIds.isNotEmpty()) {
+                repository.setMultiplePersonsArchived(personIds, true)
+            }
+            folderIds.forEach { fId ->
+                repository.setFolderArchived(fId, true)
+            }
+            exitMultiSelectMode()
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    if (personIds.isNotEmpty()) repository.setMultiplePersonsArchived(personIds, false)
+                    folderIds.forEach { repository.setFolderArchived(it, false) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    if (personIds.isNotEmpty()) repository.setMultiplePersonsArchived(personIds, true)
+                    folderIds.forEach { repository.setFolderArchived(it, true) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            val total = personIds.size + folderIds.size
+            snackbarMessage.value = "Archived $total item(s)"
         }
     }
 
     fun archiveSelectedPersons() {
-        val ids = selectedPersonIds.value.toList()
-        viewModelScope.launch {
-            repository.setMultiplePersonsArchived(ids, true)
-            exitMultiSelectMode()
-            hasPendingUndo.value = true
-            hasPendingRedo.value = false
-            pendingUndoAction = {
-                viewModelScope.launch {
-                    repository.setMultiplePersonsArchived(ids, false)
-                    hasPendingUndo.value = false
-                    hasPendingRedo.value = true
-                }
-            }
-            pendingRedoAction = {
-                viewModelScope.launch {
-                    repository.setMultiplePersonsArchived(ids, true)
-                    hasPendingRedo.value = false
-                    hasPendingUndo.value = true
-                }
-            }
-            snackbarMessage.value = "Archived ${ids.size} contact(s)"
-        }
+        archiveSelectedItems()
     }
 
     fun moveSelectedPersonsToFolder(targetFolderId: Long) {
-        val ids = selectedPersonIds.value.toList()
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
         viewModelScope.launch {
             val previousFolders = mutableMapOf<Long, Long>()
-            ids.forEach { personId ->
+            personIds.forEach { personId ->
                 val p = personSummaries.value.find { it.person.id == personId }?.person
                 if (p != null) {
                     previousFolders[personId] = p.folderId
                     repository.setPersonFolder(personId, targetFolderId)
+                }
+            }
+            folderIds.forEach { fId ->
+                val peopleInFolder = personSummaries.value.filter { it.person.folderId == fId && !it.person.isArchived }
+                peopleInFolder.forEach { s ->
+                    previousFolders[s.person.id] = s.person.folderId
+                    repository.setPersonFolder(s.person.id, targetFolderId)
                 }
             }
             exitMultiSelectMode()
@@ -461,33 +518,41 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             }
             pendingRedoAction = {
                 viewModelScope.launch {
-                    ids.forEach { personId ->
+                    previousFolders.keys.forEach { personId ->
                         repository.setPersonFolder(personId, targetFolderId)
                     }
                     hasPendingRedo.value = false
                     hasPendingUndo.value = true
                 }
             }
-            snackbarMessage.value = "Moved ${ids.size} contact(s) to folder"
+            val total = personIds.size + folderIds.size
+            snackbarMessage.value = "Moved $total item(s) to folder"
         }
     }
 
+    fun moveSelectedItemsToFolder(targetFolderId: Long) = moveSelectedPersonsToFolder(targetFolderId)
+
     fun copySelectedPersonsToFolder(targetFolderId: Long) {
-        val ids = selectedPersonIds.value.toList()
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
         viewModelScope.launch {
-            val createdIds = mutableListOf<Long>()
-            ids.forEach { pId ->
+            val createdPersonIds = mutableListOf<Long>()
+            val createdFolderIds = mutableListOf<Long>()
+
+            // 1. Copy selected individual contacts
+            personIds.forEach { pId ->
                 val summary = personSummaries.value.find { it.person.id == pId }
                 if (summary != null) {
                     val p = summary.person
+                    val uniqueName = getUniquePersonCopyName(p.name)
                     val newPId = repository.addPerson(
-                        name = "${p.name} (Copy)",
+                        name = uniqueName,
                         phone = p.phone ?: "",
                         address = p.address,
                         folderId = targetFolderId,
                         colorIndex = p.profileImgColorIndex
                     )
-                    createdIds.add(newPId)
+                    createdPersonIds.add(newPId)
                     summary.activeItems.forEach { d ->
                         repository.insertRawDebtItem(
                             DebtPaybackEntity(
@@ -503,26 +568,68 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+
+            // 2. Copy selected folders with ALL contacts and ALL their debts & partial payments
+            folderIds.forEach { fId ->
+                val folder = allFolders.value.find { it.id == fId }
+                if (folder != null) {
+                    val uniqueFolderName = getUniqueFolderCopyName(folder.name)
+                    val newFolderId = repository.createFolder(uniqueFolderName, folder.colorIndex, folder.iconIndex)
+                    createdFolderIds.add(newFolderId)
+
+                    val peopleInFolder = personSummaries.value.filter { it.person.folderId == fId && !it.person.isArchived }
+                    peopleInFolder.forEach { summary ->
+                        val p = summary.person
+                        val uniquePersonName = getUniquePersonCopyName(p.name)
+                        val newPId = repository.addPerson(
+                            name = uniquePersonName,
+                            phone = p.phone ?: "",
+                            address = p.address,
+                            folderId = newFolderId,
+                            colorIndex = p.profileImgColorIndex
+                        )
+                        createdPersonIds.add(newPId)
+                        summary.activeItems.forEach { d ->
+                            repository.insertRawDebtItem(
+                                DebtPaybackEntity(
+                                    personId = newPId,
+                                    amount = d.amount,
+                                    date = d.date,
+                                    isDebt = d.isDebt,
+                                    note = d.note,
+                                    currencyCode = d.currencyCode,
+                                    isPinned = d.isPinned
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
             exitMultiSelectMode()
             hasPendingUndo.value = true
             hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
-                    createdIds.forEach { repository.moveToRecycleBin(it) }
+                    createdPersonIds.forEach { repository.moveToRecycleBin(it) }
+                    createdFolderIds.forEach { repository.deleteFolder(it) }
                     hasPendingUndo.value = false
                     hasPendingRedo.value = true
                 }
             }
             pendingRedoAction = {
                 viewModelScope.launch {
-                    createdIds.forEach { repository.restorePersonFromRecycleBin(it) }
+                    createdPersonIds.forEach { repository.restorePersonFromRecycleBin(it) }
                     hasPendingRedo.value = false
                     hasPendingUndo.value = true
                 }
             }
-            snackbarMessage.value = "Copied ${ids.size} contact(s) to folder"
+            val total = personIds.size + folderIds.size
+            snackbarMessage.value = "Copied $total item(s) to destination"
         }
     }
+
+    fun copySelectedItemsToFolder(targetFolderId: Long) = copySelectedPersonsToFolder(targetFolderId)
 
     fun setDefaultStartTab(tabIndex: Int) {
         ThemeHelper.setDefaultStartTab(getApplication(), tabIndex)
@@ -755,6 +862,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         return repository.resolveContactFromUri(uri)
     }
 
+    fun queryAllDeviceContacts(): List<Pair<String, String>> {
+        return repository.queryAllDeviceContacts()
+    }
+
     fun updateAvatar(personId: Long, colorIndex: Int, customInitials: String?) {
         viewModelScope.launch {
             repository.updateAvatar(personId, colorIndex, customInitials)
@@ -954,8 +1065,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun duplicateFolder(folderId: Long) {
         viewModelScope.launch {
             val folder = allFolders.value.find { it.id == folderId } ?: return@launch
+            val uniqueFolderName = getUniqueFolderCopyName(folder.name)
             val newFolderId = repository.createFolder(
-                name = "${folder.name} (Copy)",
+                name = uniqueFolderName,
                 colorIndex = folder.colorIndex,
                 iconIndex = folder.iconIndex
             )
@@ -963,8 +1075,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             val createdPersons = mutableListOf<Long>()
             personsInFolder.forEach { summary ->
                 val p = summary.person
+                val uniquePersonName = getUniquePersonCopyName(p.name)
                 val newPersonId = repository.addPerson(
-                    name = p.name,
+                    name = uniquePersonName,
                     phone = p.phone ?: "",
                     address = p.address,
                     folderId = newFolderId,
@@ -1000,7 +1113,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             pendingRedoAction = {
                 duplicateFolder(folderId)
             }
-            snackbarMessage.value = "Folder duplicated with all contacts and debt records"
+            snackbarMessage.value = "Folder duplicated as $uniqueFolderName with all debt records"
         }
     }
 
@@ -1064,6 +1177,94 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun restorePersonToArchivedFolder(personId: Long) {
+        viewModelScope.launch {
+            var targetFolder = allFolders.value.find { it.name.equals("Archived", ignoreCase = true) }
+            val folderId = if (targetFolder != null) {
+                targetFolder.id
+            } else {
+                repository.createFolder(name = "Archived", colorIndex = 4, iconIndex = 0)
+            }
+            repository.setPersonFolder(personId, folderId)
+            repository.setPersonArchived(personId, false)
+            snackbarMessage.value = "Contact restored to 'Archived' folder"
+        }
+    }
+
+    fun restoreAllArchived() {
+        viewModelScope.launch {
+            archivedFolders.value.forEach { f ->
+                repository.setFolderArchived(f.id, false)
+            }
+            if (archivedPersons.value.isNotEmpty()) {
+                var targetFolder = allFolders.value.find { it.name.equals("Archived", ignoreCase = true) }
+                val folderId = if (targetFolder != null) {
+                    targetFolder.id
+                } else {
+                    repository.createFolder(name = "Archived", colorIndex = 4, iconIndex = 0)
+                }
+                archivedPersons.value.forEach { p ->
+                    repository.setPersonFolder(p.id, folderId)
+                    repository.setPersonArchived(p.id, false)
+                }
+            }
+            snackbarMessage.value = "All items restored"
+        }
+    }
+
+    fun setFolderPosition(position: String) {
+        ThemeHelper.setFolderPosition(getApplication(), position)
+        folderPosition.value = position
+    }
+
+    fun getFolderSummary(folderId: Long): Pair<Int, Double> {
+        val persons = personSummaries.value.filter { it.person.folderId == folderId }
+        val count = persons.size
+        val net = persons.sumOf { it.netBalance }
+        return Pair(count, net)
+    }
+
+    // --- Duplicate Name Prevention Helpers ---
+    fun isPersonNameDuplicate(name: String, excludeId: Long? = null): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        return personSummaries.value.any {
+            (excludeId == null || it.person.id != excludeId) &&
+            it.person.name.equals(trimmed, ignoreCase = true) &&
+            !it.person.isArchived
+        }
+    }
+
+    fun isFolderNameDuplicate(name: String, excludeId: Long? = null): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        return allFolders.value.any {
+            (excludeId == null || it.id != excludeId) &&
+            it.name.equals(trimmed, ignoreCase = true) &&
+            !it.isArchived
+        }
+    }
+
+    fun getUniquePersonCopyName(baseName: String): String {
+        var candidate = "$baseName (Copy)"
+        var counter = 2
+        while (personSummaries.value.any { it.person.name.equals(candidate, ignoreCase = true) && !it.person.isArchived }) {
+            candidate = "$baseName (Copy $counter)"
+            counter++
+        }
+        return candidate
+    }
+
+    fun getUniqueFolderCopyName(baseName: String): String {
+        var candidate = "$baseName (Copy)"
+        var counter = 2
+        while (allFolders.value.any { it.name.equals(candidate, ignoreCase = true) && !it.isArchived }) {
+            candidate = "$baseName (Copy $counter)"
+            counter++
+        }
+        return candidate
+    }
+
     fun deleteFolder(id: Long) {
         viewModelScope.launch {
             repository.deleteFolder(id)
@@ -1107,8 +1308,34 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 "FOLDER" -> {
                     val folder = allFolders.value.find { it.id == item.second }
                     if (folder != null) {
-                        repository.createFolder("${folder.name} (Copy)", folder.colorIndex)
-                        snackbarMessage.value = "Folder copied"
+                        val newFolderName = getUniqueFolderCopyName(folder.name)
+                        val newFolderId = repository.createFolder(newFolderName, folder.colorIndex, folder.iconIndex)
+                        val personsInFolder = personSummaries.value.filter { it.person.folderId == folder.id && !it.person.isArchived }
+                        personsInFolder.forEach { summary ->
+                            val p = summary.person
+                            val uniqueName = getUniquePersonCopyName(p.name)
+                            val newPId = repository.addPerson(
+                                name = uniqueName,
+                                phone = p.phone ?: "",
+                                address = p.address,
+                                folderId = newFolderId,
+                                colorIndex = p.profileImgColorIndex
+                            )
+                            summary.activeItems.forEach { d ->
+                                repository.insertRawDebtItem(
+                                    DebtPaybackEntity(
+                                        personId = newPId,
+                                        amount = d.amount,
+                                        date = d.date,
+                                        isDebt = d.isDebt,
+                                        note = d.note,
+                                        currencyCode = d.currencyCode,
+                                        isPinned = d.isPinned
+                                    )
+                                )
+                            }
+                        }
+                        snackbarMessage.value = "Folder '$newFolderName' and its contacts copied"
                     }
                 }
                 "DEBT" -> {

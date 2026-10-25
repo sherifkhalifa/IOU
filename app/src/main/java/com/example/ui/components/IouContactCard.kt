@@ -188,10 +188,11 @@ fun IouContactCard(
                             text = balanceText,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             color = badgeColor,
-                            fontSize = 11.sp,
+                            fontSize = if (balanceText.length > 15) 10.sp else 11.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 2,
+                            lineHeight = 13.sp,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -231,7 +232,7 @@ fun IouContactCard(
             // Left: Selection Indicator or Avatar + Details
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 if (isSelected) {
                     Icon(
@@ -262,7 +263,7 @@ fun IouContactCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = summary.person.name,
@@ -270,8 +271,7 @@ fun IouContactCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            overflow = TextOverflow.Ellipsis
                         )
 
                         if (summary.person.isPinned) {
@@ -320,10 +320,9 @@ fun IouContactCard(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Right: Balance badge with constrained width
+            // Right: Balance badge with flexible width and full visibility
             Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier.widthIn(max = 140.dp)
+                horizontalAlignment = Alignment.End
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -333,10 +332,11 @@ fun IouContactCard(
                         text = balanceText,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         color = badgeColor,
-                        fontSize = if (isListMode) 12.sp else 13.sp,
+                        fontSize = if (balanceText.length > 16) 11.sp else if (isListMode) 12.sp else 13.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 2,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.End
                     )
                 }
 

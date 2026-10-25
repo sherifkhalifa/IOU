@@ -60,6 +60,34 @@ object PdfStatementGenerator {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
+        val boldRightPaint = Paint().apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+        val subRightPaint = Paint().apply {
+            color = Color.rgb(100, 116, 139)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+        val greenRightPaint = Paint().apply {
+            color = Color.rgb(22, 163, 74)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = true
+        }
+        val redRightPaint = Paint().apply {
+            color = Color.rgb(220, 38, 38)
+            textSize = 10f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            isAntiAlias = true
+        }
         val borderPaint = Paint().apply {
             color = Color.rgb(226, 232, 240)
             strokeWidth = 1f
@@ -72,10 +100,14 @@ object PdfStatementGenerator {
         return mapOf(
             "title" to titlePaint,
             "sub" to subPaint,
+            "subRight" to subRightPaint,
             "body" to bodyPaint,
             "bold" to boldPaint,
+            "boldRight" to boldRightPaint,
             "green" to greenPaint,
+            "greenRight" to greenRightPaint,
             "red" to redPaint,
+            "redRight" to redRightPaint,
             "border" to borderPaint,
             "box" to boxPaint
         )
@@ -141,37 +173,38 @@ object PdfStatementGenerator {
             canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
             currentY += 22f
 
-            canvas.drawText("Total Amount Owed To You:", 50f, currentY, paints["body"]!!)
-            canvas.drawText(CurrencyHelper.formatAmount(summary.theyOweMe, currency), 450f, currentY, paints["green"]!!)
+            canvas.drawText("Total Amount Owed To You:", 40f, currentY, paints["body"]!!)
+            canvas.drawText("+${CurrencyHelper.formatAmount(summary.theyOweMe, currency)}", (pageWidth - 40).toFloat(), currentY, paints["greenRight"]!!)
             currentY += 20f
 
-            canvas.drawText("Total Amount You Owe:", 50f, currentY, paints["body"]!!)
-            canvas.drawText(CurrencyHelper.formatAmount(summary.iOweThem, currency), 450f, currentY, paints["red"]!!)
+            canvas.drawText("Total Amount You Owe:", 40f, currentY, paints["body"]!!)
+            canvas.drawText("-${CurrencyHelper.formatAmount(summary.iOweThem, currency)}", (pageWidth - 40).toFloat(), currentY, paints["redRight"]!!)
             currentY += 20f
 
-            canvas.drawText("Current Net Balance:", 50f, currentY, paints["bold"]!!)
-            canvas.drawText(balanceText, 450f, currentY, balancePaint)
+            canvas.drawText("Current Net Balance:", 40f, currentY, paints["bold"]!!)
+            val balanceRightPaint = if (net > 0) paints["greenRight"]!! else if (net < 0) paints["redRight"]!! else paints["boldRight"]!!
+            canvas.drawText(balanceText, (pageWidth - 40).toFloat(), currentY, balanceRightPaint)
             currentY += 26f
 
-            canvas.drawText("Status: ${if (net == 0.0) "Fully Settled" else "Pending Clear"}", 50f, currentY, paints["sub"]!!)
+            canvas.drawText("Status: ${if (net == 0.0) "Fully Settled" else "Pending Clear"}", 40f, currentY, paints["sub"]!!)
         } else {
             // Detailed itemized table across pages
-            canvas.drawText("DATE", 50f, currentY, paints["bold"]!!)
-            canvas.drawText("TYPE", 135f, currentY, paints["bold"]!!)
-            canvas.drawText("DESCRIPTION / NOTE", 215f, currentY, paints["bold"]!!)
-            canvas.drawText("AMOUNT", 460f, currentY, paints["bold"]!!)
+            canvas.drawText("DATE", 40f, currentY, paints["bold"]!!)
+            canvas.drawText("TYPE", 115f, currentY, paints["bold"]!!)
+            canvas.drawText("DESCRIPTION / NOTE", 175f, currentY, paints["bold"]!!)
+            canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 
             currentY += 8f
             canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
             currentY += 18f
 
             if (items.isEmpty()) {
-                canvas.drawText("No transactions recorded for this contact.", 50f, currentY, paints["sub"]!!)
+                canvas.drawText("No transactions recorded for this contact.", 40f, currentY, paints["sub"]!!)
             } else {
                 items.forEach { item ->
                     if (currentY > pageHeight - 50f) {
                         // Finish current page and start next page
-                        canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                        canvas.drawText("Page $pageNumber", (pageWidth - 40).toFloat(), (pageHeight - 20).toFloat(), paints["subRight"]!!)
                         document.finishPage(page)
 
                         pageNumber++
@@ -182,10 +215,10 @@ object PdfStatementGenerator {
                         currentY = 45f
                         canvas.drawText("IOU Statement • ${person.name} (Cont.)", 40f, currentY, paints["bold"]!!)
                         currentY += 20f
-                        canvas.drawText("DATE", 50f, currentY, paints["bold"]!!)
-                        canvas.drawText("TYPE", 135f, currentY, paints["bold"]!!)
-                        canvas.drawText("DESCRIPTION / NOTE", 215f, currentY, paints["bold"]!!)
-                        canvas.drawText("AMOUNT", 460f, currentY, paints["bold"]!!)
+                        canvas.drawText("DATE", 40f, currentY, paints["bold"]!!)
+                        canvas.drawText("TYPE", 115f, currentY, paints["bold"]!!)
+                        canvas.drawText("DESCRIPTION / NOTE", 175f, currentY, paints["bold"]!!)
+                        canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
                         currentY += 8f
                         canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
                         currentY += 18f
@@ -196,16 +229,16 @@ object PdfStatementGenerator {
                     val typeStr = if (isDebt) "Debt" else "Payment"
                     val typePaint = if (isDebt) paints["red"]!! else paints["green"]!!
                     val desc = if (!item.note.isNullOrBlank()) {
-                        if (item.note.length > 35) item.note.take(32) + "..." else item.note
+                        if (item.note.length > 28) item.note.take(25) + "..." else item.note
                     } else "-"
 
                     val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
 
-                    canvas.drawText(dateStr, 50f, currentY, paints["body"]!!)
-                    canvas.drawText(typeStr, 135f, currentY, typePaint)
-                    canvas.drawText(desc, 215f, currentY, paints["body"]!!)
+                    canvas.drawText(dateStr, 40f, currentY, paints["body"]!!)
+                    canvas.drawText(typeStr, 115f, currentY, typePaint)
+                    canvas.drawText(desc, 175f, currentY, paints["body"]!!)
                     val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
-                    canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", 460f, currentY, paints["bold"]!!)
+                    canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 
                     currentY += 14f
                     canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
@@ -278,10 +311,10 @@ object PdfStatementGenerator {
 
         if (!isDetailed) {
             // Brief mode: Table of contacts with net balances
-            canvas.drawText("CONTACT NAME", 50f, currentY, paints["bold"]!!)
-            canvas.drawText("PHONE", 200f, currentY, paints["bold"]!!)
-            canvas.drawText("TX COUNT", 330f, currentY, paints["bold"]!!)
-            canvas.drawText("NET BALANCE", 440f, currentY, paints["bold"]!!)
+            canvas.drawText("CONTACT NAME", 40f, currentY, paints["bold"]!!)
+            canvas.drawText("PHONE", 175f, currentY, paints["bold"]!!)
+            canvas.drawText("TX COUNT", 295f, currentY, paints["bold"]!!)
+            canvas.drawText("NET BALANCE", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 
             currentY += 8f
             canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
@@ -289,7 +322,7 @@ object PdfStatementGenerator {
 
             summaries.forEach { summary ->
                 if (currentY > pageHeight - 50f) {
-                    canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                    canvas.drawText("Page $pageNumber", (pageWidth - 40).toFloat(), (pageHeight - 20).toFloat(), paints["subRight"]!!)
                     document.finishPage(page)
 
                     pageNumber++
@@ -300,10 +333,10 @@ object PdfStatementGenerator {
                     currentY = 45f
                     canvas.drawText("IOU Master Debt Report (Cont.)", 40f, currentY, paints["bold"]!!)
                     currentY += 20f
-                    canvas.drawText("CONTACT NAME", 50f, currentY, paints["bold"]!!)
-                    canvas.drawText("PHONE", 200f, currentY, paints["bold"]!!)
-                    canvas.drawText("TX COUNT", 330f, currentY, paints["bold"]!!)
-                    canvas.drawText("NET BALANCE", 440f, currentY, paints["bold"]!!)
+                    canvas.drawText("CONTACT NAME", 40f, currentY, paints["bold"]!!)
+                    canvas.drawText("PHONE", 175f, currentY, paints["bold"]!!)
+                    canvas.drawText("TX COUNT", 295f, currentY, paints["bold"]!!)
+                    canvas.drawText("NET BALANCE", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
                     currentY += 8f
                     canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
                     currentY += 18f
@@ -314,12 +347,12 @@ object PdfStatementGenerator {
                 val txCount = "${summary.activeItems.size}"
                 val netVal = summary.netBalance
                 val pSign = if (netVal > 0) "+" else if (netVal < 0) "-" else ""
-                val pPaint = if (netVal > 0) paints["green"]!! else if (netVal < 0) paints["red"]!! else paints["body"]!!
+                val pPaint = if (netVal > 0) paints["greenRight"]!! else if (netVal < 0) paints["redRight"]!! else paints["boldRight"]!!
 
-                canvas.drawText(name, 50f, currentY, paints["bold"]!!)
-                canvas.drawText(phone, 200f, currentY, paints["sub"]!!)
-                canvas.drawText(txCount, 340f, currentY, paints["body"]!!)
-                canvas.drawText("$pSign${CurrencyHelper.formatAmount(abs(netVal), currency)}", 440f, currentY, pPaint)
+                canvas.drawText(name, 40f, currentY, paints["bold"]!!)
+                canvas.drawText(phone, 175f, currentY, paints["sub"]!!)
+                canvas.drawText(txCount, 295f, currentY, paints["body"]!!)
+                canvas.drawText("$pSign${CurrencyHelper.formatAmount(abs(netVal), currency)}", (pageWidth - 40).toFloat(), currentY, pPaint)
 
                 currentY += 14f
                 canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
@@ -329,7 +362,7 @@ object PdfStatementGenerator {
             // Detailed Mode: Itemize each contact with their debts & partial payments
             summaries.forEach { summary ->
                 if (currentY > pageHeight - 90f) {
-                    canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                    canvas.drawText("Page $pageNumber", (pageWidth - 40).toFloat(), (pageHeight - 20).toFloat(), paints["subRight"]!!)
                     document.finishPage(page)
 
                     pageNumber++
@@ -342,32 +375,32 @@ object PdfStatementGenerator {
                 // Contact Section Header
                 val contactNet = summary.netBalance
                 val netStr = if (contactNet > 0) "+${CurrencyHelper.formatAmount(contactNet, currency)}" else if (contactNet < 0) "-${CurrencyHelper.formatAmount(abs(contactNet), currency)}" else "Settled"
-                val netColor = if (contactNet > 0) paints["green"]!! else if (contactNet < 0) paints["red"]!! else paints["bold"]!!
+                val netColor = if (contactNet > 0) paints["greenRight"]!! else if (contactNet < 0) paints["redRight"]!! else paints["boldRight"]!!
 
                 val contactBoxRect = RectF(40f, currentY, (pageWidth - 40).toFloat(), currentY + 28f)
                 canvas.drawRoundRect(contactBoxRect, 4f, 4f, paints["box"]!!)
                 canvas.drawRoundRect(contactBoxRect, 4f, 4f, paints["border"]!!)
 
-                canvas.drawText("Contact: ${summary.person.name} (${summary.person.phone ?: "No phone"})", 50f, currentY + 18f, paints["bold"]!!)
-                canvas.drawText("Net: $netStr", (pageWidth - 160).toFloat(), currentY + 18f, netColor)
+                canvas.drawText("Contact: ${summary.person.name} (${summary.person.phone ?: "No phone"})", 48f, currentY + 18f, paints["bold"]!!)
+                canvas.drawText("Net: $netStr", (pageWidth - 48).toFloat(), currentY + 18f, netColor)
                 currentY += 36f
 
                 // Table sub-header
-                canvas.drawText("DATE", 50f, currentY, paints["sub"]!!)
-                canvas.drawText("TYPE", 135f, currentY, paints["sub"]!!)
-                canvas.drawText("NOTE / DESCRIPTION", 215f, currentY, paints["sub"]!!)
-                canvas.drawText("AMOUNT", 460f, currentY, paints["sub"]!!)
+                canvas.drawText("DATE", 40f, currentY, paints["sub"]!!)
+                canvas.drawText("TYPE", 115f, currentY, paints["sub"]!!)
+                canvas.drawText("NOTE / DESCRIPTION", 175f, currentY, paints["sub"]!!)
+                canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["subRight"]!!)
                 currentY += 6f
                 canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
                 currentY += 14f
 
                 if (summary.activeItems.isEmpty()) {
-                    canvas.drawText("No transactions recorded.", 50f, currentY, paints["sub"]!!)
+                    canvas.drawText("No transactions recorded.", 40f, currentY, paints["sub"]!!)
                     currentY += 16f
                 } else {
                     summary.activeItems.forEach { item ->
                         if (currentY > pageHeight - 50f) {
-                            canvas.drawText("Page $pageNumber", (pageWidth - 80).toFloat(), (pageHeight - 20).toFloat(), paints["sub"]!!)
+                            canvas.drawText("Page $pageNumber", (pageWidth - 40).toFloat(), (pageHeight - 20).toFloat(), paints["subRight"]!!)
                             document.finishPage(page)
 
                             pageNumber++
@@ -376,12 +409,12 @@ object PdfStatementGenerator {
                             canvas = page.canvas
                             currentY = 45f
 
-                            canvas.drawText("Contact: ${summary.person.name} (Cont.)", 50f, currentY, paints["bold"]!!)
+                            canvas.drawText("Contact: ${summary.person.name} (Cont.)", 40f, currentY, paints["bold"]!!)
                             currentY += 16f
-                            canvas.drawText("DATE", 50f, currentY, paints["sub"]!!)
-                            canvas.drawText("TYPE", 135f, currentY, paints["sub"]!!)
-                            canvas.drawText("NOTE / DESCRIPTION", 215f, currentY, paints["sub"]!!)
-                            canvas.drawText("AMOUNT", 460f, currentY, paints["sub"]!!)
+                            canvas.drawText("DATE", 40f, currentY, paints["sub"]!!)
+                            canvas.drawText("TYPE", 115f, currentY, paints["sub"]!!)
+                            canvas.drawText("NOTE / DESCRIPTION", 175f, currentY, paints["sub"]!!)
+                            canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["subRight"]!!)
                             currentY += 6f
                             canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
                             currentY += 14f
@@ -392,15 +425,15 @@ object PdfStatementGenerator {
                         val typeStr = if (isDebt) "Debt" else "Payment"
                         val typePaint = if (isDebt) paints["red"]!! else paints["green"]!!
                         val desc = if (!item.note.isNullOrBlank()) {
-                            if (item.note.length > 35) item.note.take(32) + "..." else item.note
+                            if (item.note.length > 28) item.note.take(25) + "..." else item.note
                         } else "-"
                         val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
 
-                        canvas.drawText(dateStr, 50f, currentY, paints["body"]!!)
-                        canvas.drawText(typeStr, 135f, currentY, typePaint)
-                        canvas.drawText(desc, 215f, currentY, paints["body"]!!)
+                        canvas.drawText(dateStr, 40f, currentY, paints["body"]!!)
+                        canvas.drawText(typeStr, 115f, currentY, typePaint)
+                        canvas.drawText(desc, 175f, currentY, paints["body"]!!)
                         val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
-                        canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", 460f, currentY, paints["bold"]!!)
+                        canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 
                         currentY += 14f
                         canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)

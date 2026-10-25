@@ -387,6 +387,41 @@ class DebtRepository(
         }
     }
 
+    fun queryAllDeviceContacts(): List<Pair<String, String>> {
+        val list = mutableListOf<Pair<String, String>>()
+        try {
+            val resolver = context.contentResolver
+            resolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                ),
+                null,
+                null,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val seen = mutableSetOf<String>()
+                while (cursor.moveToNext()) {
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
+                    val num = if (numIdx >= 0) cursor.getString(numIdx) ?: "" else ""
+                    if (name.isNotBlank()) {
+                        val key = "$name::$num"
+                        if (!seen.contains(key)) {
+                            seen.add(key)
+                            list.add(Pair(name.trim(), num.trim()))
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return list
+    }
+
     suspend fun insertRawDebtItem(item: DebtPaybackEntity): Long = withContext(Dispatchers.IO) {
         val id = debtPaybackDao.insert(item)
         triggerAutoBackup()
