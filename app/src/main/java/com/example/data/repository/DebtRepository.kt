@@ -205,7 +205,7 @@ class DebtRepository(
     ): Long = withContext(Dispatchers.IO) {
         val entry = DebtPaybackEntity(
             personId = personId,
-            amount = abs(amount),
+            amount = amount,
             date = date,
             isDebt = 0,
             note = note,

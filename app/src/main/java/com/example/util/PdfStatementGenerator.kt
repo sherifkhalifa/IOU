@@ -189,9 +189,9 @@ object PdfStatementGenerator {
             canvas.drawText("Status: ${if (net == 0.0) "Fully Settled" else "Pending Clear"}", 40f, currentY, paints["sub"]!!)
         } else {
             // Detailed itemized table across pages
-            canvas.drawText("DATE", 40f, currentY, paints["bold"]!!)
-            canvas.drawText("TYPE", 115f, currentY, paints["bold"]!!)
-            canvas.drawText("DESCRIPTION / NOTE", 175f, currentY, paints["bold"]!!)
+            canvas.drawText("DATE & TIME", 40f, currentY, paints["bold"]!!)
+            canvas.drawText("TYPE", 175f, currentY, paints["bold"]!!)
+            canvas.drawText("DESCRIPTION / NOTE", 230f, currentY, paints["bold"]!!)
             canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 
             currentY += 8f
@@ -215,28 +215,28 @@ object PdfStatementGenerator {
                         currentY = 45f
                         canvas.drawText("IOU Statement • ${person.name} (Cont.)", 40f, currentY, paints["bold"]!!)
                         currentY += 20f
-                        canvas.drawText("DATE", 40f, currentY, paints["bold"]!!)
-                        canvas.drawText("TYPE", 115f, currentY, paints["bold"]!!)
-                        canvas.drawText("DESCRIPTION / NOTE", 175f, currentY, paints["bold"]!!)
+                        canvas.drawText("DATE & TIME", 40f, currentY, paints["bold"]!!)
+                        canvas.drawText("TYPE", 175f, currentY, paints["bold"]!!)
+                        canvas.drawText("DESCRIPTION / NOTE", 230f, currentY, paints["bold"]!!)
                         canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
                         currentY += 8f
                         canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
                         currentY += 18f
                     }
 
-                    val dateStr = shortDateFormat.format(Date(item.date))
+                    val dateStr = dateFormat.format(Date(item.date))
                     val isDebt = item.isDebt == 1
                     val typeStr = if (isDebt) "Debt" else "Payment"
                     val typePaint = if (isDebt) paints["red"]!! else paints["green"]!!
                     val desc = if (!item.note.isNullOrBlank()) {
-                        if (item.note.length > 28) item.note.take(25) + "..." else item.note
+                        if (item.note.length > 32) item.note.take(29) + "..." else item.note
                     } else "-"
 
                     val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
 
                     canvas.drawText(dateStr, 40f, currentY, paints["body"]!!)
-                    canvas.drawText(typeStr, 115f, currentY, typePaint)
-                    canvas.drawText(desc, 175f, currentY, paints["body"]!!)
+                    canvas.drawText(typeStr, 175f, currentY, typePaint)
+                    canvas.drawText(desc, 230f, currentY, paints["body"]!!)
                     val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
                     canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 
@@ -386,9 +386,9 @@ object PdfStatementGenerator {
                 currentY += 36f
 
                 // Table sub-header
-                canvas.drawText("DATE", 40f, currentY, paints["sub"]!!)
-                canvas.drawText("TYPE", 115f, currentY, paints["sub"]!!)
-                canvas.drawText("NOTE / DESCRIPTION", 175f, currentY, paints["sub"]!!)
+                canvas.drawText("DATE & TIME", 40f, currentY, paints["sub"]!!)
+                canvas.drawText("TYPE", 175f, currentY, paints["sub"]!!)
+                canvas.drawText("NOTE / DESCRIPTION", 230f, currentY, paints["sub"]!!)
                 canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["subRight"]!!)
                 currentY += 6f
                 canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
@@ -411,27 +411,27 @@ object PdfStatementGenerator {
 
                             canvas.drawText("Contact: ${summary.person.name} (Cont.)", 40f, currentY, paints["bold"]!!)
                             currentY += 16f
-                            canvas.drawText("DATE", 40f, currentY, paints["sub"]!!)
-                            canvas.drawText("TYPE", 115f, currentY, paints["sub"]!!)
-                            canvas.drawText("NOTE / DESCRIPTION", 175f, currentY, paints["sub"]!!)
+                            canvas.drawText("DATE & TIME", 40f, currentY, paints["sub"]!!)
+                            canvas.drawText("TYPE", 175f, currentY, paints["sub"]!!)
+                            canvas.drawText("NOTE / DESCRIPTION", 230f, currentY, paints["sub"]!!)
                             canvas.drawText("AMOUNT", (pageWidth - 40).toFloat(), currentY, paints["subRight"]!!)
                             currentY += 6f
                             canvas.drawLine(40f, currentY, (pageWidth - 40).toFloat(), currentY, paints["border"]!!)
                             currentY += 14f
                         }
 
-                        val dateStr = shortDateFormat.format(Date(item.date))
+                        val dateStr = dateFormat.format(Date(item.date))
                         val isDebt = item.isDebt == 1
                         val typeStr = if (isDebt) "Debt" else "Payment"
                         val typePaint = if (isDebt) paints["red"]!! else paints["green"]!!
                         val desc = if (!item.note.isNullOrBlank()) {
-                            if (item.note.length > 28) item.note.take(25) + "..." else item.note
+                            if (item.note.length > 32) item.note.take(29) + "..." else item.note
                         } else "-"
                         val itemCurrency = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
 
                         canvas.drawText(dateStr, 40f, currentY, paints["body"]!!)
-                        canvas.drawText(typeStr, 115f, currentY, typePaint)
-                        canvas.drawText(desc, 175f, currentY, paints["body"]!!)
+                        canvas.drawText(typeStr, 175f, currentY, typePaint)
+                        canvas.drawText(desc, 230f, currentY, paints["body"]!!)
                         val sign = if (isDebt) (if (item.amount < 0) "-" else "+") else "-"
                         canvas.drawText("$sign${CurrencyHelper.formatAmount(abs(item.amount), itemCurrency)}", (pageWidth - 40).toFloat(), currentY, paints["boldRight"]!!)
 

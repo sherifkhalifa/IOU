@@ -245,36 +245,38 @@ fun AddDebtScreen(
                 }
 
                 // Contact selector if not preselected
-                val selectedPerson = allPersons.find { it.person.id == selectedPersonId }?.person
-                ExposedDropdownMenuBox(
-                    expanded = personMenuExpanded,
-                    onExpandedChange = { personMenuExpanded = !personMenuExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = selectedPerson?.name ?: "Select Contact *",
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Contact") },
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = personMenuExpanded) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-
-                    ExposedDropdownMenu(
+                if (preselectedPersonId == null || preselectedPersonId <= 0) {
+                    val selectedPerson = allPersons.find { it.person.id == selectedPersonId }?.person
+                    ExposedDropdownMenuBox(
                         expanded = personMenuExpanded,
-                        onDismissRequest = { personMenuExpanded = false }
+                        onExpandedChange = { personMenuExpanded = !personMenuExpanded }
                     ) {
-                        allPersons.forEach { s ->
-                            DropdownMenuItem(
-                                text = { Text(s.person.name) },
-                                onClick = {
-                                    selectedPersonId = s.person.id
-                                    personMenuExpanded = false
-                                }
-                            )
+                        OutlinedTextField(
+                            value = selectedPerson?.name ?: "Select Contact *",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Contact") },
+                            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = personMenuExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        ExposedDropdownMenu(
+                            expanded = personMenuExpanded,
+                            onDismissRequest = { personMenuExpanded = false }
+                        ) {
+                            allPersons.forEach { s ->
+                                DropdownMenuItem(
+                                    text = { Text(s.person.name) },
+                                    onClick = {
+                                        selectedPersonId = s.person.id
+                                        personMenuExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }

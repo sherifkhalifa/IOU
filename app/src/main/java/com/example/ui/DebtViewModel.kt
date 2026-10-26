@@ -101,15 +101,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val selectedFolderIds = MutableStateFlow<Set<Long>>(emptySet())
     val lastSelectedPersonIndex = MutableStateFlow<Int?>(null)
 
+    // Per-tab selections so switching tabs remembers each tab's selection
+    val activeHomeTab = MutableStateFlow(0)
+    val tab0SelectedPersons = MutableStateFlow<Set<Long>>(emptySet())
+    val tab0SelectedFolders = MutableStateFlow<Set<Long>>(emptySet())
+    val tab1SelectedPersons = MutableStateFlow<Set<Long>>(emptySet())
+    val tab2SelectedDebts = MutableStateFlow<Set<Long>>(emptySet())
+
     // Clipboard for copy & move
     val copiedItem = MutableStateFlow<Pair<String, Long>?>(null)
 
-    // Backups
+    // Backups & Sync
     val localBackups = MutableStateFlow<List<BackupFileInfo>>(emptyList())
     val cloudBackups = MutableStateFlow<List<CloudBackupItem>>(GoogleDriveSyncHelper.getCloudBackups(application))
     val lastDriveSyncTime = MutableStateFlow(GoogleDriveSyncHelper.getLastSyncTimeString(application))
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
     val syncStatus = MutableStateFlow(GoogleDriveSyncHelper.getSyncStatus(application))
+    val isSyncing = MutableStateFlow(false)
 
     // Default Start Tab & Undo / Redo
     val defaultStartTab = MutableStateFlow(ThemeHelper.getDefaultStartTab(application))
@@ -348,6 +356,44 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         selectedPersonIds.value = if (initialPersonId != null) setOf(initialPersonId) else emptySet()
         selectedFolderIds.value = if (initialFolderId != null) setOf(initialFolderId) else emptySet()
         lastSelectedPersonIndex.value = index
+        syncActiveTabSelection(selectedPersonIds.value, selectedFolderIds.value)
+    }
+
+    fun setActiveHomeTab(tabIndex: Int) {
+        if (activeHomeTab.value == tabIndex) return
+        activeHomeTab.value = tabIndex
+        when (tabIndex) {
+            0 -> {
+                selectedPersonIds.value = tab0SelectedPersons.value
+                selectedFolderIds.value = tab0SelectedFolders.value
+                isMultiSelectMode.value = tab0SelectedPersons.value.isNotEmpty() || tab0SelectedFolders.value.isNotEmpty()
+            }
+            1 -> {
+                selectedPersonIds.value = tab1SelectedPersons.value
+                selectedFolderIds.value = emptySet()
+                isMultiSelectMode.value = tab1SelectedPersons.value.isNotEmpty()
+            }
+            2 -> {
+                selectedPersonIds.value = emptySet()
+                selectedFolderIds.value = emptySet()
+                isMultiSelectMode.value = tab2SelectedDebts.value.isNotEmpty()
+            }
+        }
+    }
+
+    private fun syncActiveTabSelection(persons: Set<Long>, folders: Set<Long>) {
+        when (activeHomeTab.value) {
+            0 -> {
+                tab0SelectedPersons.value = persons
+                tab0SelectedFolders.value = folders
+            }
+            1 -> {
+                tab1SelectedPersons.value = persons
+            }
+            2 -> {
+                // Debts tab
+            }
+        }
     }
 
     fun exitMultiSelectMode() {
@@ -355,6 +401,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         selectedPersonIds.value = emptySet()
         selectedFolderIds.value = emptySet()
         lastSelectedPersonIndex.value = null
+        syncActiveTabSelection(emptySet(), emptySet())
     }
 
     fun toggleSelectPerson(personId: Long, index: Int? = null) {
@@ -367,6 +414,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             isMultiSelectMode.value = true
         }
         selectedPersonIds.value = current
+        syncActiveTabSelection(current, selectedFolderIds.value)
         lastSelectedPersonIndex.value = index
     }
 
@@ -380,6 +428,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             isMultiSelectMode.value = true
         }
         selectedFolderIds.value = current
+        syncActiveTabSelection(selectedPersonIds.value, current)
     }
 
     fun selectRange(targetIndex: Int, allSummaries: List<PersonSummary>) {
@@ -394,21 +443,81 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         selectedPersonIds.value = newSet
+        syncActiveTabSelection(newSet, selectedFolderIds.value)
         isMultiSelectMode.value = true
     }
 
     fun selectAll(visibleFolderIds: List<Long>, visiblePersonIds: List<Long>) {
-        selectedFolderIds.value = visibleFolderIds.toSet()
-        selectedPersonIds.value = visiblePersonIds.toSet()
-        if (visibleFolderIds.isNotEmpty() || visiblePersonIds.isNotEmpty()) {
-            isMultiSelectMode.value = true
+        val currentP = selectedPersonIds.value
+        val currentF = selectedFolderIds.value
+        val allP = visiblePersonIds.toSet()
+        val allF = visibleFolderIds.toSet()
+
+        val alreadyAllSelected = (allP.isEmpty() || currentP.containsAll(allP)) &&
+                (allF.isEmpty() || currentF.containsAll(allF)) &&
+                (currentP.isNotEmpty() || currentF.isNotEmpty())
+
+        if (alreadyAllSelected) {
+            exitMultiSelectMode()
+        } else {
+            selectedFolderIds.value = allF
+            selectedPersonIds.value = allP
+            syncActiveTabSelection(allP, allF)
+            if (allF.isNotEmpty() || allP.isNotEmpty()) {
+                isMultiSelectMode.value = true
+            }
         }
     }
 
     fun selectAllPersons() {
         val allIds = displayedSummaries.value.map { it.person.id }.toSet()
         selectedPersonIds.value = allIds
+        syncActiveTabSelection(allIds, selectedFolderIds.value)
         if (allIds.isNotEmpty()) isMultiSelectMode.value = true
+    }
+
+    fun pinSelectedItems() {
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonPinned(it, true) }
+            folderIds.forEach { repository.setFolderPinned(it, true) }
+            snackbarMessage.value = "Pinned ${personIds.size + folderIds.size} item(s) to top"
+            exitMultiSelectMode()
+        }
+    }
+
+    fun unpinSelectedItems() {
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonPinned(it, false) }
+            folderIds.forEach { repository.setFolderPinned(it, false) }
+            snackbarMessage.value = "Unpinned ${personIds.size + folderIds.size} item(s)"
+            exitMultiSelectMode()
+        }
+    }
+
+    fun favoriteSelectedItems() {
+        val personIds = selectedPersonIds.value.toList()
+        if (personIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonFavorite(it, true) }
+            snackbarMessage.value = "Added ${personIds.size} contact(s) to Favorites"
+            exitMultiSelectMode()
+        }
+    }
+
+    fun unfavoriteSelectedItems() {
+        val personIds = selectedPersonIds.value.toList()
+        if (personIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonFavorite(it, false) }
+            snackbarMessage.value = "Removed ${personIds.size} contact(s) from Favorites"
+            exitMultiSelectMode()
+        }
     }
 
     fun deleteSelectedItems() {
@@ -933,15 +1042,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncGoogleDriveNow() {
         viewModelScope.launch {
+            isSyncing.value = true
             try {
+                val startTime = System.currentTimeMillis()
                 val file = SqliteBackupHelper.createBackup(getApplication())
                 GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
                 relativeSyncDuration.value = "Just now"
                 syncStatus.value = SyncStatus.SYNCED_OK
                 refreshBackups()
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed < 800) {
+                    kotlinx.coroutines.delay(800 - elapsed)
+                }
                 snackbarMessage.value = "Synced successfully with Google Drive"
             } catch (e: Exception) {
                 snackbarMessage.value = "Sync error: ${e.message}"
+            } finally {
+                isSyncing.value = false
             }
         }
     }

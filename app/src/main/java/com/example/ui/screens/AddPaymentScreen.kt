@@ -101,19 +101,18 @@ fun AddPaymentScreen(
         if (targetDebtId != null) allItems.find { it.id == targetDebtId } else null
     }
 
-    // Direction default: opposite the main debt or current balance
-    // If targetDebt > 0 (they owe me), default payment is "They Paid Me" (isIPaid = false)
-    // If targetDebt < 0 (I owe them), default payment is "I Paid Them" (isIPaid = true)
-    // Otherwise fallback to net balance: if net > 0, they paid; if net < 0, I paid
-    val initialIsIPaid = remember(targetDebt, personSummary) {
+    // Direction default: opposite the original debt or current balance
+    // If targetDebt < 0 (I owe), default is "They Owe (+)" (isIOwe = false)
+    // If targetDebt > 0 (they owe), default is "I Owe (-)" (isIOwe = true)
+    val initialIsIOwe = remember(targetDebt, personSummary) {
         if (targetDebt != null) {
-            targetDebt.amount < 0
+            targetDebt.amount > 0
         } else {
-            (personSummary?.netBalance ?: 0.0) <= 0
+            (personSummary?.netBalance ?: 0.0) >= 0
         }
     }
 
-    var isIPaid by remember { mutableStateOf(initialIsIPaid) }
+    var isIOwe by remember { mutableStateOf(initialIsIOwe) }
     var amountText by remember { mutableStateOf("") }
     var noteText by remember {
         mutableStateOf(if (targetDebtId != null) "Partial Payment [ref:$targetDebtId]" else "Payment")
@@ -268,29 +267,29 @@ fun AddPaymentScreen(
                     }
                 }
 
-                // Direction Selector: "I Paid Them" on Left (Red), "They Paid Me" on Right (Green)
+                // Direction Selector: "I Owe (-)" on Left (Red), "They Owe (+)" on Right (Green)
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
-                        selected = isIPaid,
-                        onClick = { isIPaid = true },
+                        selected = isIOwe,
+                        onClick = { isIOwe = true },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = Color(0xFFDC2626),
                             activeContentColor = Color.White
                         )
                     ) {
-                        Text("I Paid Them (-)", fontWeight = FontWeight.Bold)
+                        Text("I Owe (-)", fontWeight = FontWeight.Bold)
                     }
                     SegmentedButton(
-                        selected = !isIPaid,
-                        onClick = { isIPaid = false },
+                        selected = !isIOwe,
+                        onClick = { isIOwe = false },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = Color(0xFF16A34A),
                             activeContentColor = Color.White
                         )
                     ) {
-                        Text("They Paid Me (+)", fontWeight = FontWeight.Bold)
+                        Text("They Owe (+)", fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -444,9 +443,9 @@ fun AddPaymentScreen(
                             return@Button
                         }
 
-                        // If I Paid Them: sign is positive (increases net towards I Owe offset)
-                        // If They Paid Me: sign is negative (decreases net towards They Owe offset)
-                        val signedAmount = if (isIPaid) abs(amt) else -abs(amt)
+                        // If I Owe: sign is negative (-abs(amt))
+                        // If They Owe: sign is positive (+abs(amt))
+                        val signedAmount = if (isIOwe) -abs(amt) else abs(amt)
 
                         viewModel.addPayment(
                             personId = personId,

@@ -37,11 +37,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterAlt
@@ -154,6 +156,7 @@ fun ContactDetailScreen(
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var lastSelectedIndex by remember { mutableStateOf<Int?>(null) }
+    var showDeleteBatchDebtsDialog by remember { mutableStateOf(false) }
 
     // In-contact search (searches debts only)
     var isSearchActive by remember { mutableStateOf(false) }
@@ -270,7 +273,57 @@ fun ContactDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (isSelectionMode) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "${selectedDebtIds.size} selected",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            isSelectionMode = false
+                            selectedDebtIds = emptySet()
+                            lastSelectedIndex = null
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "Close selection", tint = Color.White)
+                        }
+                    },
+                    actions = {
+                        // Select All / Deselect All
+                        ToolbarIconButton(
+                            icon = Icons.Default.SelectAll,
+                            description = "Select All / Deselect All"
+                        ) {
+                            if (selectedDebtIds.size == filteredDisplayItems.size) {
+                                selectedDebtIds = emptySet()
+                            } else {
+                                selectedDebtIds = filteredDisplayItems.map { it.id }.toSet()
+                            }
+                        }
+                        // Delete selected debts with confirmation
+                        ToolbarIconButton(
+                            icon = Icons.Default.Delete,
+                            description = "Delete selected debts"
+                        ) {
+                            if (selectedDebtIds.isNotEmpty()) {
+                                showDeleteBatchDebtsDialog = true
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = primaryColor,
+                        titleContentColor = Color.White
+                    )
+                )
+            } else {
+                TopAppBar(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -423,6 +476,7 @@ fun ContactDetailScreen(
                     titleContentColor = Color.White
                 )
             )
+            }
         },
         floatingActionButton = {
             Column(
@@ -492,51 +546,6 @@ fun ContactDetailScreen(
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
-                }
-            }
-
-            // Selection Bar
-            if (isSelectionMode) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    tonalElevation = 4.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${selectedDebtIds.size} selected (Long press to range select)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = {
-                                selectedDebtIds = filteredDisplayItems.map { it.id }.toSet()
-                            }) {
-                                Text("Select All", fontSize = 12.sp)
-                            }
-                            IconButton(onClick = {
-                                viewModel.deleteDebtsByIds(selectedDebtIds.toList()) {
-                                    isSelectionMode = false
-                                    selectedDebtIds = emptySet()
-                                }
-                            }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-                            }
-                            TextButton(onClick = {
-                                isSelectionMode = false
-                                selectedDebtIds = emptySet()
-                            }) {
-                                Text("Done", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
                 }
             }
 
@@ -795,8 +804,9 @@ fun ContactDetailScreen(
                                         }
                                     ),
                                 shape = RoundedCornerShape(14.dp),
+                                border = if (isSelected) BorderStroke(1.5.dp, primaryColor) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface
+                                    containerColor = if (isSelected) primaryColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
                                 ),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
@@ -924,7 +934,10 @@ fun ContactDetailScreen(
                                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                             // Pin Debt
                                             IconButton(
-                                                onClick = { viewModel.toggleDebtPinned(item.id, item.isPinned) },
+                                                onClick = {
+                                                    viewModel.toggleDebtPinned(item.id, item.isPinned)
+                                                    Toast.makeText(context, if (item.isPinned) "Unpinned debt" else "Pinned debt to top", Toast.LENGTH_SHORT).show()
+                                                },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
@@ -937,7 +950,10 @@ fun ContactDetailScreen(
 
                                             // Record Payment for this debt
                                             IconButton(
-                                                onClick = { onNavigateToAddPayment(contactId, item.id) },
+                                                onClick = {
+                                                    Toast.makeText(context, "Record partial payment", Toast.LENGTH_SHORT).show()
+                                                    onNavigateToAddPayment(contactId, item.id)
+                                                },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
@@ -950,7 +966,10 @@ fun ContactDetailScreen(
 
                                             // Copy Debt
                                             IconButton(
-                                                onClick = { viewModel.copyItem("DEBT", item.id) },
+                                                onClick = {
+                                                    viewModel.copyItem("DEBT", item.id)
+                                                    Toast.makeText(context, "Debt copied to clipboard", Toast.LENGTH_SHORT).show()
+                                                },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
@@ -963,7 +982,10 @@ fun ContactDetailScreen(
 
                                             // Cut / Move Debt
                                             IconButton(
-                                                onClick = { viewModel.cutItem("DEBT", item.id) },
+                                                onClick = {
+                                                    viewModel.cutItem("DEBT", item.id)
+                                                    Toast.makeText(context, "Debt cut (ready to move)", Toast.LENGTH_SHORT).show()
+                                                },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
@@ -976,7 +998,10 @@ fun ContactDetailScreen(
 
                                             // Edit Debt
                                             IconButton(
-                                                onClick = { onNavigateToEditDebt(item.id) },
+                                                onClick = {
+                                                    Toast.makeText(context, "Edit debt details", Toast.LENGTH_SHORT).show()
+                                                    onNavigateToEditDebt(item.id)
+                                                },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
@@ -989,7 +1014,10 @@ fun ContactDetailScreen(
 
                                             // Delete Debt
                                             IconButton(
-                                                onClick = { itemToDeleteConfirm = item },
+                                                onClick = {
+                                                    Toast.makeText(context, "Delete debt", Toast.LENGTH_SHORT).show()
+                                                    itemToDeleteConfirm = item
+                                                },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
                                                 Icon(
@@ -1178,6 +1206,33 @@ fun ContactDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { itemToDeleteConfirm = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Delete Multiple Debts Confirmation
+    if (showDeleteBatchDebtsDialog && selectedDebtIds.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showDeleteBatchDebtsDialog = false },
+            title = { Text("Move ${selectedDebtIds.size} Debt(s) to Recycle Bin?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to move ${selectedDebtIds.size} selected transaction(s) to the Recycle Bin? You can restore them within 30 days.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteDebtsByIds(selectedDebtIds.toList()) {
+                            isSelectionMode = false
+                            selectedDebtIds = emptySet()
+                            lastSelectedIndex = null
+                            showDeleteBatchDebtsDialog = false
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Move to Bin")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteBatchDebtsDialog = false }) { Text("Cancel") }
             }
         )
     }

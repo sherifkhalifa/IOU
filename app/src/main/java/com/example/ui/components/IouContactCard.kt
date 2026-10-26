@@ -83,27 +83,27 @@ fun IouContactCard(
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
                 ),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                primaryColor.copy(alpha = 0.08f)
             } else {
                 MaterialTheme.colorScheme.surface
             },
-            border = if (isSelected) BorderStroke(2.dp, primaryColor) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            border = if (isSelected) BorderStroke(1.5.dp, primaryColor) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             tonalElevation = if (isSelected) 3.dp else 1.dp,
-            shadowElevation = 0.5.dp
+            shadowElevation = 1.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-right icons: Checkmark (if selected) or Pin/Star
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(8.dp),
+                        .padding(10.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -112,7 +112,7 @@ fun IouContactCard(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = "Selected",
                             tint = primaryColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     } else {
                         if (summary.person.isPinned) {
@@ -120,7 +120,7 @@ fun IouContactCard(
                                 imageVector = Icons.Default.PushPin,
                                 contentDescription = "Pinned",
                                 tint = primaryColor,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                         if (summary.person.isFavorite) {
@@ -129,7 +129,7 @@ fun IouContactCard(
                                 imageVector = Icons.Default.Star,
                                 contentDescription = "Favorite",
                                 tint = Color(0xFFF59E0B),
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -138,13 +138,14 @@ fun IouContactCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
+                    // Larger, richer avatar icon for Grid mode as requested
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(64.dp)
                             .clip(CircleShape)
                             .background(avatarColor)
                             .clickable(onClick = onAvatarClick),
@@ -153,16 +154,16 @@ fun IouContactCard(
                         Text(
                             text = initials.ifBlank { "•" },
                             color = Color.White,
-                            fontSize = 17.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = summary.person.name,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -170,28 +171,30 @@ fun IouContactCard(
                         textAlign = TextAlign.Center
                     )
 
+                    Spacer(modifier = Modifier.height(2.dp))
+
                     Text(
                         text = if (!summary.person.phone.isNullOrBlank()) summary.person.phone else "${summary.activeItems.size} transaction(s)",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = badgeBg
                     ) {
                         Text(
                             text = balanceText,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             color = badgeColor,
-                            fontSize = if (balanceText.length > 15) 10.sp else 11.sp,
+                            fontSize = if (balanceText.length > 15) 11.sp else 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
-                            lineHeight = 13.sp,
+                            lineHeight = 14.sp,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -214,11 +217,11 @@ fun IouContactCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            primaryColor.copy(alpha = 0.08f)
         } else {
             MaterialTheme.colorScheme.surface
         },
-        border = if (isSelected) BorderStroke(2.dp, primaryColor) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        border = if (isSelected) BorderStroke(1.5.dp, primaryColor) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         tonalElevation = if (isSelected) 3.dp else 1.dp,
         shadowElevation = 0.5.dp
     ) {

@@ -64,35 +64,36 @@ fun IouFolderCard(
     val isSquareMode = viewMode == ThemeHelper.VIEW_MODE_SQUARE
     val primaryColor = MaterialTheme.colorScheme.primary
 
+    // 1. Square Mode (2-column grid layout)
     if (isSquareMode) {
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
                 ),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                primaryColor.copy(alpha = 0.08f)
             } else {
                 MaterialTheme.colorScheme.surface
             },
             border = if (isSelected) {
-                BorderStroke(2.dp, primaryColor)
+                BorderStroke(1.5.dp, primaryColor)
             } else {
                 BorderStroke(1.dp, folderColor.copy(alpha = 0.35f))
             },
             tonalElevation = if (isSelected) 3.dp else 1.dp,
-            shadowElevation = 0.5.dp
+            shadowElevation = 1.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-right icons: Checkmark (if selected) or Pin
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(8.dp),
+                        .padding(10.dp),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -101,14 +102,14 @@ fun IouFolderCard(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = "Selected",
                             tint = primaryColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     } else if (folder.isPinned) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
                             contentDescription = "Pinned",
                             tint = folderColor,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }
@@ -116,29 +117,31 @@ fun IouFolderCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(horizontal = 14.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Larger, richer folder icon for Grid mode as requested
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = folderColor.copy(alpha = 0.15f),
-                        modifier = Modifier.size(48.dp)
+                        shape = RoundedCornerShape(16.dp),
+                        color = folderColor.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, folderColor.copy(alpha = 0.3f)),
+                        modifier = Modifier.size(64.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = folderIcon,
                                 contentDescription = null,
                                 tint = folderColor,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(34.dp)
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = folder.name,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -146,29 +149,31 @@ fun IouFolderCard(
                         textAlign = TextAlign.Center
                     )
 
+                    Spacer(modifier = Modifier.height(2.dp))
+
                     Text(
                         text = "$contactsCount contact(s)",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
 
                     if (showBalance && netBalance != 0.0) {
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         val isTheyOwe = netBalance > 0
                         val netSign = if (isTheyOwe) "+" else "-"
                         val badgeColor = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
                         val badgeBg = if (isTheyOwe) Color(0xFFDCFCE7) else Color(0xFFFFE4E6)
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = badgeBg
                         ) {
                             Text(
                                 text = "$netSign${CurrencyHelper.formatAmount(abs(netBalance), currency)}",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 color = badgeColor,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
                             )
@@ -191,12 +196,12 @@ fun IouFolderCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            primaryColor.copy(alpha = 0.08f)
         } else {
             MaterialTheme.colorScheme.surface
         },
         border = if (isSelected) {
-            BorderStroke(2.dp, primaryColor)
+            BorderStroke(1.5.dp, primaryColor)
         } else {
             BorderStroke(1.dp, folderColor.copy(alpha = 0.35f))
         },

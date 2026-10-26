@@ -4,6 +4,12 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -117,6 +123,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -233,6 +240,7 @@ fun HomeScreen(
         if (viewModel.activeTab.value != tab) {
             viewModel.setActiveTab(tab)
         }
+        viewModel.setActiveHomeTab(currentTabOrdinal)
     }
 
     LaunchedEffect(activeTab) {
@@ -285,16 +293,32 @@ fun HomeScreen(
     val currentFolder = allFolders.find { it.id == currentFolderId }
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
+    val isSyncing by viewModel.isSyncing.collectAsState()
+    val infiniteTransition = rememberInfiniteTransition(label = "sync_spin")
+    val syncRotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sync_rotation"
+    )
+
+    var showMultiSelectMoreMenu by remember { mutableStateOf(false) }
+    var showDeleteBatchConfirmDialog by remember { mutableStateOf(false) }
+
     // Helper for toolbar button with long-press tooltip description
     @Composable
     fun ToolbarIconButton(
         icon: ImageVector,
         description: String,
+        iconModifier: Modifier = Modifier,
         onClick: () -> Unit
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .combinedClickable(
                     onClick = onClick,
@@ -304,7 +328,12 @@ fun HomeScreen(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(imageVector = icon, contentDescription = description, tint = Color.White)
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = Color.White,
+                modifier = iconModifier
+            )
         }
     }
 
@@ -318,6 +347,7 @@ fun HomeScreen(
             ) {
                 // Top App Bar - Seamlessly switches to Multi-select action bar without extra spacing
                 if (isMultiSelectMode) {
+                    val totalSelected = selectedPersonIds.size + selectedFolderIds.size
                     TopAppBar(
                         navigationIcon = {
                             IconButton(onClick = { viewModel.exitMultiSelectMode() }) {
@@ -330,82 +360,101 @@ fun HomeScreen(
                         },
                         title = {
                             Text(
-                                text = "${selectedPersonIds.size + selectedFolderIds.size} selected",
+                                text = "$totalSelected selected",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp
+                                fontSize = 16.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         actions = {
-                            // UNDO button in the same line after actions
-                            if (hasPendingUndo) {
-                                TextButton(onClick = { viewModel.undo() }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Undo,
-                                        contentDescription = "Undo",
-                                        tint = Color(0xFFFBBF24),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "UNDO",
-                                        color = Color(0xFFFBBF24),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                            // REDO button in the same line after actions
-                            if (hasPendingRedo) {
-                                TextButton(onClick = { viewModel.redo() }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Redo,
-                                        contentDescription = "Redo",
-                                        tint = Color(0xFFFBBF24),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "REDO",
-                                        color = Color(0xFFFBBF24),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
+                            // Move to folder (Scissors icon as requested)
                             ToolbarIconButton(
-                                icon = Icons.Default.Archive,
-                                description = "Archive selected"
+                                icon = Icons.Default.ContentCut,
+                                description = "Move to folder (Cut)"
                             ) {
-                                viewModel.archiveSelectedItems()
+                                showBatchMoveFolderDialog = true
                             }
+                            // Copy to folder
                             ToolbarIconButton(
                                 icon = Icons.Default.ContentCopy,
                                 description = "Copy to folder"
                             ) {
                                 showBatchCopyFolderDialog = true
                             }
-                            ToolbarIconButton(
-                                icon = Icons.Default.DriveFileMove,
-                                description = "Move to folder"
-                            ) {
-                                showBatchMoveFolderDialog = true
-                            }
+                            // Delete selected (with confirmation dialog!)
                             ToolbarIconButton(
                                 icon = Icons.Default.Delete,
                                 description = "Delete selected"
                             ) {
-                                viewModel.deleteSelectedItems()
+                                showDeleteBatchConfirmDialog = true
                             }
+                            // Select All / Deselect All (includes folders)
                             ToolbarIconButton(
                                 icon = Icons.Default.SelectAll,
-                                description = "Select all"
+                                description = "Select all / Deselect all"
                             ) {
                                 val visibleFolderIds = if (currentTabOrdinal == 0 && currentFolderId == null) {
                                     allFolders.filter { !it.isArchived }.map { it.id }
                                 } else emptyList()
                                 val visiblePersonIds = displayedSummaries.map { it.person.id }
                                 viewModel.selectAll(visibleFolderIds, visiblePersonIds)
+                            }
+                            // More selection options (Pin, Favorite, Archive)
+                            Box {
+                                ToolbarIconButton(
+                                    icon = Icons.Default.MoreVert,
+                                    description = "More selection actions"
+                                ) {
+                                    showMultiSelectMoreMenu = true
+                                }
+                                DropdownMenu(
+                                    expanded = showMultiSelectMoreMenu,
+                                    onDismissRequest = { showMultiSelectMoreMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Pin Selected to Top") },
+                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                        onClick = {
+                                            showMultiSelectMoreMenu = false
+                                            viewModel.pinSelectedItems()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Unpin Selected") },
+                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                        onClick = {
+                                            showMultiSelectMoreMenu = false
+                                            viewModel.unpinSelectedItems()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Add Selected to Favorites") },
+                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                        onClick = {
+                                            showMultiSelectMoreMenu = false
+                                            viewModel.favoriteSelectedItems()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Remove from Favorites") },
+                                        leadingIcon = { Icon(Icons.Default.StarBorder, contentDescription = null) },
+                                        onClick = {
+                                            showMultiSelectMoreMenu = false
+                                            viewModel.unfavoriteSelectedItems()
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Archive Selected") },
+                                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                        onClick = {
+                                            showMultiSelectMoreMenu = false
+                                            viewModel.archiveSelectedItems()
+                                        }
+                                    )
+                                }
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -499,10 +548,10 @@ fun HomeScreen(
 
                             ToolbarIconButton(
                                 icon = Icons.Default.Sync,
-                                description = "Sync with Google Drive now"
+                                description = "Sync with Google Drive now",
+                                iconModifier = Modifier.graphicsLayer { rotationZ = if (isSyncing) syncRotation else 0f }
                             ) {
                                 viewModel.syncGoogleDriveNow()
-                                Toast.makeText(context, "Google Drive synced: Just now", Toast.LENGTH_SHORT).show()
                             }
 
                             ToolbarIconButton(
@@ -1956,14 +2005,31 @@ fun HomeScreen(
         )
     }
 
-    // Archived Items Dialog
-    if (showArchivedItemsDialog) {
-        ArchivedItemsDialog(
-            archivedPersons = archivedPersons,
-            archivedFolders = archivedFolders,
-            onDismiss = { showArchivedItemsDialog = false },
-            onUnarchivePerson = { personId -> viewModel.unarchivePerson(personId) },
-            onUnarchiveFolder = { folderId -> viewModel.unarchiveFolder(folderId) }
+    // Delete Confirmation Dialog for Multi-Selection
+    if (showDeleteBatchConfirmDialog) {
+        val totalCount = selectedPersonIds.size + selectedFolderIds.size
+        AlertDialog(
+            onDismissRequest = { showDeleteBatchConfirmDialog = false },
+            title = { Text("Delete Selected Items?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Are you sure you want to delete $totalCount selected item(s)? They will be moved to the Recycle Bin and can be restored if needed.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSelectedItems()
+                        showDeleteBatchConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteBatchConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
         )
     }
 }
