@@ -1042,6 +1042,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncGoogleDriveNow() {
         viewModelScope.launch {
+            if (!GoogleDriveSyncHelper.isAutoSyncEnabled(getApplication())) {
+                snackbarMessage.value = "Google Drive sync is turned off in Settings"
+                return@launch
+            }
             isSyncing.value = true
             try {
                 val startTime = System.currentTimeMillis()
@@ -1059,6 +1063,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage.value = "Sync error: ${e.message}"
             } finally {
                 isSyncing.value = false
+            }
+        }
+    }
+
+    fun shareLatestBackup() {
+        val latest = localBackups.value.firstOrNull()
+        if (latest != null && latest.file.exists()) {
+            SqliteBackupHelper.shareBackupFile(getApplication(), latest.file)
+        } else {
+            viewModelScope.launch {
+                try {
+                    val file = SqliteBackupHelper.createBackup(getApplication())
+                    refreshBackups()
+                    SqliteBackupHelper.shareBackupFile(getApplication(), file)
+                } catch (e: Exception) {
+                    snackbarMessage.value = "Share error: ${e.message}"
+                }
             }
         }
     }

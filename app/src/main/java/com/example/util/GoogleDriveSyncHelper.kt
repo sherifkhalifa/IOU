@@ -89,6 +89,14 @@ object GoogleDriveSyncHelper {
         getPrefs(context).edit().remove(KEY_ACCOUNT_EMAIL).apply()
     }
 
+    fun isAutoSyncEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_AUTO_SYNC, true)
+    }
+
+    fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_AUTO_SYNC, enabled).apply()
+    }
+
     fun recordSyncCompleted(context: Context, email: String? = null) {
         val editor = getPrefs(context).edit()
             .putLong(KEY_LAST_SYNC_TIME, System.currentTimeMillis())

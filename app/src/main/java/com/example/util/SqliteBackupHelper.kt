@@ -42,6 +42,10 @@ object SqliteBackupHelper {
     }
 
     fun getBackupDirectory(context: Context): File {
+        val ext = context.getExternalFilesDir("Backups")
+        if (ext != null && (ext.exists() || ext.mkdirs())) {
+            return ext
+        }
         val dir = File(context.filesDir, "backups")
         if (!dir.exists()) dir.mkdirs()
         return dir

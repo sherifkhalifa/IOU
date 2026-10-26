@@ -1383,23 +1383,41 @@ fun HomeScreen(
                 }
             }
 
-            // Floating "Paste Here" button if an item was copied/cut
+            // Floating "Paste Here" button with 'X' icon to skip
             if (copiedItem != null) {
-                FloatingActionButton(
-                    onClick = { viewModel.pasteCopiedItem(currentFolderId ?: 0L) },
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.secondary,
+                    contentColor = Color.White,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(16.dp),
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = Color.White
+                        .padding(16.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = "Paste Here")
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Paste Here", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Row(
+                            modifier = Modifier
+                                .clickable { viewModel.pasteCopiedItem(currentFolderId ?: 0L) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = "Paste Here", modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Paste Here", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .clickable { viewModel.clearCopiedItem() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Skip paste", tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }

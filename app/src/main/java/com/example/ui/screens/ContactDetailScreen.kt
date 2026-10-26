@@ -484,17 +484,36 @@ fun ContactDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (copiedItem != null && (copiedItem?.first == "DEBT" || copiedItem?.first == "CUT_DEBT")) {
-                    FloatingActionButton(
-                        onClick = {
-                            viewModel.pasteCopiedItem(destinationFolderId = 0L, targetPersonId = contactId)
-                        },
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = Color.White
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.secondary,
+                        contentColor = Color.White,
+                        shadowElevation = 6.dp
                     ) {
-                        Row(modifier = Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.ContentPaste, contentDescription = "Paste Debt")
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Paste Debt", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clickable { viewModel.pasteCopiedItem(destinationFolderId = 0L, targetPersonId = contactId) }
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.ContentPaste, contentDescription = "Paste Debt", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Paste Debt", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .clickable { viewModel.clearCopiedItem() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Skip paste", tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
@@ -804,9 +823,9 @@ fun ContactDetailScreen(
                                         }
                                     ),
                                 shape = RoundedCornerShape(14.dp),
-                                border = if (isSelected) BorderStroke(1.5.dp, primaryColor) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                border = if (isSelected) BorderStroke(1.dp, primaryColor.copy(alpha = 0.6f)) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) primaryColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+                                    containerColor = if (isSelected) primaryColor.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surface
                                 ),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                             ) {
