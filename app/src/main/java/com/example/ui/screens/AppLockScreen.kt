@@ -57,9 +57,6 @@ fun AppLockScreen(
     val shakeOffset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    // Biometric prompt / verification safely accessible via fingerprint button
-    // Never crash on boot; keep PIN screen always responsive
-
     fun triggerShake() {
         scope.launch {
             shakeOffset.animateTo(
@@ -76,6 +73,48 @@ fun AppLockScreen(
                     0f at 400
                 }
             )
+        }
+    }
+
+    fun launchBiometricPrompt() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val cancellationSignal = android.os.CancellationSignal()
+            try {
+                val prompt = android.hardware.biometrics.BiometricPrompt.Builder(context)
+                    .setTitle("Unlock Ledger")
+                    .setSubtitle("Touch the fingerprint sensor to unlock")
+                    .setNegativeButton("Use PIN", context.mainExecutor) { _, _ -> }
+                    .build()
+
+                prompt.authenticate(
+                    cancellationSignal,
+                    context.mainExecutor,
+                    object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                            super.onAuthenticationSucceeded(result)
+                            onUnlockSuccess()
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                            super.onAuthenticationError(errorCode, errString)
+                            if (errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                                errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_CANCELED) {
+                                Toast.makeText(context, errString ?: "Fingerprint error", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+
+                        override fun onAuthenticationFailed() {
+                            super.onAuthenticationFailed()
+                            Toast.makeText(context, "Fingerprint not recognized. Try again or use PIN.", Toast.LENGTH_SHORT).show()
+                            triggerShake()
+                        }
+                    }
+                )
+            } catch (e: Exception) {
+                Toast.makeText(context, "Biometric sensor unavailable: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, "Fingerprint requires Android 9+", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -218,8 +257,7 @@ fun AppLockScreen(
                                 .clip(CircleShape)
                                 .background(Color(0xFF1E293B))
                                 .clickable {
-                                    Toast.makeText(context, "Biometric verified", Toast.LENGTH_SHORT).show()
-                                    onUnlockSuccess()
+                                    launchBiometricPrompt()
                                 },
                             contentAlignment = Alignment.Center
                         ) {

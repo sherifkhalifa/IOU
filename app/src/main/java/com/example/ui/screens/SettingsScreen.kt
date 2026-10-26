@@ -40,6 +40,9 @@ import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -99,6 +103,8 @@ import com.example.util.CurrencyOption
 import com.example.util.GoogleDriveSyncHelper
 import com.example.util.SqliteBackupHelper
 import com.example.util.ThemeHelper
+import com.example.util.WebDavSyncHelper
+import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,12 +116,13 @@ fun SettingsScreen(
     BackHandler { onNavigateBack() }
 
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val currency by viewModel.currency.collectAsState()
     val localBackups by viewModel.localBackups.collectAsState()
-    val cloudBackups by viewModel.cloudBackups.collectAsState()
-    val lastSyncTime by viewModel.lastDriveSyncTime.collectAsState()
-    val relativeSyncDuration by viewModel.relativeSyncDuration.collectAsState()
+    val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
+    val currentBackupFolderDisplay by viewModel.currentBackupFolderDisplay.collectAsState()
+    val maxRetainedBackups by viewModel.maxRetainedBackups.collectAsState()
     val showBalanceSummary by viewModel.showBalanceSummary.collectAsState()
     val currentThemeOption by viewModel.themeOption.collectAsState()
     val currentViewMode by viewModel.viewMode.collectAsState()
@@ -124,20 +131,25 @@ fun SettingsScreen(
     var darkModeSetting by remember { mutableStateOf(ThemeHelper.getDarkMode(context)) }
     var isAppLockEnabled by remember { mutableStateOf(ThemeHelper.isAppLockEnabled(context)) }
     var isBiometricEnabled by remember { mutableStateOf(ThemeHelper.isBiometricEnabled(context)) }
-    var syncOnAppStart by remember { mutableStateOf(ThemeHelper.isSyncOnAppStart(context)) }
+    var syncFrequency by remember { mutableStateOf(ThemeHelper.getSyncFrequency(context)) }
     var includeSettingsInBackup by remember { mutableStateOf(ThemeHelper.isIncludeSettingsInBackup(context)) }
     var customBackupUri by remember { mutableStateOf(ThemeHelper.getCustomBackupUri(context)) }
     val swipeActionsEnabled by viewModel.swipeActionsEnabled.collectAsState()
+
+    // WebDAV State
+    var webDavEnabled by remember { mutableStateOf(WebDavSyncHelper.isWebDavEnabled(context)) }
+    var webDavUrl by remember { mutableStateOf(WebDavSyncHelper.getServerUrl(context)) }
+    var webDavUser by remember { mutableStateOf(WebDavSyncHelper.getUsername(context)) }
+    var webDavPass by remember { mutableStateOf(WebDavSyncHelper.getPassword(context)) }
+    var webDavFolder by remember { mutableStateOf(WebDavSyncHelper.getRemoteFolder(context)) }
+    var webDavPassVisible by remember { mutableStateOf(false) }
+    var isTestingWebDav by remember { mutableStateOf(false) }
 
     // Dialog states
     var showCurrencyDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showBackupFileManagerDialog by remember { mutableStateOf(false) }
-    var connectedGoogleEmail by remember { mutableStateOf(GoogleDriveSyncHelper.getConnectedAccount(context)) }
-    var autoSyncEnabled by remember { mutableStateOf(GoogleDriveSyncHelper.isAutoSyncEnabled(context)) }
-    var showConnectGoogleDialog by remember { mutableStateOf(false) }
-    var showDisconnectGoogleConfirmDialog by remember { mutableStateOf(false) }
-    var inputGoogleEmail by remember { mutableStateOf(GoogleDriveSyncHelper.getConnectedAccount(context).ifBlank { "sherif0111@gmail.com" }) }
+    var showChangeFolderDialog by remember { mutableStateOf(false) }
 
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -491,7 +503,8 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // ==========================================
-            // 3. GOOGLE DRIVE & STORAGE CLOUD BACKUP
+            // ==========================================
+            // 3. WEBDAV CLOUD SYNC (OPTIONAL)
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -499,158 +512,174 @@ fun SettingsScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(imageVector = Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Google Drive & Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF2563EB))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("WebDAV Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    ) {
+                                        Text("Optional", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        Switch(
+                            checked = webDavEnabled,
+                            onCheckedChange = { enabled ->
+                                webDavEnabled = enabled
+                                WebDavSyncHelper.setWebDavEnabled(context, enabled)
+                                Toast.makeText(context, if (enabled) "WebDAV sync enabled" else "WebDAV sync disabled", Toast.LENGTH_SHORT).show()
+                            }
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Connect and authorize your Google account to automatically synchronize debts, backup snapshots, and restore across devices.",
+                        text = "Sync backups to Nextcloud, ownCloud, or any WebDAV host without heavy SDKs. Disabled by default; primary sync remains local.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Connected Google Account Status Card
+                    Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, if (connectedGoogleEmail.isNotBlank()) Color(0xFF16A34A).copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(
-                                    imageVector = if (connectedGoogleEmail.isNotBlank()) Icons.Default.CloudDone else Icons.Default.AccountCircle,
-                                    contentDescription = null,
-                                    tint = if (connectedGoogleEmail.isNotBlank()) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = if (connectedGoogleEmail.isNotBlank()) connectedGoogleEmail else "No Google Account Connected",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                    Text(
-                                        text = if (connectedGoogleEmail.isNotBlank()) "Connected to Google Drive" else "Tap below to connect & authorize",
-                                        fontSize = 11.sp,
-                                        color = if (connectedGoogleEmail.isNotBlank()) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-
-                            if (connectedGoogleEmail.isNotBlank()) {
-                                TextButton(onClick = { showDisconnectGoogleConfirmDialog = true }) {
-                                    Text("Disconnect", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                                }
-                            } else {
-                                Button(
-                                    onClick = { showConnectGoogleDialog = true },
-                                    shape = RoundedCornerShape(8.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                                ) {
-                                    Text("Connect", fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Checkbox: Sync to Google Drive or not
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(
-                                checked = autoSyncEnabled,
-                                onCheckedChange = { checked ->
-                                    autoSyncEnabled = checked
-                                    GoogleDriveSyncHelper.setAutoSyncEnabled(context, checked)
-                                    Toast.makeText(context, if (checked) "Google Drive sync enabled" else "Google Drive sync disabled", Toast.LENGTH_SHORT).show()
-                                }
-                            )
+                            Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Column {
-                                Text("Sync to Google Drive", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("Automatically keep your debts and backups synchronized with Google Drive", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Last Cloud Sync: $lastWebDavSyncTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+
+                    AnimatedVisibility(visible = webDavEnabled) {
+                        Column(modifier = Modifier.padding(top = 12.dp)) {
+                            OutlinedTextField(
+                                value = webDavUrl,
+                                onValueChange = {
+                                    webDavUrl = it
+                                    WebDavSyncHelper.setServerUrl(context, it)
+                                },
+                                label = { Text("Server URL (Nextcloud / WebDAV)") },
+                                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            OutlinedTextField(
+                                value = webDavUser,
+                                onValueChange = {
+                                    webDavUser = it
+                                    WebDavSyncHelper.setUsername(context, it)
+                                },
+                                label = { Text("Username") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            OutlinedTextField(
+                                value = webDavPass,
+                                onValueChange = {
+                                    webDavPass = it
+                                    WebDavSyncHelper.setPassword(context, it)
+                                },
+                                label = { Text("App Password / Token") },
+                                singleLine = true,
+                                visualTransformation = if (webDavPassVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { webDavPassVisible = !webDavPassVisible }) {
+                                        Icon(
+                                            imageVector = if (webDavPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = "Toggle password visibility"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            OutlinedTextField(
+                                value = webDavFolder,
+                                onValueChange = {
+                                    webDavFolder = it
+                                    WebDavSyncHelper.setRemoteFolder(context, it)
+                                },
+                                label = { Text("Remote Folder") },
+                                placeholder = { Text("IOU_Backups") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (webDavUrl.isBlank()) {
+                                            Toast.makeText(context, "Please enter server URL", Toast.LENGTH_SHORT).show()
+                                            return@OutlinedButton
+                                        }
+                                        isTestingWebDav = true
+                                        scope.launch {
+                                            val res = WebDavSyncHelper.testConnection(webDavUrl, webDavUser, webDavPass, webDavFolder)
+                                            isTestingWebDav = false
+                                            res.onSuccess { msg ->
+                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    enabled = !isTestingWebDav
+                                ) {
+                                    Text(if (isTestingWebDav) "Testing..." else "Test Connection", fontSize = 12.sp)
+                                }
+
+                                Button(
+                                    onClick = { viewModel.syncWebDavNow() },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                                ) {
+                                    Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Sync to WebDAV", fontSize = 12.sp)
+                                }
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Export to Drive & Restore from Drive Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                try {
-                                    exportDriveDocLauncher.launch("iou_ledger_backup_${System.currentTimeMillis()}.db")
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Storage picker unavailable. Sharing backup file instead.", Toast.LENGTH_SHORT).show()
-                                    viewModel.shareLatestBackup()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                        ) {
-                            Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Export to Drive", fontSize = 12.sp)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                try {
-                                    restoreDriveDocLauncher.launch(arrayOf("*/*"))
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Cannot open file picker: ${e.message}", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Restore from Drive", fontSize = 12.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Last synced / saved: $relativeSyncDuration",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
             // ==========================================
-            // 4. LOCAL STORAGE BACKUP & SETTINGS INCLUSION
+            // 4. LOCAL STORAGE BACKUP (PRIMARY & DEFAULT)
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -667,19 +696,123 @@ fun SettingsScreen(
                             Icon(imageVector = Icons.Default.Backup, contentDescription = null, tint = Color(0xFF0D9488))
                             Spacer(modifier = Modifier.width(10.dp))
                             Text("Local Storage Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF0D9488).copy(alpha = 0.15f)
+                            ) {
+                                Text("Default", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Maintains strictly the latest 3 SQLite backup files (.db) and deletes older ones automatically.",
+                        text = "Full SQLite ledger snapshots stored in your accessible public documents directory.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // "Include Settings" Checkbox (Checked by default as requested)
+                    // Location Display & Quick Folder Actions
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text("Current Folder", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(currentBackupFolderDisplay, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showChangeFolderDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Change Folder", fontSize = 11.sp)
+                                }
+
+                                Button(
+                                    onClick = { showBackupFileManagerDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                                ) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Open Folder", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Retention Limit: Maximum Backups (Default: 3)
+                    Text("Maximum Retained Backups", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(3 to "3 (Default)", 5 to "5 Backups", 10 to "10 Backups", 0 to "Unlimited").forEach { (count, label) ->
+                            FilterChip(
+                                selected = maxRetainedBackups == count,
+                                onClick = { viewModel.setMaxRetainedBackups(count) },
+                                label = { Text(label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Auto Backup Frequency
+                    Text("Auto Backup Frequency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "APP_OPEN" to "On App Open",
+                            "EVERYDAY" to "Everyday",
+                            "12_HOURS" to "Every 12 Hours",
+                            "MANUAL" to "Manual Only"
+                        ).forEach { (freqKey, label) ->
+                            FilterChip(
+                                selected = syncFrequency == freqKey,
+                                onClick = {
+                                    syncFrequency = freqKey
+                                    ThemeHelper.setSyncFrequency(context, freqKey)
+                                },
+                                label = { Text(label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Include Settings Checkbox
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
@@ -700,16 +833,8 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text(
-                                    text = "Include App Settings in Backup",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                                Text(
-                                    text = "Backs up theme, currency, view style & preferences. Uncheck to back up debts only (like legacy backup files).",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text("Include App Settings in Backup", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Backs up themes, currency, view styles & preferences alongside debts.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -749,70 +874,9 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Folder controls: Change Folder & Open Backup Folder (with in-app file browser)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                try {
-                                    chooseBackupDirLauncher.launch(null)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "System document picker not available on this device", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Change Folder", fontSize = 12.sp)
-                        }
-
-                        Button(
-                            onClick = { showBackupFileManagerDialog = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                        ) {
-                            Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Open Folder", fontSize = 12.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Display current backup location
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (customBackupUri != null) "Folder: Custom Storage Location" else "Folder: .../Android/data/.../files/Backups",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (customBackupUri != null) {
-                            Text(
-                                text = "Reset to Default",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable {
-                                    ThemeHelper.setCustomBackupUri(context, null)
-                                    customBackupUri = null
-                                    Toast.makeText(context, "Reset to default storage", Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Retained Local Backups (${localBackups.size}/3):",
+                        text = "Retained Local Backups (${localBackups.size}/${if (maxRetainedBackups > 0) maxRetainedBackups.toString() else "∞"}):",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1451,81 +1515,72 @@ fun SettingsScreen(
         )
     }
 
-    if (showConnectGoogleDialog) {
+    if (showChangeFolderDialog) {
+        val options = listOf(
+            Pair("Documents / IOU_Backups (Recommended)", File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "IOU_Backups").absolutePath),
+            Pair("Download / IOU_Backups", File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "IOU_Backups").absolutePath),
+            Pair("App Storage (Android/data)", context.getExternalFilesDir("Backups")?.absolutePath ?: context.filesDir.absolutePath)
+        )
+        val currentPath = SqliteBackupHelper.getBackupDirectory(context).absolutePath
+
         AlertDialog(
-            onDismissRequest = { showConnectGoogleDialog = false },
+            onDismissRequest = { showChangeFolderDialog = false },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF1976D2))
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Connect Google Account")
+                    Text("Choose Backup Folder")
                 }
             },
             text = {
                 Column {
                     Text(
-                        "Enter the Google Account (Gmail) you want to link for cloud backup & restore synchronization:",
-                        style = MaterialTheme.typography.bodyMedium
+                        "Select an accessible public folder for your SQLite backups. Works directly without relying on system document pickers:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = inputGoogleEmail,
-                        onValueChange = { inputGoogleEmail = it },
-                        label = { Text("Google Account Email") },
-                        placeholder = { Text("user@gmail.com") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val trimmed = inputGoogleEmail.trim()
-                        if (trimmed.contains("@")) {
-                            GoogleDriveSyncHelper.setConnectedAccount(context, trimmed)
-                            connectedGoogleEmail = trimmed
-                            showConnectGoogleDialog = false
-                            Toast.makeText(context, "Connected to $trimmed", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(context, "Please enter a valid email address", Toast.LENGTH_SHORT).show()
+                    options.forEach { (label, path) ->
+                        val isSelected = currentPath == path
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    val dir = File(path)
+                                    if (!dir.exists()) dir.mkdirs()
+                                    viewModel.setBackupFolder(path)
+                                    showChangeFolderDialog = false
+                                    Toast.makeText(context, "Backup folder set to $label", Toast.LENGTH_SHORT).show()
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.Folder,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text(path, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                }
+                            }
                         }
                     }
-                ) {
-                    Text("Confirm & Connect")
                 }
             },
+            confirmButton = {},
             dismissButton = {
-                OutlinedButton(onClick = { showConnectGoogleDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showDisconnectGoogleConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDisconnectGoogleConfirmDialog = false },
-            title = { Text("Disconnect Google Account") },
-            text = {
-                Text("Are you sure you want to disconnect $connectedGoogleEmail? Automatic syncing to Google Drive will be paused until reconnected.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        GoogleDriveSyncHelper.setConnectedAccount(context, "")
-                        connectedGoogleEmail = ""
-                        showDisconnectGoogleConfirmDialog = false
-                        Toast.makeText(context, "Google Account disconnected", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Disconnect")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { showDisconnectGoogleConfirmDialog = false }) {
-                    Text("Cancel")
+                OutlinedButton(onClick = { showChangeFolderDialog = false }) {
+                    Text("Close")
                 }
             }
         )

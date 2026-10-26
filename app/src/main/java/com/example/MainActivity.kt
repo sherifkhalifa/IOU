@@ -49,10 +49,8 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Sync on app start if enabled
-        if (ThemeHelper.isSyncOnAppStart(this)) {
-            GoogleDriveSyncHelper.recordSyncCompleted(this)
-        }
+        // Auto-sync according to configured schedule
+        viewModel.checkAndRunAutoSync()
 
         setContent {
             val isLockEnabled = remember { ThemeHelper.isAppLockEnabled(this@MainActivity) }

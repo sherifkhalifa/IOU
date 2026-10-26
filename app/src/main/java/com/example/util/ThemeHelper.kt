@@ -183,6 +183,51 @@ object ThemeHelper {
         getPrefs(context).edit().putBoolean(KEY_INCLUDE_SETTINGS_BACKUP, include).apply()
     }
 
+    // --- Retention: Maximum Backups (Default: 3) ---
+    private const val KEY_MAX_RETAINED_BACKUPS = "max_retained_backups"
+
+    fun getMaxRetainedBackups(context: Context): Int {
+        return getPrefs(context).getInt(KEY_MAX_RETAINED_BACKUPS, 3)
+    }
+
+    fun setMaxRetainedBackups(context: Context, max: Int) {
+        getPrefs(context).edit().putInt(KEY_MAX_RETAINED_BACKUPS, max).apply()
+    }
+
+    // --- Custom Local Folder Path (Defaults to Documents/IOU_Backups) ---
+    private const val KEY_CUSTOM_BACKUP_FOLDER = "custom_backup_folder_path"
+
+    fun getCustomBackupFolderPath(context: Context): String? {
+        return getPrefs(context).getString(KEY_CUSTOM_BACKUP_FOLDER, null)
+    }
+
+    fun setCustomBackupFolderPath(context: Context, path: String?) {
+        getPrefs(context).edit().putString(KEY_CUSTOM_BACKUP_FOLDER, path).apply()
+    }
+
+    // --- Sync Frequency & Background Options ---
+    // Options: "APP_OPEN", "EVERYDAY", "12_HOURS", "MANUAL"
+    private const val KEY_SYNC_FREQUENCY = "sync_frequency_mode"
+
+    fun getSyncFrequency(context: Context): String {
+        return getPrefs(context).getString(KEY_SYNC_FREQUENCY, "APP_OPEN") ?: "APP_OPEN"
+    }
+
+    fun setSyncFrequency(context: Context, freq: String) {
+        getPrefs(context).edit().putString(KEY_SYNC_FREQUENCY, freq).apply()
+    }
+
+    // --- Last Local Backup Timestamp ---
+    private const val KEY_LAST_LOCAL_BACKUP_TIME = "last_local_backup_time"
+
+    fun getLastLocalBackupTime(context: Context): Long {
+        return getPrefs(context).getLong(KEY_LAST_LOCAL_BACKUP_TIME, 0L)
+    }
+
+    fun setLastLocalBackupTime(context: Context, time: Long) {
+        getPrefs(context).edit().putLong(KEY_LAST_LOCAL_BACKUP_TIME, time).apply()
+    }
+
     // Collect ALL settings into a key-value map for full database backup
     fun getAllSettingsMap(context: Context): Map<String, String> {
         val prefs = getPrefs(context)

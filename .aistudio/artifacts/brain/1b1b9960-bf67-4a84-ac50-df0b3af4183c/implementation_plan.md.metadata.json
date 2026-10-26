@@ -1,6 +1,6 @@
 {
-  "summary": "Streamlined implementation plan removing charts and visual complications, focusing strictly on a clean, simple, native list and ledger interface with fast sub-payment tracking, search, colored initial avatars, multi-select, and backups.",
-  "updatedAt": "2026-10-18T23:11:34.146689895Z",
-  "requestFeedback": true,
-  "userFacing": true
+  "summary":  "Plan to address selection box styling, replace simulated Google Drive with lightweight real WebDAV/Nextcloud sync, and configure accessible Documents folder with in-app folder picker.",
+  "updatedAt":  "2026-10-26T19:34:14.930398094Z",
+  "requestFeedback":  true,
+  "userFacing":  true
 }

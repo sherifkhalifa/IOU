@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -823,11 +825,11 @@ fun ContactDetailScreen(
                                         }
                                     ),
                                 shape = RoundedCornerShape(14.dp),
-                                border = if (isSelected) BorderStroke(1.dp, primaryColor.copy(alpha = 0.6f)) else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                                 colors = CardDefaults.cardColors(
                                     containerColor = if (isSelected) primaryColor.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surface
                                 ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     // Row 1: Note / Description + Amount Display
@@ -838,6 +840,15 @@ fun ContactDetailScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.CheckCircle,
+                                                        contentDescription = "Selected",
+                                                        tint = primaryColor,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                }
                                                 Text(
                                                     text = item.note ?: (if (item.isDebt == 1) "Debt Record" else "Payment"),
                                                     fontSize = 17.sp,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
@@ -80,13 +81,9 @@ fun IouFolderCard(
             } else {
                 MaterialTheme.colorScheme.surface
             },
-            border = if (isSelected) {
-                BorderStroke(1.dp, primaryColor.copy(alpha = 0.6f))
-            } else {
-                BorderStroke(1.dp, folderColor.copy(alpha = 0.35f))
-            },
-            tonalElevation = if (isSelected) 2.dp else 0.5.dp,
-            shadowElevation = 1.dp
+            border = BorderStroke(0.5.dp, folderColor.copy(alpha = 0.35f)),
+            tonalElevation = if (isSelected) 1.dp else 0.5.dp,
+            shadowElevation = 0.5.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-right icons: Checkmark (if selected) or Pin
@@ -200,12 +197,8 @@ fun IouFolderCard(
         } else {
             MaterialTheme.colorScheme.surface
         },
-        border = if (isSelected) {
-            BorderStroke(1.dp, primaryColor.copy(alpha = 0.6f))
-        } else {
-            BorderStroke(1.dp, folderColor.copy(alpha = 0.35f))
-        },
-        tonalElevation = if (isSelected) 2.dp else 0.5.dp,
+        border = BorderStroke(0.5.dp, folderColor.copy(alpha = 0.35f)),
+        tonalElevation = if (isSelected) 1.dp else 0.5.dp,
         shadowElevation = 0.5.dp
     ) {
         Row(
@@ -219,30 +212,29 @@ fun IouFolderCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f, fill = false)
             ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Selected",
-                        tint = primaryColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-
-                // Folder Icon Badge
+                // Folder Icon Badge (turns into checkmark on selection)
                 val iconBoxSize = if (isListMode) 38.dp else 46.dp
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = folderColor.copy(alpha = 0.15f),
+                    color = if (isSelected) primaryColor else folderColor.copy(alpha = 0.15f),
                     modifier = Modifier.size(iconBoxSize)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = folderIcon,
-                            contentDescription = null,
-                            tint = folderColor,
-                            modifier = Modifier.size(if (isListMode) 20.dp else 24.dp)
-                        )
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = Color.White,
+                                modifier = Modifier.size(if (isListMode) 20.dp else 24.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = folderIcon,
+                                contentDescription = null,
+                                tint = folderColor,
+                                modifier = Modifier.size(if (isListMode) 20.dp else 24.dp)
+                            )
+                        }
                     }
                 }
 

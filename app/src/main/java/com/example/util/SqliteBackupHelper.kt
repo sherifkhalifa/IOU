@@ -42,13 +42,48 @@ object SqliteBackupHelper {
     }
 
     fun getBackupDirectory(context: Context): File {
+        // 1. Custom folder path if configured by user
+        val customPath = ThemeHelper.getCustomBackupFolderPath(context)
+        if (!customPath.isNullOrBlank()) {
+            val customDir = File(customPath)
+            if (customDir.exists() || customDir.mkdirs()) {
+                return customDir
+            }
+        }
+
+        // 2. Standard public Documents folder (easy to reach in phone file manager)
+        val docsDir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "IOU_Backups")
+        if (docsDir.exists() || docsDir.mkdirs()) {
+            return docsDir
+        }
+
+        // 3. Fallback to public Download folder
+        val downDir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "IOU_Backups")
+        if (downDir.exists() || downDir.mkdirs()) {
+            return downDir
+        }
+
+        // 4. Fallback to app external files dir
         val ext = context.getExternalFilesDir("Backups")
         if (ext != null && (ext.exists() || ext.mkdirs())) {
             return ext
         }
+
+        // 5. Fallback to internal storage
         val dir = File(context.filesDir, "backups")
         if (!dir.exists()) dir.mkdirs()
         return dir
+    }
+
+    fun getDisplayFolderPath(context: Context): String {
+        val dir = getBackupDirectory(context)
+        val path = dir.absolutePath
+        return when {
+            path.contains("/Documents/IOU_Backups") -> "Documents / IOU_Backups"
+            path.contains("/Download/IOU_Backups") -> "Download / IOU_Backups"
+            path.contains("/Android/data/") -> "App Storage / Backups"
+            else -> path
+        }
     }
 
     suspend fun createBackup(context: Context): File = withContext(Dispatchers.IO) {
@@ -198,35 +233,39 @@ object SqliteBackupHelper {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+            ThemeHelper.setLastLocalBackupTime(context, timestamp)
         }
 
         destFile
     }
 
     fun pruneOldBackups(context: Context) {
+        val max = ThemeHelper.getMaxRetainedBackups(context)
+        if (max <= 0) return // 0 or negative means keep all
         val backupDir = getBackupDirectory(context)
         val files = backupDir.listFiles { f -> f.isFile && (f.name.endsWith(".sqlite") || f.name.endsWith(".db")) } ?: return
-        if (files.size > MAX_BACKUPS) {
+        if (files.size > max) {
             val sorted = files.sortedByDescending { it.lastModified() }
-            for (i in MAX_BACKUPS until sorted.size) {
+            for (i in max until sorted.size) {
                 sorted[i].delete()
             }
         }
     }
 
     fun getLocalBackups(context: Context): List<BackupFileInfo> {
+        val max = ThemeHelper.getMaxRetainedBackups(context)
         val backupDir = getBackupDirectory(context)
         val files = backupDir.listFiles { f -> f.isFile && (f.name.endsWith(".sqlite") || f.name.endsWith(".db") || f.name.endsWith(".txt")) } ?: return emptyList()
-        return files.sortedByDescending { it.lastModified() }
-            .take(MAX_BACKUPS)
-            .map { file ->
-                BackupFileInfo(
-                    file = file,
-                    name = file.name,
-                    formattedDate = displayDateFormat.format(Date(file.lastModified())),
-                    sizeBytes = file.length()
-                )
-            }
+        val sorted = files.sortedByDescending { it.lastModified() }
+        val limited = if (max > 0) sorted.take(max) else sorted
+        return limited.map { file ->
+            BackupFileInfo(
+                file = file,
+                name = file.name,
+                formattedDate = displayDateFormat.format(Date(file.lastModified())),
+                sizeBytes = file.length()
+            )
+        }
     }
 
     suspend fun restoreFromSqliteFile(

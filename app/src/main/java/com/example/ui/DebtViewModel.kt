@@ -21,6 +21,7 @@ import com.example.util.PdfStatementGenerator
 import com.example.util.SqliteBackupHelper
 import com.example.util.SyncStatus
 import com.example.util.ThemeHelper
+import com.example.util.WebDavSyncHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.abs
 import kotlinx.coroutines.flow.SharingStarted
@@ -115,6 +116,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val localBackups = MutableStateFlow<List<BackupFileInfo>>(emptyList())
     val cloudBackups = MutableStateFlow<List<CloudBackupItem>>(GoogleDriveSyncHelper.getCloudBackups(application))
     val lastDriveSyncTime = MutableStateFlow(GoogleDriveSyncHelper.getLastSyncTimeString(application))
+    val lastWebDavSyncTime = MutableStateFlow(WebDavSyncHelper.getLastSyncTimeString(application))
+    val currentBackupFolderDisplay = MutableStateFlow(SqliteBackupHelper.getDisplayFolderPath(application))
+    val maxRetainedBackups = MutableStateFlow(ThemeHelper.getMaxRetainedBackups(application))
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
     val syncStatus = MutableStateFlow(GoogleDriveSyncHelper.getSyncStatus(application))
     val isSyncing = MutableStateFlow(false)
@@ -1029,10 +1033,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Local & Google Drive Backups ---
+    // --- Local & WebDAV Cloud Backups ---
     fun refreshBackups() {
         viewModelScope.launch {
             localBackups.value = SqliteBackupHelper.getLocalBackups(getApplication())
+            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+            currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(getApplication())
+            maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(getApplication())
             cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(getApplication())
             lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(getApplication())
             relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(getApplication())
@@ -1040,30 +1047,76 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncGoogleDriveNow() {
+    fun setBackupFolder(path: String?) {
+        ThemeHelper.setCustomBackupFolderPath(getApplication(), path)
+        currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(getApplication())
+        refreshBackups()
+    }
+
+    fun setMaxRetainedBackups(count: Int) {
+        ThemeHelper.setMaxRetainedBackups(getApplication(), count)
+        maxRetainedBackups.value = count
+        SqliteBackupHelper.pruneOldBackups(getApplication())
+        refreshBackups()
+    }
+
+    fun syncWebDavNow() {
         viewModelScope.launch {
-            if (!GoogleDriveSyncHelper.isAutoSyncEnabled(getApplication())) {
-                snackbarMessage.value = "Google Drive sync is turned off in Settings"
+            if (!WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                snackbarMessage.value = "WebDAV cloud sync is turned off in Settings"
                 return@launch
             }
             isSyncing.value = true
             try {
-                val startTime = System.currentTimeMillis()
                 val file = SqliteBackupHelper.createBackup(getApplication())
-                GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
-                relativeSyncDuration.value = "Just now"
-                syncStatus.value = SyncStatus.SYNCED_OK
                 refreshBackups()
-                val elapsed = System.currentTimeMillis() - startTime
-                if (elapsed < 800) {
-                    kotlinx.coroutines.delay(800 - elapsed)
+                val result = WebDavSyncHelper.uploadBackup(getApplication(), file)
+                result.onSuccess { msg ->
+                    lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                    snackbarMessage.value = "WebDAV: $msg"
+                }.onFailure { err ->
+                    snackbarMessage.value = "WebDAV sync error: ${err.message}"
                 }
-                snackbarMessage.value = "Synced successfully with Google Drive"
             } catch (e: Exception) {
-                snackbarMessage.value = "Sync error: ${e.message}"
+                snackbarMessage.value = "WebDAV error: ${e.message}"
             } finally {
                 isSyncing.value = false
             }
+        }
+    }
+
+    fun checkAndRunAutoSync() {
+        viewModelScope.launch {
+            val freq = ThemeHelper.getSyncFrequency(getApplication())
+            val now = System.currentTimeMillis()
+            val lastLocal = ThemeHelper.getLastLocalBackupTime(getApplication())
+
+            val shouldSync = when (freq) {
+                "APP_OPEN" -> true
+                "6_HOURS" -> (now - lastLocal) > (6 * 3600 * 1000)
+                "12_HOURS" -> (now - lastLocal) > (12 * 3600 * 1000)
+                "EVERYDAY" -> (now - lastLocal) > (24 * 3600 * 1000)
+                else -> false
+            }
+
+            if (shouldSync) {
+                try {
+                    val file = SqliteBackupHelper.createBackup(getApplication())
+                    refreshBackups()
+                    if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                        WebDavSyncHelper.uploadBackup(getApplication(), file)
+                        lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    fun syncGoogleDriveNow() {
+        if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+            syncWebDavNow()
+        } else {
+            createLocalBackupNow()
         }
     }
 
