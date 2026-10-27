@@ -180,7 +180,13 @@ class DebtRepository(
         isIOwe: Boolean, // true = I owe them (negative), false = they owe me (positive)
         note: String?,
         date: Long = System.currentTimeMillis(),
-        currencyCode: String? = null
+        currencyCode: String? = null,
+        isRecurring: Boolean = false,
+        recurrenceInterval: String? = null,
+        recurrenceEndType: String? = null,
+        recurrenceEndDate: Long? = null,
+        recurrenceMaxCount: Int? = null,
+        isRecurrenceActive: Boolean = true
     ): Long = withContext(Dispatchers.IO) {
         val signedAmount = if (isIOwe) -abs(amount) else abs(amount)
         val entry = DebtPaybackEntity(
@@ -189,11 +195,27 @@ class DebtRepository(
             date = date,
             isDebt = 1,
             note = note,
-            currencyCode = currencyCode
+            currencyCode = currencyCode,
+            isRecurring = isRecurring,
+            recurrenceInterval = recurrenceInterval,
+            recurrenceEndType = recurrenceEndType,
+            recurrenceEndDate = recurrenceEndDate,
+            recurrenceMaxCount = recurrenceMaxCount,
+            isRecurrenceActive = isRecurrenceActive
         )
         val id = debtPaybackDao.insert(entry)
         triggerAutoBackup()
         id
+    }
+
+    suspend fun setRecurrenceActive(debtId: Long, isActive: Boolean) = withContext(Dispatchers.IO) {
+        debtPaybackDao.setRecurrenceActive(debtId, isActive)
+        triggerAutoBackup()
+    }
+
+    suspend fun setMultipleRecurrenceActive(debtIds: List<Long>, isActive: Boolean) = withContext(Dispatchers.IO) {
+        debtPaybackDao.setMultipleRecurrenceActive(debtIds, isActive)
+        triggerAutoBackup()
     }
 
     suspend fun addPayment(

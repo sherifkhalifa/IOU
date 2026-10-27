@@ -7,12 +7,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import com.example.ui.DebtViewModel
 import com.example.ui.screens.AddDebtScreen
 import com.example.ui.screens.AddPaymentScreen
@@ -58,9 +61,12 @@ class MainActivity : FragmentActivity() {
 
             val darkMode by viewModel.darkMode.collectAsState()
             val themeOption by viewModel.themeOption.collectAsState()
+            val appLanguage by viewModel.appLanguage.collectAsState()
+            val layoutDirection = if (appLanguage == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
 
             MyApplicationTheme(darkMode = darkMode, themeOption = themeOption) {
-                if (!isUnlocked) {
+                CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                    if (!isUnlocked) {
                     AppLockScreen(
                         onUnlockSuccess = {
                             isUnlocked = true
@@ -186,4 +192,5 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
     }

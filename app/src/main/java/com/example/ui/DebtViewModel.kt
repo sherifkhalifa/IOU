@@ -40,7 +40,8 @@ enum class MainTab {
 enum class DebtSubFilter {
     ALL,
     THEY_OWE,
-    I_OWE
+    I_OWE,
+    RECURRING
 }
 
 enum class FilterOption {
@@ -48,7 +49,8 @@ enum class FilterOption {
     THEY_OWE,
     I_OWE,
     WITH_PAYMENTS,
-    SETTLED
+    SETTLED,
+    RECURRING
 }
 
 enum class SortOption {
@@ -117,6 +119,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val cloudBackups = MutableStateFlow<List<CloudBackupItem>>(GoogleDriveSyncHelper.getCloudBackups(application))
     val lastDriveSyncTime = MutableStateFlow(GoogleDriveSyncHelper.getLastSyncTimeString(application))
     val lastWebDavSyncTime = MutableStateFlow(WebDavSyncHelper.getLastSyncTimeString(application))
+    val lastLocalBackupTime = MutableStateFlow(ThemeHelper.getLastLocalBackupTimeString(application))
+    val appLanguage = MutableStateFlow(ThemeHelper.getAppLanguage(application))
     val currentBackupFolderDisplay = MutableStateFlow(SqliteBackupHelper.getDisplayFolderPath(application))
     val maxRetainedBackups = MutableStateFlow(ThemeHelper.getMaxRetainedBackups(application))
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
@@ -231,6 +235,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             FilterOption.I_OWE -> list.filter { it.netBalance < 0 }
             FilterOption.WITH_PAYMENTS -> list.filter { s -> s.activeItems.any { it.isDebt == 0 } }
             FilterOption.SETTLED -> list.filter { it.netBalance == 0.0 }
+            FilterOption.RECURRING -> list.filter { s -> s.activeItems.any { it.isRecurring } }
             else -> list
         }
 
@@ -273,6 +278,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             DebtSubFilter.ALL -> list
             DebtSubFilter.THEY_OWE -> list.filter { (it.isDebt == 1 && it.amount > 0) || (it.isDebt == 0 && it.amount < 0) }
             DebtSubFilter.I_OWE -> list.filter { (it.isDebt == 1 && it.amount < 0) || (it.isDebt == 0 && it.amount > 0) }
+            DebtSubFilter.RECURRING -> list.filter { it.isRecurring }
         }
 
         // Search
@@ -352,6 +358,11 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun setSwipeActionsEnabled(enabled: Boolean) {
         ThemeHelper.setSwipeActionsEnabled(getApplication(), enabled)
         swipeActionsEnabled.value = enabled
+    }
+
+    fun setAppLanguage(lang: String) {
+        ThemeHelper.setAppLanguage(getApplication(), lang)
+        appLanguage.value = lang
     }
 
     // --- Multi-Select with Folders and Contacts ---
@@ -917,7 +928,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // --- Add Debt / Payment with currency support ---
+    // --- Add Debt / Payment with currency and recurrence support ---
     fun addDebt(
         personId: Long,
         amount: Double,
@@ -925,13 +936,87 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         note: String?,
         date: Long = System.currentTimeMillis(),
         currencyCode: String? = null,
+        isRecurring: Boolean = false,
+        recurrenceInterval: String? = null,
+        recurrenceEndType: String? = null,
+        recurrenceEndDate: Long? = null,
+        recurrenceMaxCount: Int? = null,
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
-            repository.addDebt(personId, amount, isIOwe, note, date, currencyCode)
-            snackbarMessage.value = "Debt recorded"
+            repository.addDebt(
+                personId = personId,
+                amount = amount,
+                isIOwe = isIOwe,
+                note = note,
+                date = date,
+                currencyCode = currencyCode,
+                isRecurring = isRecurring,
+                recurrenceInterval = recurrenceInterval,
+                recurrenceEndType = recurrenceEndType,
+                recurrenceEndDate = recurrenceEndDate,
+                recurrenceMaxCount = recurrenceMaxCount
+            )
+            snackbarMessage.value = if (isRecurring) "Recurring debt scheduled" else "Debt recorded"
             onComplete()
         }
+    }
+
+    fun stopRecurring(debtId: Long) {
+        viewModelScope.launch {
+            repository.setRecurrenceActive(debtId, false)
+            snackbarMessage.value = "Recurring payments stopped for this debt"
+        }
+    }
+
+    fun stopMultipleRecurring(debtIds: List<Long>) {
+        viewModelScope.launch {
+            repository.setMultipleRecurrenceActive(debtIds, false)
+            snackbarMessage.value = "Stopped recurrence for ${debtIds.size} item(s)"
+            exitMultiSelectMode()
+        }
+    }
+
+    // --- Tab 2 (Debts) Multi-Select Operations ---
+    fun toggleSelectDebt(debtId: Long) {
+        val current = tab2SelectedDebts.value.toMutableSet()
+        if (current.contains(debtId)) {
+            current.remove(debtId)
+            if (current.isEmpty()) isMultiSelectMode.value = false
+        } else {
+            current.add(debtId)
+            isMultiSelectMode.value = true
+        }
+        tab2SelectedDebts.value = current
+    }
+
+    fun selectAllDebts(visibleDebtIds: List<Long>) {
+        val current = tab2SelectedDebts.value
+        val all = visibleDebtIds.toSet()
+        if (current.containsAll(all) && current.isNotEmpty()) {
+            tab2SelectedDebts.value = emptySet()
+            isMultiSelectMode.value = false
+        } else {
+            tab2SelectedDebts.value = all
+            isMultiSelectMode.value = all.isNotEmpty()
+        }
+    }
+
+    fun deleteSelectedDebts() {
+        val ids = tab2SelectedDebts.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            repository.moveMultipleDebtsToRecycleBin(ids)
+            snackbarMessage.value = "Moved ${ids.size} debt(s) to Recycle Bin"
+            tab2SelectedDebts.value = emptySet()
+            isMultiSelectMode.value = false
+        }
+    }
+
+    fun stopSelectedDebtsRecurrence() {
+        val ids = tab2SelectedDebts.value.toList()
+        if (ids.isEmpty()) return
+        stopMultipleRecurring(ids)
     }
 
     fun addPayment(
@@ -999,8 +1084,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         themeOption.value = theme
     }
 
-    // --- PDF Exports ---
-    fun exportPdfForPerson(person: PersonEntity, items: List<DebtPaybackEntity>, isDetailed: Boolean = true) {
+    // --- PDF Exports with Language Selection (English / Arabic) ---
+    fun exportPdfForPerson(
+        person: PersonEntity,
+        items: List<DebtPaybackEntity>,
+        isDetailed: Boolean = true,
+        language: String = "en"
+    ) {
         viewModelScope.launch {
             try {
                 val pdfFile = PdfStatementGenerator.generateContactStatementPdf(
@@ -1008,7 +1098,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     person = person,
                     items = items,
                     currency = currency.value,
-                    isDetailed = isDetailed
+                    isDetailed = isDetailed,
+                    language = language
                 )
                 PdfStatementGenerator.sharePdfFile(getApplication(), pdfFile)
             } catch (e: Exception) {
@@ -1017,14 +1108,15 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportAllPeoplePdf(isDetailed: Boolean = true) {
+    fun exportAllPeoplePdf(isDetailed: Boolean = true, language: String = "en") {
         viewModelScope.launch {
             try {
                 val pdfFile = PdfStatementGenerator.generateAllPeopleReportPdf(
                     context = getApplication(),
                     summaries = personSummaries.value,
                     currency = currency.value,
-                    isDetailed = isDetailed
+                    isDetailed = isDetailed,
+                    language = language
                 )
                 PdfStatementGenerator.sharePdfFile(getApplication(), pdfFile)
             } catch (e: Exception) {
@@ -1112,13 +1204,36 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun syncGoogleDriveNow() {
-        if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
-            syncWebDavNow()
-        } else {
-            createLocalBackupNow()
+    fun syncNow() {
+        viewModelScope.launch {
+            isSyncing.value = true
+            try {
+                // 1. Create fresh local backup
+                val file = SqliteBackupHelper.createBackup(getApplication())
+                refreshBackups()
+                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
+
+                // 2. If WebDAV cloud sync is configured, upload to cloud
+                if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                    val result = WebDavSyncHelper.uploadBackup(getApplication(), file)
+                    result.onSuccess { msg ->
+                        lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                        snackbarMessage.value = "Local backup saved & Cloud synced!"
+                    }.onFailure { err ->
+                        snackbarMessage.value = "Local backup created. Cloud error: ${err.message}"
+                    }
+                } else {
+                    snackbarMessage.value = "Local backup created in Documents/IOU_Backups"
+                }
+            } catch (e: Exception) {
+                snackbarMessage.value = "Backup error: ${e.message}"
+            } finally {
+                isSyncing.value = false
+            }
         }
     }
+
+    fun syncGoogleDriveNow() = syncNow()
 
     fun shareLatestBackup() {
         val latest = localBackups.value.firstOrNull()

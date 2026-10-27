@@ -77,12 +77,12 @@ fun IouFolderCard(
                 ),
             shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                primaryColor.copy(alpha = 0.05f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
             } else {
                 MaterialTheme.colorScheme.surface
             },
-            border = BorderStroke(0.5.dp, folderColor.copy(alpha = 0.35f)),
-            tonalElevation = if (isSelected) 1.dp else 0.5.dp,
+            border = null,
+            tonalElevation = if (isSelected) 2.dp else 0.5.dp,
             shadowElevation = 0.5.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -95,12 +95,20 @@ fun IouFolderCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (isSelected) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Selected",
-                            tint = primaryColor,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(primaryColor),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Selected",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     } else if (folder.isPinned) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
@@ -193,12 +201,12 @@ fun IouFolderCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            primaryColor.copy(alpha = 0.05f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
         } else {
             MaterialTheme.colorScheme.surface
         },
-        border = BorderStroke(0.5.dp, folderColor.copy(alpha = 0.35f)),
-        tonalElevation = if (isSelected) 1.dp else 0.5.dp,
+        border = null,
+        tonalElevation = if (isSelected) 2.dp else 0.5.dp,
         shadowElevation = 0.5.dp
     ) {
         Row(

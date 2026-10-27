@@ -228,6 +228,29 @@ object ThemeHelper {
         getPrefs(context).edit().putLong(KEY_LAST_LOCAL_BACKUP_TIME, time).apply()
     }
 
+    fun getLastLocalBackupTimeString(context: Context): String {
+        val time = getLastLocalBackupTime(context)
+        if (time <= 0L) return "Never"
+        val diff = System.currentTimeMillis() - time
+        return when {
+            diff < 60_000 -> "Just now"
+            diff < 3600_000 -> "${diff / 60_000}m ago"
+            diff < 24 * 3600_000 -> "${diff / 3600_000}h ago"
+            else -> java.text.SimpleDateFormat("dd MMM", java.util.Locale.getDefault()).format(java.util.Date(time))
+        }
+    }
+
+    // --- App Language ("system", "en", "ar") ---
+    private const val KEY_APP_LANGUAGE = "app_language"
+
+    fun getAppLanguage(context: Context): String {
+        return getPrefs(context).getString(KEY_APP_LANGUAGE, "system") ?: "system"
+    }
+
+    fun setAppLanguage(context: Context, lang: String) {
+        getPrefs(context).edit().putString(KEY_APP_LANGUAGE, lang).apply()
+    }
+
     // Collect ALL settings into a key-value map for full database backup
     fun getAllSettingsMap(context: Context): Map<String, String> {
         val prefs = getPrefs(context)

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
@@ -65,6 +67,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
@@ -294,6 +297,10 @@ fun HomeScreen(
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
 
     val isSyncing by viewModel.isSyncing.collectAsState()
+    val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()
+    val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
+    val tab2SelectedDebts by viewModel.tab2SelectedDebts.collectAsState()
+
     val infiniteTransition = rememberInfiniteTransition(label = "sync_spin")
     val syncRotation by infiniteTransition.animateFloat(
         initialValue = 0f,
@@ -303,6 +310,15 @@ fun HomeScreen(
             repeatMode = RepeatMode.Restart
         ),
         label = "sync_rotation"
+    )
+    val syncScale by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.25f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "sync_scale"
     )
 
     var showMultiSelectMoreMenu by remember { mutableStateOf(false) }
@@ -347,7 +363,7 @@ fun HomeScreen(
             ) {
                 // Top App Bar - Seamlessly switches to Multi-select action bar without extra spacing
                 if (isMultiSelectMode) {
-                    val totalSelected = selectedPersonIds.size + selectedFolderIds.size
+                    val totalSelected = if (currentTabOrdinal == 2) tab2SelectedDebts.size else (selectedPersonIds.size + selectedFolderIds.size)
                     TopAppBar(
                         navigationIcon = {
                             IconButton(onClick = { viewModel.exitMultiSelectMode() }) {
@@ -370,90 +386,115 @@ fun HomeScreen(
                             )
                         },
                         actions = {
-                            // Move to folder (Scissors icon as requested)
-                            ToolbarIconButton(
-                                icon = Icons.Default.ContentCut,
-                                description = "Move to folder (Cut)"
-                            ) {
-                                showBatchMoveFolderDialog = true
-                            }
-                            // Copy to folder
-                            ToolbarIconButton(
-                                icon = Icons.Default.ContentCopy,
-                                description = "Copy to folder"
-                            ) {
-                                showBatchCopyFolderDialog = true
-                            }
-                            // Delete selected (with confirmation dialog!)
-                            ToolbarIconButton(
-                                icon = Icons.Default.Delete,
-                                description = "Delete selected"
-                            ) {
-                                showDeleteBatchConfirmDialog = true
-                            }
-                            // Select All / Deselect All (includes folders)
-                            ToolbarIconButton(
-                                icon = Icons.Default.SelectAll,
-                                description = "Select all / Deselect all"
-                            ) {
-                                val visibleFolderIds = if (currentTabOrdinal == 0 && currentFolderId == null) {
-                                    allFolders.filter { !it.isArchived }.map { it.id }
-                                } else emptyList()
-                                val visiblePersonIds = displayedSummaries.map { it.person.id }
-                                viewModel.selectAll(visibleFolderIds, visiblePersonIds)
-                            }
-                            // More selection options (Pin, Favorite, Archive)
-                            Box {
-                                ToolbarIconButton(
-                                    icon = Icons.Default.MoreVert,
-                                    description = "More selection actions"
-                                ) {
-                                    showMultiSelectMoreMenu = true
+                            if (currentTabOrdinal == 2) {
+                                // Actions for Debts Tab selection
+                                val selectedRecurring = displayedAllDebts.filter { tab2SelectedDebts.contains(it.first.id) && it.first.isRecurring && it.first.isRecurrenceActive }
+                                if (selectedRecurring.isNotEmpty()) {
+                                    ToolbarIconButton(
+                                        icon = Icons.Default.EventBusy,
+                                        description = "Stop future recurring payments"
+                                    ) {
+                                        viewModel.stopSelectedDebtsRecurrence()
+                                    }
                                 }
-                                DropdownMenu(
-                                    expanded = showMultiSelectMoreMenu,
-                                    onDismissRequest = { showMultiSelectMoreMenu = false }
+                                ToolbarIconButton(
+                                    icon = Icons.Default.Delete,
+                                    description = "Delete selected debts"
                                 ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Pin Selected to Top") },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                        onClick = {
-                                            showMultiSelectMoreMenu = false
-                                            viewModel.pinSelectedItems()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Unpin Selected") },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                        onClick = {
-                                            showMultiSelectMoreMenu = false
-                                            viewModel.unpinSelectedItems()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Add Selected to Favorites") },
-                                        leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
-                                        onClick = {
-                                            showMultiSelectMoreMenu = false
-                                            viewModel.favoriteSelectedItems()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Remove from Favorites") },
-                                        leadingIcon = { Icon(Icons.Default.StarBorder, contentDescription = null) },
-                                        onClick = {
-                                            showMultiSelectMoreMenu = false
-                                            viewModel.unfavoriteSelectedItems()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Archive Selected") },
-                                        leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
-                                        onClick = {
-                                            showMultiSelectMoreMenu = false
-                                            viewModel.archiveSelectedItems()
-                                        }
-                                    )
+                                    showDeleteBatchConfirmDialog = true
+                                }
+                                ToolbarIconButton(
+                                    icon = Icons.Default.SelectAll,
+                                    description = "Select all / Deselect all"
+                                ) {
+                                    viewModel.selectAllDebts(displayedAllDebts.map { it.first.id })
+                                }
+                            } else {
+                                // Move to folder (Scissors icon as requested)
+                                ToolbarIconButton(
+                                    icon = Icons.Default.ContentCut,
+                                    description = "Move to folder (Cut)"
+                                ) {
+                                    showBatchMoveFolderDialog = true
+                                }
+                                // Copy to folder
+                                ToolbarIconButton(
+                                    icon = Icons.Default.ContentCopy,
+                                    description = "Copy to folder"
+                                ) {
+                                    showBatchCopyFolderDialog = true
+                                }
+                                // Delete selected (with confirmation dialog!)
+                                ToolbarIconButton(
+                                    icon = Icons.Default.Delete,
+                                    description = "Delete selected"
+                                ) {
+                                    showDeleteBatchConfirmDialog = true
+                                }
+                                // Select All / Deselect All (includes folders)
+                                ToolbarIconButton(
+                                    icon = Icons.Default.SelectAll,
+                                    description = "Select all / Deselect all"
+                                ) {
+                                    val visibleFolderIds = if (currentTabOrdinal == 0 && currentFolderId == null) {
+                                        allFolders.filter { !it.isArchived }.map { it.id }
+                                    } else emptyList()
+                                    val visiblePersonIds = displayedSummaries.map { it.person.id }
+                                    viewModel.selectAll(visibleFolderIds, visiblePersonIds)
+                                }
+                                // More selection options (Pin, Favorite, Archive)
+                                Box {
+                                    ToolbarIconButton(
+                                        icon = Icons.Default.MoreVert,
+                                        description = "More selection actions"
+                                    ) {
+                                        showMultiSelectMoreMenu = true
+                                    }
+                                    DropdownMenu(
+                                        expanded = showMultiSelectMoreMenu,
+                                        onDismissRequest = { showMultiSelectMoreMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Pin Selected to Top") },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showMultiSelectMoreMenu = false
+                                                viewModel.pinSelectedItems()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Unpin Selected") },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showMultiSelectMoreMenu = false
+                                                viewModel.unpinSelectedItems()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Add Selected to Favorites") },
+                                            leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                            onClick = {
+                                                showMultiSelectMoreMenu = false
+                                                viewModel.favoriteSelectedItems()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Remove from Favorites") },
+                                            leadingIcon = { Icon(Icons.Default.StarBorder, contentDescription = null) },
+                                            onClick = {
+                                                showMultiSelectMoreMenu = false
+                                                viewModel.unfavoriteSelectedItems()
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Archive Selected") },
+                                            leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
+                                            onClick = {
+                                                showMultiSelectMoreMenu = false
+                                                viewModel.archiveSelectedItems()
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         },
@@ -499,7 +540,7 @@ fun HomeScreen(
                                     }
                                 }
 
-                                // Sub-line: Sync status dot and duration (plenty of room to display in full)
+                                // Sub-line: Backup & Cloud Sync status
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(top = 1.dp)
@@ -508,17 +549,11 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .size(7.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                when (syncStatus) {
-                                                    SyncStatus.SYNCED_OK -> Color(0xFF4ADE80)
-                                                    SyncStatus.SYNCED_LONG_AGO -> Color(0xFFFBBF24)
-                                                    SyncStatus.NEVER_SYNCED -> Color(0xFF9CA3AF)
-                                                }
-                                            )
+                                            .background(Color(0xFF4ADE80))
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = if (relativeSyncDuration.isNotBlank()) "Synced: $relativeSyncDuration" else "Ready to sync",
+                                        text = "Backup: $lastLocalBackupTime • Cloud: $lastWebDavSyncTime",
                                         color = Color.White.copy(alpha = 0.95f),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
@@ -548,10 +583,14 @@ fun HomeScreen(
 
                             ToolbarIconButton(
                                 icon = Icons.Default.Sync,
-                                description = "Sync with Google Drive now",
-                                iconModifier = Modifier.graphicsLayer { rotationZ = if (isSyncing) syncRotation else 0f }
+                                description = "Sync now (Local Backup & Cloud)",
+                                iconModifier = Modifier.graphicsLayer {
+                                    rotationZ = if (isSyncing) syncRotation else 0f
+                                    scaleX = if (isSyncing) syncScale else 1f
+                                    scaleY = if (isSyncing) syncScale else 1f
+                                }
                             ) {
-                                viewModel.syncGoogleDriveNow()
+                                viewModel.syncNow()
                             }
 
                             ToolbarIconButton(
@@ -814,7 +853,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Sub-chips for Debts tab: All, They Owe Me (+), I Owe Them (-)
+                // Sub-chips for Debts tab: All, They Owe Me (+), I Owe Them (-), Recurring
                 if (activeTab == MainTab.DEBTS) {
                     val chipColors = FilterChipDefaults.filterChipColors(
                         containerColor = Color.White.copy(alpha = 0.22f),
@@ -826,29 +865,37 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(primaryColor.copy(alpha = 0.9f))
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.ALL,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.ALL) },
-                            label = { Text("All Debts", fontWeight = if (debtSubFilter == DebtSubFilter.ALL) FontWeight.Bold else FontWeight.Medium) },
+                            label = { Text("All Debts", fontWeight = if (debtSubFilter == DebtSubFilter.ALL) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.ALL) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.THEY_OWE,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.THEY_OWE) },
-                            label = { Text("They Owe (+)", fontWeight = if (debtSubFilter == DebtSubFilter.THEY_OWE) FontWeight.Bold else FontWeight.Medium) },
+                            label = { Text("They Owe (+)", fontWeight = if (debtSubFilter == DebtSubFilter.THEY_OWE) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.THEY_OWE) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.I_OWE,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.I_OWE) },
-                            label = { Text("I Owe (-)", fontWeight = if (debtSubFilter == DebtSubFilter.I_OWE) FontWeight.Bold else FontWeight.Medium) },
+                            label = { Text("I Owe (-)", fontWeight = if (debtSubFilter == DebtSubFilter.I_OWE) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.I_OWE) Color.White else Color.White.copy(alpha = 0.6f))
+                        )
+                        FilterChip(
+                            selected = debtSubFilter == DebtSubFilter.RECURRING,
+                            onClick = { viewModel.setDebtSubFilter(DebtSubFilter.RECURRING) },
+                            label = { Text("Recurring 🔁", fontWeight = if (debtSubFilter == DebtSubFilter.RECURRING) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
+                            colors = chipColors,
+                            border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.RECURRING) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                     }
                 }
@@ -1328,16 +1375,29 @@ fun HomeScreen(
                                         val person = pair.second
                                         val isTheyOwe = (debt.isDebt == 1 && debt.amount > 0) || (debt.isDebt == 0 && debt.amount < 0)
                                         val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+                                        val isSelected = tab2SelectedDebts.contains(debt.id)
 
                                         Card(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
-                                                    if (person != null) onNavigateToContact(person.id)
-                                                },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                            elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        if (isMultiSelectMode) {
+                                                            viewModel.toggleSelectDebt(debt.id)
+                                                        } else {
+                                                            if (person != null) onNavigateToContact(person.id)
+                                                        }
+                                                    },
+                                                    onLongClick = {
+                                                        viewModel.toggleSelectDebt(debt.id)
+                                                    }
+                                                ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = null,
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
+                                            ),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 0.dp else 0.5.dp)
                                         ) {
                                             Row(
                                                 modifier = Modifier
@@ -1347,14 +1407,48 @@ fun HomeScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ReceiptLong,
-                                                        contentDescription = null,
-                                                        tint = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
-                                                    )
+                                                    if (isSelected) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(24.dp)
+                                                                .clip(CircleShape)
+                                                                .background(primaryColor),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Check,
+                                                                contentDescription = "Selected",
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = Icons.Default.ReceiptLong,
+                                                            contentDescription = null,
+                                                            tint = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                                        )
+                                                    }
                                                     Spacer(modifier = Modifier.width(10.dp))
                                                     Column {
-                                                        Text(person?.name ?: "Contact", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Text(person?.name ?: "Contact", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                                            if (debt.isRecurring) {
+                                                                Spacer(modifier = Modifier.width(6.dp))
+                                                                Surface(
+                                                                    shape = RoundedCornerShape(4.dp),
+                                                                    color = if (debt.isRecurrenceActive) Color(0xFF2563EB).copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                                ) {
+                                                                    Text(
+                                                                        text = if (debt.isRecurrenceActive) "🔁 ${debt.recurrenceInterval ?: "Recurring"}" else "🔁 Stopped",
+                                                                        fontSize = 9.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = if (debt.isRecurrenceActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
                                                         Text(debt.note ?: (if (debt.isDebt == 1) "Debt" else "Payment"), fontSize = 12.sp)
                                                         Text(dateFormat.format(Date(debt.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
@@ -1445,7 +1539,8 @@ fun HomeScreen(
                         FilterOption.THEY_OWE to "They Owe Me (+)",
                         FilterOption.I_OWE to "I Owe Them (-)",
                         FilterOption.WITH_PAYMENTS to "With Partial Payments",
-                        FilterOption.SETTLED to "Settled (Zero Balance)"
+                        FilterOption.SETTLED to "Settled (Zero Balance)",
+                        FilterOption.RECURRING to "Recurring Payments 🔁"
                     ).forEach { (opt, label) ->
                         Row(
                             modifier = Modifier
@@ -1523,19 +1618,38 @@ fun HomeScreen(
         )
     }
 
-    // PDF Report Export Dialog (Brief vs Detailed)
+    // PDF Report Export Dialog (Brief vs Detailed with Language)
     if (showAllPdfDialog) {
+        var pdfLanguage by remember { mutableStateOf("en") }
         AlertDialog(
             onDismissRequest = { showAllPdfDialog = false },
             title = { Text("Export All Contacts PDF", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("Select report format to generate:", fontSize = 13.sp)
+                    Text("Select report language:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = pdfLanguage == "en",
+                            onClick = { pdfLanguage = "en" },
+                            label = { Text("English", maxLines = 1, softWrap = false) }
+                        )
+                        FilterChip(
+                            selected = pdfLanguage == "ar",
+                            onClick = { pdfLanguage = "ar" },
+                            label = { Text("العربية (Arabic)", maxLines = 1, softWrap = false) }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
+                    Text("Select report format:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
                             showAllPdfDialog = false
-                            viewModel.exportAllPeoplePdf(isDetailed = false)
+                            viewModel.exportAllPeoplePdf(isDetailed = false, language = pdfLanguage)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1545,7 +1659,7 @@ fun HomeScreen(
                     Button(
                         onClick = {
                             showAllPdfDialog = false
-                            viewModel.exportAllPeoplePdf(isDetailed = true)
+                            viewModel.exportAllPeoplePdf(isDetailed = true, language = pdfLanguage)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -2025,17 +2139,26 @@ fun HomeScreen(
 
     // Delete Confirmation Dialog for Multi-Selection
     if (showDeleteBatchConfirmDialog) {
-        val totalCount = selectedPersonIds.size + selectedFolderIds.size
+        val totalCount = if (currentTabOrdinal == 2) tab2SelectedDebts.size else (selectedPersonIds.size + selectedFolderIds.size)
         AlertDialog(
             onDismissRequest = { showDeleteBatchConfirmDialog = false },
-            title = { Text("Delete Selected Items?", fontWeight = FontWeight.Bold) },
+            title = { Text(if (currentTabOrdinal == 2) "Delete Selected Debts?" else "Delete Selected Items?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Are you sure you want to delete $totalCount selected item(s)? They will be moved to the Recycle Bin and can be restored if needed.")
+                Text(
+                    if (currentTabOrdinal == 2)
+                        "Are you sure you want to delete $totalCount selected debt(s)? They will be moved to the Recycle Bin."
+                    else
+                        "Are you sure you want to delete $totalCount selected item(s)? They will be moved to the Recycle Bin and can be restored if needed."
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.deleteSelectedItems()
+                        if (currentTabOrdinal == 2) {
+                            viewModel.deleteSelectedDebts()
+                        } else {
+                            viewModel.deleteSelectedItems()
+                        }
                         showDeleteBatchConfirmDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)

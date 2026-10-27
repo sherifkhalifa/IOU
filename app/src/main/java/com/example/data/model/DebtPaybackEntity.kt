@@ -52,5 +52,23 @@ data class DebtPaybackEntity(
     val isDeleted: Boolean = false,
 
     @ColumnInfo(name = "deleted_timestamp", defaultValue = "0")
-    val deletedTimestamp: Long = 0L
+    val deletedTimestamp: Long = 0L,
+
+    @ColumnInfo(name = "is_recurring", defaultValue = "0")
+    val isRecurring: Boolean = false,
+
+    @ColumnInfo(name = "recurrence_interval")
+    val recurrenceInterval: String? = null, // "DAILY", "WEEKLY", "MONTHLY", "YEARLY"
+
+    @ColumnInfo(name = "recurrence_end_type")
+    val recurrenceEndType: String? = null, // "INDEFINITE", "UNTIL_DATE", "OCCURRENCES"
+
+    @ColumnInfo(name = "recurrence_end_date")
+    val recurrenceEndDate: Long? = null,
+
+    @ColumnInfo(name = "recurrence_max_count")
+    val recurrenceMaxCount: Int? = null,
+
+    @ColumnInfo(name = "is_recurrence_active", defaultValue = "1")
+    val isRecurrenceActive: Boolean = true
 )

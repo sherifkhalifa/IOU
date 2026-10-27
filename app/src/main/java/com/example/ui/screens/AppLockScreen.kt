@@ -69,7 +69,7 @@ fun AppLockScreen(
                     -20f at 150
                     20f at 200
                     -10f at 250
-                    10f at 300
+                    30f at 300
                     0f at 400
                 }
             )
@@ -115,6 +115,13 @@ fun AppLockScreen(
             }
         } else {
             Toast.makeText(context, "Fingerprint requires Android 9+", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Auto ask for fingerprint without needing to press the fingerprint button
+    LaunchedEffect(isBiometricEnabled) {
+        if (isBiometricEnabled) {
+            launchBiometricPrompt()
         }
     }
 

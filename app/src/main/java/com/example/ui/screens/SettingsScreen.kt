@@ -120,6 +120,7 @@ fun SettingsScreen(
 
     val currency by viewModel.currency.collectAsState()
     val localBackups by viewModel.localBackups.collectAsState()
+    val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()
     val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
     val currentBackupFolderDisplay by viewModel.currentBackupFolderDisplay.collectAsState()
     val maxRetainedBackups by viewModel.maxRetainedBackups.collectAsState()
@@ -322,17 +323,17 @@ fun SettingsScreen(
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_DIALER,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_DIALER) },
-                            label = { Text("Dialer Modern") }
+                            label = { Text("Dialer Modern", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_LIST,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_LIST) },
-                            label = { Text("List View") }
+                            label = { Text("List View", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_SQUARE,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_SQUARE) },
-                            label = { Text("Square Grid") },
+                            label = { Text("Square Grid", maxLines = 1, softWrap = false) },
                             leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                     }
@@ -351,17 +352,17 @@ fun SettingsScreen(
                         FilterChip(
                             selected = defaultStartTab == 0,
                             onClick = { viewModel.setDefaultStartTab(0) },
-                            label = { Text("People (Default)") }
+                            label = { Text("People (Default)", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = defaultStartTab == 1,
                             onClick = { viewModel.setDefaultStartTab(1) },
-                            label = { Text("Favorites") }
+                            label = { Text("Favorites", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = defaultStartTab == 2,
                             onClick = { viewModel.setDefaultStartTab(2) },
-                            label = { Text("Debts") }
+                            label = { Text("Debts", maxLines = 1, softWrap = false) }
                         )
                     }
 
@@ -380,17 +381,41 @@ fun SettingsScreen(
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_AFTER_PINNED,
                             onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_AFTER_PINNED) },
-                            label = { Text("After Pinned") }
+                            label = { Text("After Pinned", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_VERY_TOP,
                             onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_VERY_TOP) },
-                            label = { Text("At Very Top") }
+                            label = { Text("At Very Top", maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_MIXED,
                             onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_MIXED) },
-                            label = { Text("Mixed") }
+                            label = { Text("Mixed", maxLines = 1, softWrap = false) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("App Language", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text("Select interface display language and text direction", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    val appLanguage by viewModel.appLanguage.collectAsState()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = appLanguage == "en",
+                            onClick = { viewModel.setAppLanguage("en") },
+                            label = { Text("English", maxLines = 1, softWrap = false) }
+                        )
+                        FilterChip(
+                            selected = appLanguage == "ar",
+                            onClick = { viewModel.setAppLanguage("ar") },
+                            label = { Text("العربية (Arabic)", maxLines = 1, softWrap = false) }
                         )
                     }
 
@@ -557,13 +582,18 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surface
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Last Cloud Sync: $lastWebDavSyncTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Backup, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Last Local Backup: $lastLocalBackupTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Last Cloud Sync: $lastWebDavSyncTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
                         }
                     }
 

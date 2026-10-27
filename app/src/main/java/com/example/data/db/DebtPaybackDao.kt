@@ -69,6 +69,12 @@ interface DebtPaybackDao {
     @Query("DELETE FROM debt_payback WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
+    @Query("UPDATE debt_payback SET is_recurrence_active = :isActive WHERE id = :id")
+    suspend fun setRecurrenceActive(id: Long, isActive: Boolean)
+
+    @Query("UPDATE debt_payback SET is_recurrence_active = :isActive WHERE id IN (:ids)")
+    suspend fun setMultipleRecurrenceActive(ids: List<Long>, isActive: Boolean)
+
     @Query("DELETE FROM debt_payback")
     suspend fun clearAll()
 }

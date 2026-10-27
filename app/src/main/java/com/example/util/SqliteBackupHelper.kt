@@ -233,9 +233,9 @@ object SqliteBackupHelper {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
-            ThemeHelper.setLastLocalBackupTime(context, timestamp)
         }
 
+        ThemeHelper.setLastLocalBackupTime(context, timestamp)
         destFile
     }
 

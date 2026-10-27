@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,8 +31,10 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -106,6 +109,14 @@ fun AddDebtScreen(
     var selectedDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
+    // Recurring payment state
+    var isRecurring by remember { mutableStateOf(false) }
+    var recurrenceInterval by remember { mutableStateOf("MONTHLY") } // "WEEKLY", "MONTHLY", "YEARLY", "DAILY"
+    var recurrenceEndType by remember { mutableStateOf("INDEFINITE") } // "INDEFINITE", "UNTIL_DATE", "OCCURRENCES"
+    var recurrenceEndDateMillis by remember { mutableLongStateOf(System.currentTimeMillis() + 90L * 24 * 3600 * 1000L) }
+    var showRecurrenceDatePicker by remember { mutableStateOf(false) }
+    var recurrenceCountText by remember { mutableStateOf("6") }
+
     // Currency for THIS specific debt (doesn't alter default app currency)
     var debtCurrency by remember { mutableStateOf(defaultCurrency) }
     var showCurrencyDialog by remember { mutableStateOf(false) }
@@ -145,6 +156,30 @@ fun AddDebtScreen(
             }
         ) {
             DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showRecurrenceDatePicker) {
+        val recurrenceDatePickerState = rememberDatePickerState(initialSelectedDateMillis = recurrenceEndDateMillis)
+        DatePickerDialog(
+            onDismissRequest = { showRecurrenceDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    recurrenceDatePickerState.selectedDateMillis?.let {
+                        recurrenceEndDateMillis = it
+                    }
+                    showRecurrenceDatePicker = false
+                }) {
+                    Text("OK", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRecurrenceDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = recurrenceDatePickerState)
         }
     }
 
@@ -369,6 +404,117 @@ fun AddDebtScreen(
                     shape = RoundedCornerShape(12.dp)
                 )
 
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Recurring Payment Section
+                OutlinedCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Repeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text("Recurring Payment", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text("Schedule future recurrences automatically", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Switch(
+                                checked = isRecurring,
+                                onCheckedChange = { isRecurring = it }
+                            )
+                        }
+
+                        if (isRecurring) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text("Recurrence Frequency", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "WEEKLY" to "Weekly",
+                                    "MONTHLY" to "Monthly",
+                                    "YEARLY" to "Yearly",
+                                    "DAILY" to "Daily"
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = recurrenceInterval == key,
+                                        onClick = { recurrenceInterval = key },
+                                        label = { Text(label, maxLines = 1) }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text("Stop Condition", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(
+                                    "INDEFINITE" to "Indefinitely",
+                                    "UNTIL_DATE" to "Until Date",
+                                    "OCCURRENCES" to "Number of Times"
+                                ).forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = recurrenceEndType == key,
+                                        onClick = { recurrenceEndType = key },
+                                        label = { Text(label, maxLines = 1) }
+                                    )
+                                }
+                            }
+
+                            if (recurrenceEndType == "UNTIL_DATE") {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedCard(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { showRecurrenceDatePicker = true },
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Recur Until: ${dateFormat.format(Date(recurrenceEndDateMillis))}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Change", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            } else if (recurrenceEndType == "OCCURRENCES") {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = recurrenceCountText,
+                                    onValueChange = { recurrenceCountText = it },
+                                    label = { Text("Number of Occurrences") },
+                                    placeholder = { Text("e.g. 6") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Save Button
@@ -385,13 +531,26 @@ fun AddDebtScreen(
                             return@Button
                         }
 
+                        val maxCount = if (isRecurring && recurrenceEndType == "OCCURRENCES") {
+                            recurrenceCountText.toIntOrNull() ?: 6
+                        } else null
+
+                        val endDate = if (isRecurring && recurrenceEndType == "UNTIL_DATE") {
+                            recurrenceEndDateMillis
+                        } else null
+
                         viewModel.addDebt(
                             personId = personId,
                             amount = amt,
                             isIOwe = isIOwe,
                             note = noteText.trim().ifEmpty { null },
                             date = selectedDateMillis,
-                            currencyCode = if (debtCurrency.code != defaultCurrency.code) debtCurrency.code else null
+                            currencyCode = if (debtCurrency.code != defaultCurrency.code) debtCurrency.code else null,
+                            isRecurring = isRecurring,
+                            recurrenceInterval = if (isRecurring) recurrenceInterval else null,
+                            recurrenceEndType = if (isRecurring) recurrenceEndType else null,
+                            recurrenceEndDate = endDate,
+                            recurrenceMaxCount = maxCount
                         ) {
                             onNavigateBack()
                         }
@@ -403,7 +562,7 @@ fun AddDebtScreen(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save Debt", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(if (isRecurring) "Schedule Recurring Debt" else "Save Debt", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 

@@ -45,7 +45,7 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterAlt
@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
@@ -102,6 +103,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DebtPaybackEntity
@@ -236,6 +238,7 @@ fun ContactDetailScreen(
                 val totalPaid = payments.sumOf { abs(it.amount) }
                 abs(item.amount) - totalPaid <= 0.001
             }
+            FilterOption.RECURRING -> list.filter { it.isRecurring }
         }
 
         when (contactSort) {
@@ -309,6 +312,20 @@ fun ContactDetailScreen(
                                 selectedDebtIds = filteredDisplayItems.map { it.id }.toSet()
                             }
                         }
+
+                        // Stop recurrence for selected recurring debts
+                        val selectedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && it.isRecurrenceActive }
+                        if (selectedRecurring.isNotEmpty()) {
+                            ToolbarIconButton(
+                                icon = Icons.Default.EventBusy,
+                                description = "Stop future recurring payments"
+                            ) {
+                                viewModel.stopMultipleRecurring(selectedRecurring.map { it.id })
+                                isSelectionMode = false
+                                selectedDebtIds = emptySet()
+                            }
+                        }
+
                         // Delete selected debts with confirmation
                         ToolbarIconButton(
                             icon = Icons.Default.Delete,
@@ -680,6 +697,7 @@ fun ContactDetailScreen(
                                 FilterOption.I_OWE -> "Filter: I Owe Them (-)"
                                 FilterOption.WITH_PAYMENTS -> "Filter: With Partial Payments"
                                 FilterOption.SETTLED -> "Filter: Settled Records"
+                                FilterOption.RECURRING -> "Filter: Recurring Debts"
                                 else -> "Filter Active"
                             }
                             Text(
@@ -825,11 +843,11 @@ fun ContactDetailScreen(
                                         }
                                     ),
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                border = null,
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) primaryColor.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surface
+                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f) else MaterialTheme.colorScheme.surface
                                 ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 0.5.dp)
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     // Row 1: Note / Description + Amount Display
@@ -841,13 +859,21 @@ fun ContactDetailScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 if (isSelected) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.CheckCircle,
-                                                        contentDescription = "Selected",
-                                                        tint = primaryColor,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(primaryColor),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = "Selected",
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                    Spacer(modifier = Modifier.width(8.dp))
                                                 }
                                                 Text(
                                                     text = item.note ?: (if (item.isDebt == 1) "Debt Record" else "Payment"),
@@ -863,6 +889,32 @@ fun ContactDetailScreen(
                                                         tint = primaryColor,
                                                         modifier = Modifier.size(15.dp)
                                                     )
+                                                }
+                                                if (item.isRecurring) {
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (item.isRecurrenceActive) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Repeat,
+                                                                contentDescription = "Recurring",
+                                                                tint = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(12.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(3.dp))
+                                                            Text(
+                                                                text = if (item.isRecurrenceActive) (item.recurrenceInterval ?: "Recurring") else "Stopped",
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
 
@@ -1133,7 +1185,8 @@ fun ContactDetailScreen(
                         FilterOption.THEY_OWE to "They Owe Me (+)",
                         FilterOption.I_OWE to "I Owe Them (-)",
                         FilterOption.WITH_PAYMENTS to "With Partial Payments",
-                        FilterOption.SETTLED to "Fully Settled"
+                        FilterOption.SETTLED to "Fully Settled",
+                        FilterOption.RECURRING to "Recurring Debts"
                     ).forEach { (opt, label) ->
                         Row(
                             modifier = Modifier
@@ -1180,33 +1233,54 @@ fun ContactDetailScreen(
         )
     }
 
-    // PDF Statement Export Dialog (Brief vs Detailed)
+    var pdfLanguage by remember { mutableStateOf("en") }
+
+    // PDF Statement Export Dialog (Brief vs Detailed + English / Arabic)
     if (showPdfDialog) {
         AlertDialog(
             onDismissRequest = { showPdfDialog = false },
             title = { Text("Export Debt Statement", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text("Choose statement format for ${person?.name}:", fontSize = 13.sp)
+                    Text("Select Language / اختر اللغة:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilterChip(
+                            selected = pdfLanguage == "en",
+                            onClick = { pdfLanguage = "en" },
+                            label = { Text("English") }
+                        )
+                        FilterChip(
+                            selected = pdfLanguage == "ar",
+                            onClick = { pdfLanguage = "ar" },
+                            label = { Text("العربية (Arabic)") }
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(14.dp))
+                    Text("Choose statement format for ${person?.name}:", fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = {
                             showPdfDialog = false
-                            if (person != null) viewModel.exportPdfForPerson(person, allPersonItems, isDetailed = false)
+                            if (person != null) viewModel.exportPdfForPerson(person, allPersonItems, isDetailed = false, language = pdfLanguage)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Brief Summary (Overview of balances)")
+                        Text(if (pdfLanguage == "ar") "ملخص الحساب (موجز الأرصدة)" else "Brief Summary (Overview of balances)")
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Button(
                         onClick = {
                             showPdfDialog = false
-                            if (person != null) viewModel.exportPdfForPerson(person, allPersonItems, isDetailed = true)
+                            if (person != null) viewModel.exportPdfForPerson(person, allPersonItems, isDetailed = true, language = pdfLanguage)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Detailed Statement (Every single payment & date)")
+                        Text(if (pdfLanguage == "ar") "كشف حساب تفصيلي (جميع المعاملات والتواريخ)" else "Detailed Statement (Every transaction & date)")
                     }
                 }
             },
