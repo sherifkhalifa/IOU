@@ -16,6 +16,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,7 +110,7 @@ import com.example.util.WebDavSyncHelper
 import kotlinx.coroutines.launch
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: DebtViewModel,
@@ -314,11 +317,10 @@ fun SettingsScreen(
                     Text("Default Contact View", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_DIALER,
@@ -343,11 +345,10 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     val defaultStartTab by viewModel.defaultStartTab.collectAsState()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilterChip(
                             selected = defaultStartTab == 0,
@@ -372,11 +373,10 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     val currentFolderPosition by viewModel.folderPosition.collectAsState()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_AFTER_PINNED,
@@ -401,11 +401,10 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     val appLanguage by viewModel.appLanguage.collectAsState()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         FilterChip(
                             selected = appLanguage == "en",
@@ -683,22 +682,33 @@ fun SettingsScreen(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     enabled = !isTestingWebDav
                                 ) {
-                                    Text(if (isTestingWebDav) "Testing..." else "Test Connection", fontSize = 12.sp)
+                                    Text(
+                                        if (isTestingWebDav) "Testing..." else "Test Connection",
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
 
                                 Button(
                                     onClick = { viewModel.syncWebDavNow() },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                                 ) {
-                                    Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Sync to WebDAV", fontSize = 12.sp)
+                                    Text("Sync to WebDAV", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -770,23 +780,29 @@ fun SettingsScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = { showChangeFolderDialog = true },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Change Folder", fontSize = 11.sp)
+                                    Text("Change Folder", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                                 }
 
                                 Button(
                                     onClick = { showBackupFileManagerDialog = true },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     shape = RoundedCornerShape(8.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                                 ) {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Open Folder", fontSize = 11.sp)
+                                    Text("Open Folder", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -797,17 +813,16 @@ fun SettingsScreen(
                     // Retention Limit: Maximum Backups (Default: 3)
                     Text("Maximum Retained Backups", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf(3 to "3 (Default)", 5 to "5 Backups", 10 to "10 Backups", 0 to "Unlimited").forEach { (count, label) ->
                             FilterChip(
                                 selected = maxRetainedBackups == count,
                                 onClick = { viewModel.setMaxRetainedBackups(count) },
-                                label = { Text(label, fontSize = 12.sp) }
+                                label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                             )
                         }
                     }
@@ -817,13 +832,13 @@ fun SettingsScreen(
                     // Auto Backup Frequency
                     Text("Auto Backup Frequency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf(
+                            "DAILY_AND_APP_OPEN" to "Everyday & App Start",
                             "APP_OPEN" to "On App Open",
                             "EVERYDAY" to "Everyday",
                             "12_HOURS" to "Every 12 Hours",
@@ -835,7 +850,7 @@ fun SettingsScreen(
                                     syncFrequency = freqKey
                                     ThemeHelper.setSyncFrequency(context, freqKey)
                                 },
-                                label = { Text(label, fontSize = 12.sp) }
+                                label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                             )
                         }
                     }

@@ -161,6 +161,7 @@ fun ContactDetailScreen(
     var selectedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var lastSelectedIndex by remember { mutableStateOf<Int?>(null) }
     var showDeleteBatchDebtsDialog by remember { mutableStateOf(false) }
+    var showStopRecurringBatchDialog by remember { mutableStateOf(false) }
 
     // In-contact search (searches debts only)
     var isSearchActive by remember { mutableStateOf(false) }
@@ -313,16 +314,14 @@ fun ContactDetailScreen(
                             }
                         }
 
-                        // Stop recurrence for selected recurring debts
+                        // Stop recurrence for selected recurring debts with confirmation
                         val selectedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && it.isRecurrenceActive }
                         if (selectedRecurring.isNotEmpty()) {
                             ToolbarIconButton(
                                 icon = Icons.Default.EventBusy,
                                 description = "Stop future recurring payments"
                             ) {
-                                viewModel.stopMultipleRecurring(selectedRecurring.map { it.id })
-                                isSelectionMode = false
-                                selectedDebtIds = emptySet()
+                                showStopRecurringBatchDialog = true
                             }
                         }
 
@@ -845,7 +844,7 @@ fun ContactDetailScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 border = null,
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f) else MaterialTheme.colorScheme.surface
+                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface
                                 ),
                                 elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 0.5.dp)
                             ) {
@@ -1337,6 +1336,32 @@ fun ContactDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteBatchDebtsDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Stop Recurring Confirmation Dialog
+    if (showStopRecurringBatchDialog && selectedDebtIds.isNotEmpty()) {
+        val selectedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && it.isRecurrenceActive }
+        AlertDialog(
+            onDismissRequest = { showStopRecurringBatchDialog = false },
+            title = { Text("Stop Recurring Payment?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to stop future recurring schedules for ${selectedRecurring.size} selected item(s)? Past transactions will remain intact.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.stopMultipleRecurring(selectedRecurring.map { it.id })
+                        isSelectionMode = false
+                        selectedDebtIds = emptySet()
+                        showStopRecurringBatchDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Stop Recurring")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopRecurringBatchDialog = false }) { Text("Cancel") }
             }
         )
     }

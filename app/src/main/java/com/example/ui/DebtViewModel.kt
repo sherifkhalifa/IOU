@@ -1185,6 +1185,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
             val shouldSync = when (freq) {
                 "APP_OPEN" -> true
+                "DAILY_AND_APP_OPEN" -> true
                 "6_HOURS" -> (now - lastLocal) > (6 * 3600 * 1000)
                 "12_HOURS" -> (now - lastLocal) > (12 * 3600 * 1000)
                 "EVERYDAY" -> (now - lastLocal) > (24 * 3600 * 1000)

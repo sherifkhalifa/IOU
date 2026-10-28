@@ -323,6 +323,7 @@ fun HomeScreen(
 
     var showMultiSelectMoreMenu by remember { mutableStateOf(false) }
     var showDeleteBatchConfirmDialog by remember { mutableStateOf(false) }
+    var showStopRecurringBatchConfirmDialog by remember { mutableStateOf(false) }
 
     // Helper for toolbar button with long-press tooltip description
     @Composable
@@ -394,7 +395,7 @@ fun HomeScreen(
                                         icon = Icons.Default.EventBusy,
                                         description = "Stop future recurring payments"
                                     ) {
-                                        viewModel.stopSelectedDebtsRecurrence()
+                                        showStopRecurringBatchConfirmDialog = true
                                     }
                                 }
                                 ToolbarIconButton(
@@ -2168,6 +2169,32 @@ fun HomeScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteBatchConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Stop Recurring Confirmation Dialog for Debts Tab
+    if (showStopRecurringBatchConfirmDialog) {
+        val selectedRecurring = displayedAllDebts.filter { tab2SelectedDebts.contains(it.first.id) && it.first.isRecurring && it.first.isRecurrenceActive }
+        AlertDialog(
+            onDismissRequest = { showStopRecurringBatchConfirmDialog = false },
+            title = { Text("Stop Recurring Payment?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to stop future recurring schedules for ${selectedRecurring.size} selected item(s)? Existing transaction records will remain intact.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.stopSelectedDebtsRecurrence()
+                        showStopRecurringBatchConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Text("Stop Recurring")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopRecurringBatchConfirmDialog = false }) {
                     Text("Cancel")
                 }
             }

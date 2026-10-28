@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -84,8 +85,9 @@ import com.example.util.CurrencyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddDebtScreen(
     viewModel: DebtViewModel,
@@ -111,7 +113,9 @@ fun AddDebtScreen(
 
     // Recurring payment state
     var isRecurring by remember { mutableStateOf(false) }
-    var recurrenceInterval by remember { mutableStateOf("MONTHLY") } // "WEEKLY", "MONTHLY", "YEARLY", "DAILY"
+    var recurrenceInterval by remember { mutableStateOf("MONTHLY") } // "WEEKLY", "MONTHLY", "YEARLY", "DAILY", "CUSTOM"
+    var customIntervalValue by remember { mutableStateOf("3") }
+    var customIntervalUnit by remember { mutableStateOf("Days") }
     var recurrenceEndType by remember { mutableStateOf("INDEFINITE") } // "INDEFINITE", "UNTIL_DATE", "OCCURRENCES"
     var recurrenceEndDateMillis by remember { mutableLongStateOf(System.currentTimeMillis() + 90L * 24 * 3600 * 1000L) }
     var showRecurrenceDatePicker by remember { mutableStateOf(false) }
@@ -436,23 +440,66 @@ fun AddDebtScreen(
                             Text("Recurrence Frequency", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(
-                                    "WEEKLY" to "Weekly",
                                     "MONTHLY" to "Monthly",
+                                    "WEEKLY" to "Weekly",
+                                    "DAILY" to "Daily",
                                     "YEARLY" to "Yearly",
-                                    "DAILY" to "Daily"
+                                    "CUSTOM" to "Custom..."
                                 ).forEach { (key, label) ->
                                     FilterChip(
                                         selected = recurrenceInterval == key,
                                         onClick = { recurrenceInterval = key },
-                                        label = { Text(label, maxLines = 1) }
+                                        label = { Text(label, maxLines = 1, softWrap = false) }
                                     )
+                                }
+                            }
+
+                            if (recurrenceInterval == "CUSTOM") {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text("Repeat Every:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = customIntervalValue,
+                                                onValueChange = { customIntervalValue = it.filter { ch -> ch.isDigit() } },
+                                                label = { Text("Interval") },
+                                                placeholder = { Text("3") },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                modifier = Modifier.width(90.dp),
+                                                singleLine = true,
+                                                shape = RoundedCornerShape(8.dp)
+                                            )
+                                            FlowRow(
+                                                modifier = Modifier.weight(1f),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                listOf("Days", "Weeks", "Months").forEach { unit ->
+                                                    FilterChip(
+                                                        selected = customIntervalUnit.equals(unit, ignoreCase = true),
+                                                        onClick = { customIntervalUnit = unit },
+                                                        label = { Text(unit, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
@@ -460,11 +507,10 @@ fun AddDebtScreen(
                             Text("Stop Condition", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(6.dp))
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(
                                     "INDEFINITE" to "Indefinitely",
@@ -474,7 +520,7 @@ fun AddDebtScreen(
                                     FilterChip(
                                         selected = recurrenceEndType == key,
                                         onClick = { recurrenceEndType = key },
-                                        label = { Text(label, maxLines = 1) }
+                                        label = { Text(label, maxLines = 1, softWrap = false) }
                                     )
                                 }
                             }
@@ -539,6 +585,15 @@ fun AddDebtScreen(
                             recurrenceEndDateMillis
                         } else null
 
+                        val finalInterval = if (isRecurring) {
+                            if (recurrenceInterval == "CUSTOM") {
+                                val count = customIntervalValue.toIntOrNull()?.coerceAtLeast(1) ?: 3
+                                "Every $count $customIntervalUnit"
+                            } else {
+                                recurrenceInterval
+                            }
+                        } else null
+
                         viewModel.addDebt(
                             personId = personId,
                             amount = amt,
@@ -547,7 +602,7 @@ fun AddDebtScreen(
                             date = selectedDateMillis,
                             currencyCode = if (debtCurrency.code != defaultCurrency.code) debtCurrency.code else null,
                             isRecurring = isRecurring,
-                            recurrenceInterval = if (isRecurring) recurrenceInterval else null,
+                            recurrenceInterval = finalInterval,
                             recurrenceEndType = if (isRecurring) recurrenceEndType else null,
                             recurrenceEndDate = endDate,
                             recurrenceMaxCount = maxCount

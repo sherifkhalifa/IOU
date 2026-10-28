@@ -77,7 +77,7 @@ fun IouFolderCard(
                 ),
             shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
             } else {
                 MaterialTheme.colorScheme.surface
             },
@@ -201,7 +201,7 @@ fun IouFolderCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
         } else {
             MaterialTheme.colorScheme.surface
         },
