@@ -65,7 +65,10 @@ class MainActivity : FragmentActivity() {
             val layoutDirection = if (appLanguage == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
 
             MyApplicationTheme(darkMode = darkMode, themeOption = themeOption) {
-                CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides layoutDirection,
+                    com.example.util.LocalAppLanguage provides appLanguage
+                ) {
                     if (!isUnlocked) {
                     AppLockScreen(
                         onUnlockSuccess = {

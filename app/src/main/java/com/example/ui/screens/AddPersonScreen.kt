@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
@@ -91,8 +93,24 @@ fun AddPersonScreen(
     var selectedPhoneNumberIndex by remember { mutableStateOf(0) }
     var showNoContactsAppDialog by remember { mutableStateOf(false) }
     var fallbackContactsList by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var fallbackSearchQuery by remember { mutableStateOf("") }
 
     val context = LocalContext.current
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val deviceContacts = viewModel.queryAllDeviceContacts()
+            if (deviceContacts.isNotEmpty()) {
+                fallbackContactsList = deviceContacts
+            } else {
+                showNoContactsAppDialog = true
+            }
+        } else {
+            Toast.makeText(context, "Permission to read contacts is required to import from phonebook.", Toast.LENGTH_LONG).show()
+        }
+    }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -117,36 +135,63 @@ fun AddPersonScreen(
         }
     }
 
-    // Direct in-app contact selection dialog when no third-party contacts app is present
+    // Direct in-app contact selection dialog with search
     if (fallbackContactsList != null) {
         val contacts = fallbackContactsList!!
+        val filtered = contacts.filter {
+            fallbackSearchQuery.isBlank() ||
+            it.first.contains(fallbackSearchQuery, ignoreCase = true) ||
+            it.second.contains(fallbackSearchQuery)
+        }
         AlertDialog(
-            onDismissRequest = { fallbackContactsList = null },
-            title = { Text("Select Contact from Device", fontWeight = FontWeight.Bold) },
+            onDismissRequest = {
+                fallbackContactsList = null
+                fallbackSearchQuery = ""
+            },
+            title = { Text("Select Contact (${contacts.size})", fontWeight = FontWeight.Bold) },
             text = {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 350.dp)
-                ) {
-                    items(contacts.size) { idx ->
-                        val item = contacts[idx]
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    name = item.first
-                                    phone = item.second
-                                    errorMessage = null
-                                    fallbackContactsList = null
-                                }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                Column {
+                    OutlinedTextField(
+                        value = fallbackSearchQuery,
+                        onValueChange = { fallbackSearchQuery = it },
+                        placeholder = { Text("Search name or phone...") },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        singleLine = true,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = "No matching contacts found",
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 350.dp)
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(item.first, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                if (item.second.isNotBlank()) {
-                                    Text(item.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            items(filtered.size) { idx ->
+                                val item = filtered[idx]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            name = item.first
+                                            phone = item.second
+                                            errorMessage = null
+                                            fallbackContactsList = null
+                                            fallbackSearchQuery = ""
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(item.first, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        if (item.second.isNotBlank()) {
+                                            Text(item.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -155,7 +200,10 @@ fun AddPersonScreen(
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { fallbackContactsList = null }) { Text("Cancel") }
+                TextButton(onClick = {
+                    fallbackContactsList = null
+                    fallbackSearchQuery = ""
+                }) { Text("Cancel") }
             }
         )
     }
@@ -256,25 +304,37 @@ fun AddPersonScreen(
             // Pick from phone contacts button
             OutlinedButton(
                 onClick = {
-                    var launched = false
-                    try {
-                        val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-                        contactPickerLauncher.launch(intent)
-                        launched = true
-                    } catch (_: Exception) {
+                    val hasPerm = ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.READ_CONTACTS
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    if (!hasPerm) {
+                        permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                        return@OutlinedButton
+                    }
+
+                    // Directly load contacts into the searchable in-app picker
+                    val deviceContacts = viewModel.queryAllDeviceContacts()
+                    if (deviceContacts.isNotEmpty()) {
+                        fallbackContactsList = deviceContacts
+                    } else {
+                        // Attempt intent picker if query returned empty
+                        var launched = false
                         try {
-                            val fallbackIntent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
-                            contactPickerLauncher.launch(fallbackIntent)
+                            val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                            contactPickerLauncher.launch(intent)
                             launched = true
                         } catch (_: Exception) {
-                            launched = false
+                            try {
+                                val fallbackIntent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
+                                contactPickerLauncher.launch(fallbackIntent)
+                                launched = true
+                            } catch (_: Exception) {
+                                launched = false
+                            }
                         }
-                    }
-                    if (!launched) {
-                        val deviceContacts = viewModel.queryAllDeviceContacts()
-                        if (deviceContacts.isNotEmpty()) {
-                            fallbackContactsList = deviceContacts
-                        } else {
+                        if (!launched) {
                             showNoContactsAppDialog = true
                         }
                     }

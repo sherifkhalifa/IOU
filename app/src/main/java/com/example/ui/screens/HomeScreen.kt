@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.ReceiptLong
@@ -396,6 +397,15 @@ fun HomeScreen(
                                         description = "Stop future recurring payments"
                                     ) {
                                         showStopRecurringBatchConfirmDialog = true
+                                    }
+                                }
+                                val selectedInactiveRecurring = displayedAllDebts.filter { tab2SelectedDebts.contains(it.first.id) && it.first.isRecurring && !it.first.isRecurrenceActive }
+                                if (selectedInactiveRecurring.isNotEmpty()) {
+                                    ToolbarIconButton(
+                                        icon = Icons.Default.PlayArrow,
+                                        description = "Resume recurring payments"
+                                    ) {
+                                        viewModel.resumeSelectedDebtsRecurrence()
                                     }
                                 }
                                 ToolbarIconButton(

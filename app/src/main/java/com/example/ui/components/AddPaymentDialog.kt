@@ -138,17 +138,8 @@ fun AddPaymentDialog(
                         value = amountText.ifEmpty { "0" },
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("Payment Amount (${currency.symbol}) * (tap to calculate)") },
+                        label = { Text("Payment Amount (${currency.symbol}) *") },
                         modifier = Modifier.fillMaxWidth(),
-                        trailingIcon = {
-                            IconButton(onClick = { isCalculatorVisible = !isCalculatorVisible }) {
-                                Icon(
-                                    imageVector = Icons.Default.Calculate,
-                                    contentDescription = "Toggle Calculator",
-                                    tint = if (isCalculatorVisible) MaterialTheme.colorScheme.primary else Color.Gray
-                                )
-                            }
-                        },
                         isError = errorMessage != null,
                         supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                         singleLine = true

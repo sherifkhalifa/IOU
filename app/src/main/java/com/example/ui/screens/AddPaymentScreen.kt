@@ -129,7 +129,7 @@ fun AddPaymentScreen(
     }
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
-    var isCalculatorVisible by remember { mutableStateOf(false) }
+    var isCalculatorVisible by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
@@ -300,6 +300,7 @@ fun AddPaymentScreen(
                         amountText = it
                         errorMessage = null
                     },
+                    readOnly = true,
                     label = { Text("Payment Amount *") },
                     placeholder = { Text("0.00") },
                     leadingIcon = {
@@ -336,23 +337,13 @@ fun AddPaymentScreen(
                             }
                         }
                     },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                            isCalculatorVisible = !isCalculatorVisible
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = "Calculator",
-                                tint = if (isCalculatorVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) isCalculatorVisible = false },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        .clickable {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            isCalculatorVisible = true
+                        },
                     isError = errorMessage != null,
                     supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,

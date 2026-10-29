@@ -270,15 +270,6 @@ fun AddDebtBottomSheet(
                     onValueChange = {},
                     readOnly = true,
                     modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = {
-                        IconButton(onClick = { isCalculatorVisible = !isCalculatorVisible }) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = "Toggle Calculator",
-                                tint = if (isCalculatorVisible) MaterialTheme.colorScheme.primary else Color.Gray
-                            )
-                        }
-                    },
                     textStyle = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Bold,
                         fontSize = 24.sp

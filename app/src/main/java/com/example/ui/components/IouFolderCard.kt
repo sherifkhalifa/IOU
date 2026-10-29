@@ -77,12 +77,12 @@ fun IouFolderCard(
                 ),
             shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                primaryColor.copy(alpha = 0.12f)
             } else {
                 MaterialTheme.colorScheme.surface
             },
             border = null,
-            tonalElevation = if (isSelected) 2.dp else 0.5.dp,
+            tonalElevation = 0.dp,
             shadowElevation = 0.5.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -201,12 +201,12 @@ fun IouFolderCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            primaryColor.copy(alpha = 0.12f)
         } else {
             MaterialTheme.colorScheme.surface
         },
         border = null,
-        tonalElevation = if (isSelected) 2.dp else 0.5.dp,
+        tonalElevation = 0.dp,
         shadowElevation = 0.5.dp
     ) {
         Row(

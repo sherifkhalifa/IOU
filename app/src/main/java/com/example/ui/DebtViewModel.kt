@@ -213,8 +213,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val q = state.query.trim().lowercase()
 
         // 1. Filter by folder
-        var list = if (state.folderId != null && state.tab == MainTab.PEOPLE) {
-            baseList.filter { it.person.folderId == state.folderId }
+        var list = if (state.tab == MainTab.PEOPLE) {
+            if (state.folderId != null) {
+                baseList.filter { it.person.folderId == state.folderId }
+            } else {
+                baseList.filter { it.person.folderId == 0L }
+            }
         } else {
             baseList
         }
@@ -969,10 +973,25 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resumeRecurring(debtId: Long) {
+        viewModelScope.launch {
+            repository.setRecurrenceActive(debtId, true)
+            snackbarMessage.value = "Recurring payments resumed for this debt"
+        }
+    }
+
     fun stopMultipleRecurring(debtIds: List<Long>) {
         viewModelScope.launch {
             repository.setMultipleRecurrenceActive(debtIds, false)
             snackbarMessage.value = "Stopped recurrence for ${debtIds.size} item(s)"
+            exitMultiSelectMode()
+        }
+    }
+
+    fun resumeMultipleRecurring(debtIds: List<Long>) {
+        viewModelScope.launch {
+            repository.setMultipleRecurrenceActive(debtIds, true)
+            snackbarMessage.value = "Resumed recurrence for ${debtIds.size} item(s)"
             exitMultiSelectMode()
         }
     }
@@ -1017,6 +1036,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val ids = tab2SelectedDebts.value.toList()
         if (ids.isEmpty()) return
         stopMultipleRecurring(ids)
+    }
+
+    fun resumeSelectedDebtsRecurrence() {
+        val ids = tab2SelectedDebts.value.toList()
+        if (ids.isEmpty()) return
+        resumeMultipleRecurring(ids)
     }
 
     fun addPayment(

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
@@ -162,6 +163,7 @@ fun ContactDetailScreen(
     var lastSelectedIndex by remember { mutableStateOf<Int?>(null) }
     var showDeleteBatchDebtsDialog by remember { mutableStateOf(false) }
     var showStopRecurringBatchDialog by remember { mutableStateOf(false) }
+    var showResumeRecurringBatchDialog by remember { mutableStateOf(false) }
 
     // In-contact search (searches debts only)
     var isSearchActive by remember { mutableStateOf(false) }
@@ -322,6 +324,17 @@ fun ContactDetailScreen(
                                 description = "Stop future recurring payments"
                             ) {
                                 showStopRecurringBatchDialog = true
+                            }
+                        }
+
+                        // Resume recurrence for selected stopped recurring debts
+                        val selectedStoppedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && !it.isRecurrenceActive }
+                        if (selectedStoppedRecurring.isNotEmpty()) {
+                            ToolbarIconButton(
+                                icon = Icons.Default.PlayArrow,
+                                description = "Resume recurring payments"
+                            ) {
+                                showResumeRecurringBatchDialog = true
                             }
                         }
 
@@ -844,9 +857,9 @@ fun ContactDetailScreen(
                                 shape = RoundedCornerShape(14.dp),
                                 border = null,
                                 colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface
+                                    containerColor = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
                                 ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 2.dp else 0.5.dp)
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     // Row 1: Note / Description + Amount Display
@@ -876,9 +889,12 @@ fun ContactDetailScreen(
                                                 }
                                                 Text(
                                                     text = item.note ?: (if (item.isDebt == 1) "Debt Record" else "Payment"),
-                                                    fontSize = 17.sp,
+                                                    fontSize = 16.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 if (item.isPinned) {
                                                     Spacer(modifier = Modifier.width(6.dp))
@@ -886,11 +902,23 @@ fun ContactDetailScreen(
                                                         imageVector = Icons.Default.PushPin,
                                                         contentDescription = "Pinned",
                                                         tint = primaryColor,
-                                                        modifier = Modifier.size(15.dp)
+                                                        modifier = Modifier.size(14.dp)
                                                     )
                                                 }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = dateFormat.format(Date(item.date)),
+                                                    fontSize = 12.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                                 if (item.isRecurring) {
-                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Spacer(modifier = Modifier.width(8.dp))
                                                     Surface(
                                                         shape = RoundedCornerShape(6.dp),
                                                         color = if (item.isRecurrenceActive) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
@@ -900,29 +928,24 @@ fun ContactDetailScreen(
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
                                                             Icon(
-                                                                imageVector = Icons.Default.Repeat,
+                                                                imageVector = if (item.isRecurrenceActive) Icons.Default.Repeat else Icons.Default.EventBusy,
                                                                 contentDescription = "Recurring",
                                                                 tint = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(12.dp)
+                                                                modifier = Modifier.size(11.dp)
                                                             )
                                                             Spacer(modifier = Modifier.width(3.dp))
                                                             Text(
                                                                 text = if (item.isRecurrenceActive) (item.recurrenceInterval ?: "Recurring") else "Stopped",
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.Bold,
-                                                                color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                softWrap = false
                                                             )
                                                         }
                                                     }
                                                 }
                                             }
-
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = dateFormat.format(Date(item.date)),
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
                                         }
 
                                         // Prominent Net Balance with Original Debt in Smaller Font
@@ -1091,6 +1114,41 @@ fun ContactDetailScreen(
                                                     tint = primaryColor,
                                                     modifier = Modifier.size(15.dp)
                                                 )
+                                            }
+
+                                            // Stop or Resume Recurring schedule
+                                            if (item.isRecurring) {
+                                                if (item.isRecurrenceActive) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            viewModel.stopRecurring(item.id)
+                                                            Toast.makeText(context, "Recurring paused", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.EventBusy,
+                                                            contentDescription = "Stop Recurrence",
+                                                            tint = MaterialTheme.colorScheme.error,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                    }
+                                                } else {
+                                                    IconButton(
+                                                        onClick = {
+                                                            viewModel.resumeRecurring(item.id)
+                                                            Toast.makeText(context, "Recurring resumed", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.PlayArrow,
+                                                            contentDescription = "Resume Recurrence",
+                                                            tint = Color(0xFF16A34A),
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
 
                                             // Delete Debt
@@ -1362,6 +1420,32 @@ fun ContactDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showStopRecurringBatchDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Resume Recurring Confirmation Dialog
+    if (showResumeRecurringBatchDialog && selectedDebtIds.isNotEmpty()) {
+        val selectedStoppedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && !it.isRecurrenceActive }
+        AlertDialog(
+            onDismissRequest = { showResumeRecurringBatchDialog = false },
+            title = { Text("Resume Recurring Payment?", fontWeight = FontWeight.Bold) },
+            text = { Text("Resume recurring schedules for ${selectedStoppedRecurring.size} selected item(s)? Future transactions will automatically continue.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resumeMultipleRecurring(selectedStoppedRecurring.map { it.id })
+                        isSelectionMode = false
+                        selectedDebtIds = emptySet()
+                        showResumeRecurringBatchDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
+                ) {
+                    Text("Resume")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResumeRecurringBatchDialog = false }) { Text("Cancel") }
             }
         )
     }

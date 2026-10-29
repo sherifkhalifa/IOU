@@ -125,7 +125,7 @@ fun AddDebtScreen(
     var debtCurrency by remember { mutableStateOf(defaultCurrency) }
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
-    var isCalculatorVisible by remember { mutableStateOf(false) }
+    var isCalculatorVisible by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
@@ -320,13 +320,14 @@ fun AddDebtScreen(
                     }
                 }
 
-                // Amount input with Currency Badge Button & Calculator trigger
+                // Amount input with Currency Badge Button & Calculator trigger (No system numerical keyboard)
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = {
                         amountText = it
                         errorMessage = null
                     },
+                    readOnly = true,
                     label = { Text("Amount *") },
                     placeholder = { Text("0.00") },
                     leadingIcon = {
@@ -347,24 +348,13 @@ fun AddDebtScreen(
                             )
                         }
                     },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            // Replace keyboard with calculator cleanly
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                            isCalculatorVisible = !isCalculatorVisible
-                        }) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = "Calculator",
-                                tint = if (isCalculatorVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) isCalculatorVisible = false },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        .clickable {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            isCalculatorVisible = true
+                        },
                     isError = errorMessage != null,
                     supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                     singleLine = true,

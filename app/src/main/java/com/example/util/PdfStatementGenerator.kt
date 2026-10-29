@@ -25,76 +25,76 @@ object PdfStatementGenerator {
     private fun createPaints(): Map<String, Paint> {
         val titlePaint = Paint().apply {
             color = Color.rgb(15, 23, 42)
-            textSize = 17f
+            textSize = 20f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val titleRightPaint = Paint().apply {
             color = Color.rgb(15, 23, 42)
-            textSize = 17f
+            textSize = 20f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
         val subPaint = Paint().apply {
             color = Color.rgb(100, 116, 139)
-            textSize = 10f
+            textSize = 11.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             isAntiAlias = true
         }
         val subRightPaint = Paint().apply {
             color = Color.rgb(100, 116, 139)
-            textSize = 10f
+            textSize = 11.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
         val bodyPaint = Paint().apply {
             color = Color.rgb(30, 41, 59)
-            textSize = 10f
+            textSize = 12f
             isAntiAlias = true
         }
         val bodyRightPaint = Paint().apply {
             color = Color.rgb(30, 41, 59)
-            textSize = 10f
+            textSize = 12f
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
         val boldPaint = Paint().apply {
             color = Color.rgb(15, 23, 42)
-            textSize = 10f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val boldRightPaint = Paint().apply {
             color = Color.rgb(15, 23, 42)
-            textSize = 10f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
         val greenPaint = Paint().apply {
             color = Color.rgb(22, 163, 74)
-            textSize = 10f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val greenRightPaint = Paint().apply {
             color = Color.rgb(22, 163, 74)
-            textSize = 10f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
         }
         val redPaint = Paint().apply {
             color = Color.rgb(220, 38, 38)
-            textSize = 10f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             isAntiAlias = true
         }
         val redRightPaint = Paint().apply {
             color = Color.rgb(220, 38, 38)
-            textSize = 10f
+            textSize = 12.5f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             isAntiAlias = true
@@ -285,27 +285,27 @@ object PdfStatementGenerator {
             val colAmt = if (isArabic) "المبلغ" else "AMOUNT"
 
             fun drawTableHeader(y: Float) {
-                val headerRect = RectF(36f, y - 14f, (pageWidth - 36).toFloat(), y + 16f)
+                val headerRect = RectF(36f, y - 16f, (pageWidth - 36).toFloat(), y + 18f)
                 canvas.drawRoundRect(headerRect, 5f, 5f, paints["tableHeader"]!!)
                 canvas.drawRoundRect(headerRect, 5f, 5f, paints["border"]!!)
 
                 if (isArabic) {
                     // RTL columns: Date at right edge, then Type, then Desc, Amount at left edge
                     canvas.drawText(colDate, (pageWidth - 48).toFloat(), y + 5f, paints["boldRight"]!!)
-                    canvas.drawText(colType, (pageWidth - 180).toFloat(), y + 5f, paints["boldRight"]!!)
-                    canvas.drawText(colDesc, (pageWidth - 280).toFloat(), y + 5f, paints["boldRight"]!!)
+                    canvas.drawText(colType, (pageWidth - 190).toFloat(), y + 5f, paints["boldRight"]!!)
+                    canvas.drawText(colDesc, (pageWidth - 290).toFloat(), y + 5f, paints["boldRight"]!!)
                     canvas.drawText(colAmt, 48f, y + 5f, paints["bold"]!!)
                 } else {
                     // LTR columns: Date at left edge, then Type, then Desc, Amount at right edge
                     canvas.drawText(colDate, 48f, y + 5f, paints["bold"]!!)
-                    canvas.drawText(colType, 180f, y + 5f, paints["bold"]!!)
-                    canvas.drawText(colDesc, 265f, y + 5f, paints["bold"]!!)
+                    canvas.drawText(colType, 190f, y + 5f, paints["bold"]!!)
+                    canvas.drawText(colDesc, 280f, y + 5f, paints["bold"]!!)
                     canvas.drawText(colAmt, (pageWidth - 48).toFloat(), y + 5f, paints["boldRight"]!!)
                 }
             }
 
             drawTableHeader(currentY)
-            currentY += 28f
+            currentY += 34f
 
             if (items.isEmpty()) {
                 val emptyMsg = if (isArabic) "لا توجد معاملات مسجلة لهذا الحساب." else "No transactions recorded for this account."
@@ -316,7 +316,7 @@ object PdfStatementGenerator {
                 }
             } else {
                 items.forEachIndexed { index, item ->
-                    if (currentY > pageHeight - 65f) {
+                    if (currentY > pageHeight - 75f) {
                         canvas.drawText(
                             if (isArabic) "صفحة $pageNumber • كشف حساب IOU" else "Page $pageNumber • IOU Ledger Statement",
                             if (isArabic) (pageWidth - 36).toFloat() else (pageWidth - 36).toFloat(),
@@ -338,14 +338,14 @@ object PdfStatementGenerator {
                         } else {
                             canvas.drawText(contTitle, 36f, currentY, paints["bold"]!!)
                         }
-                        currentY += 26f
-                        drawTableHeader(currentY)
                         currentY += 28f
+                        drawTableHeader(currentY)
+                        currentY += 34f
                     }
 
                     // Soft alternating zebra row
                     if (index % 2 == 1) {
-                        val rowRect = RectF(36f, currentY - 12f, (pageWidth - 36).toFloat(), currentY + 14f)
+                        val rowRect = RectF(36f, currentY - 14f, (pageWidth - 36).toFloat(), currentY + 18f)
                         canvas.drawRect(rowRect, paints["zebra"]!!)
                     }
 
@@ -371,8 +371,8 @@ object PdfStatementGenerator {
                         val amtPaint = if (isDebt) paints["red"]!! else paints["green"]!!
 
                         canvas.drawText(dateStr, (pageWidth - 48).toFloat(), currentY, paints["bodyRight"]!!)
-                        canvas.drawText(typeStr, (pageWidth - 180).toFloat(), currentY, typePaint)
-                        canvas.drawText(desc, (pageWidth - 280).toFloat(), currentY, paints["bodyRight"]!!)
+                        canvas.drawText(typeStr, (pageWidth - 190).toFloat(), currentY, typePaint)
+                        canvas.drawText(desc, (pageWidth - 290).toFloat(), currentY, paints["bodyRight"]!!)
                         canvas.drawText(amountStr, 48f, currentY, amtPaint)
                     } else {
                         // LTR drawing
@@ -380,14 +380,14 @@ object PdfStatementGenerator {
                         val amtPaint = if (isDebt) paints["redRight"]!! else paints["greenRight"]!!
 
                         canvas.drawText(dateStr, 48f, currentY, paints["body"]!!)
-                        canvas.drawText(typeStr, 180f, currentY, typePaint)
-                        canvas.drawText(desc, 265f, currentY, paints["body"]!!)
+                        canvas.drawText(typeStr, 190f, currentY, typePaint)
+                        canvas.drawText(desc, 280f, currentY, paints["body"]!!)
                         canvas.drawText(amountStr, (pageWidth - 48).toFloat(), currentY, amtPaint)
                     }
 
-                    currentY += 14f
+                    currentY += 18f
                     canvas.drawLine(36f, currentY, (pageWidth - 36).toFloat(), currentY, paints["border"]!!)
-                    currentY += 14f
+                    currentY += 18f
                 }
             }
         }
@@ -517,10 +517,10 @@ object PdfStatementGenerator {
             }
 
             drawBriefHeader(currentY)
-            currentY += 28f
+            currentY += 34f
 
             summaries.forEachIndexed { index, summary ->
-                if (currentY > pageHeight - 65f) {
+                if (currentY > pageHeight - 75f) {
                     canvas.drawText(
                         if (isArabic) "صفحة $pageNumber • تقرير الحسابات IOU" else "Page $pageNumber • IOU Master Report",
                         (pageWidth - 36).toFloat(),
@@ -542,13 +542,13 @@ object PdfStatementGenerator {
                     } else {
                         canvas.drawText(contTitle, 36f, currentY, paints["bold"]!!)
                     }
-                    currentY += 26f
-                    drawBriefHeader(currentY)
                     currentY += 28f
+                    drawBriefHeader(currentY)
+                    currentY += 34f
                 }
 
                 if (index % 2 == 1) {
-                    val rowRect = RectF(36f, currentY - 12f, (pageWidth - 36).toFloat(), currentY + 14f)
+                    val rowRect = RectF(36f, currentY - 14f, (pageWidth - 36).toFloat(), currentY + 18f)
                     canvas.drawRect(rowRect, paints["zebra"]!!)
                 }
 
@@ -573,9 +573,9 @@ object PdfStatementGenerator {
                     canvas.drawText(formattedBalance, (pageWidth - 48).toFloat(), currentY, pPaint)
                 }
 
-                currentY += 14f
+                currentY += 18f
                 canvas.drawLine(36f, currentY, (pageWidth - 36).toFloat(), currentY, paints["border"]!!)
-                currentY += 14f
+                currentY += 18f
             }
         } else {
             // Detailed Master Mode: Each person with individual transactions
@@ -686,7 +686,7 @@ object PdfStatementGenerator {
                         }
 
                         if (itemIdx % 2 == 1) {
-                            val rowRect = RectF(36f, currentY - 12f, (pageWidth - 36).toFloat(), currentY + 14f)
+                            val rowRect = RectF(36f, currentY - 14f, (pageWidth - 36).toFloat(), currentY + 17f)
                             canvas.drawRect(rowRect, paints["zebra"]!!)
                         }
 
@@ -723,12 +723,12 @@ object PdfStatementGenerator {
                             canvas.drawText(amountStr, (pageWidth - 48).toFloat(), currentY, amtPaint)
                         }
 
-                        currentY += 14f
+                        currentY += 17f
                         canvas.drawLine(36f, currentY, (pageWidth - 36).toFloat(), currentY, paints["border"]!!)
-                        currentY += 14f
+                        currentY += 17f
                     }
                 }
-                currentY += 16f
+                currentY += 20f
             }
         }
 

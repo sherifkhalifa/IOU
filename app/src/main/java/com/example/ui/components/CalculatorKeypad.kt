@@ -5,25 +5,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +85,10 @@ fun CalculatorKeypad(
             "=" -> {
                 val evaluated = evaluateExpression(amountText)
                 onAmountChange(evaluated)
-                // Press equal in calculator means done and hide it!
+            }
+            "✓" -> {
+                val evaluated = evaluateExpression(amountText)
+                onAmountChange(evaluated)
                 onDone()
             }
             "+", "-", "×", "÷" -> {
@@ -104,6 +101,11 @@ fun CalculatorKeypad(
                 val lastToken = tokens.lastOrNull() ?: ""
                 if (!lastToken.contains(".")) {
                     onAmountChange(if (amountText.isEmpty()) "0." else "$amountText.")
+                }
+            }
+            "00" -> {
+                if (amountText.isNotEmpty() && amountText != "0") {
+                    onAmountChange(amountText + "00")
                 }
             }
             else -> {
@@ -121,81 +123,72 @@ fun CalculatorKeypad(
             .fillMaxWidth()
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
-        // Top Action Bar with Done and Close buttons
+        // Minimal header: Clean live value display on the left, dismiss button on the right
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (amountText.isNotBlank()) amountText else "0.00",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1
+            Text(
+                text = if (amountText.isNotBlank()) amountText else "0.00",
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1
+            )
+
+            IconButton(
+                onClick = {
+                    val evaluated = evaluateExpression(amountText)
+                    onAmountChange(evaluated)
+                    onDone()
+                },
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.KeyboardHide,
+                    contentDescription = "Hide calculator",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    onClick = onClose,
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Close", fontSize = 13.sp)
-                }
-
-                Button(
-                    onClick = {
-                        val evaluated = evaluateExpression(amountText)
-                        onAmountChange(evaluated)
-                        onDone()
-                    },
-                    modifier = Modifier.height(36.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = "Done", modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Done", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
             }
         }
 
+        // Clean 4-column balanced keypad with no bold frames
         val rows = listOf(
-            listOf("7", "8", "9", "÷"),
-            listOf("4", "5", "6", "×"),
-            listOf("1", "2", "3", "-"),
-            listOf("C", "0", ".", "+"),
-            listOf("⌫", "=")
+            listOf("C", "÷", "×", "⌫"),
+            listOf("7", "8", "9", "-"),
+            listOf("4", "5", "6", "+"),
+            listOf("1", "2", "3", "="),
+            listOf("00", "0", ".", "✓")
         )
 
         rows.forEach { row ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 3.dp),
+                    .padding(vertical = 2.5.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 row.forEach { label ->
+                    val isDone = label == "✓"
+                    val isClear = label == "C"
                     val isOperator = label in listOf("÷", "×", "-", "+", "=")
-                    val isAction = label in listOf("C", "⌫")
 
                     val bgColor = when {
-                        label == "=" -> MaterialTheme.colorScheme.primary
-                        isOperator -> MaterialTheme.colorScheme.primaryContainer
-                        isAction -> MaterialTheme.colorScheme.surfaceVariant
-                        else -> MaterialTheme.colorScheme.surface
+                        isDone -> MaterialTheme.colorScheme.primary
+                        isClear -> Color(0xFFFEE2E2)
+                        isOperator -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        label == "⌫" -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                     }
 
                     val textColor = when {
-                        label == "=" -> MaterialTheme.colorScheme.onPrimary
-                        isOperator -> MaterialTheme.colorScheme.onPrimaryContainer
-                        isAction -> MaterialTheme.colorScheme.onSurfaceVariant
+                        isDone -> Color.White
+                        isClear -> Color(0xFFDC2626)
+                        isOperator -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurface
                     }
 
@@ -203,20 +196,29 @@ fun CalculatorKeypad(
                         modifier = Modifier
                             .weight(1f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { onKeyClick(label) },
                         color = bgColor,
-                        shape = RoundedCornerShape(8.dp),
-                        tonalElevation = 2.dp,
-                        shadowElevation = 1.dp
+                        shape = RoundedCornerShape(10.dp),
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = label,
-                                fontSize = if (label == "=") 22.sp else 18.sp,
-                                fontWeight = if (isOperator || isAction) FontWeight.Bold else FontWeight.SemiBold,
-                                color = textColor
-                            )
+                            if (isDone) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = "Done",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = label,
+                                    fontSize = if (label.length > 1) 16.sp else 18.sp,
+                                    fontWeight = if (isOperator || isClear || isDone) FontWeight.Bold else FontWeight.Medium,
+                                    color = textColor
+                                )
+                            }
                         }
                     }
                 }
