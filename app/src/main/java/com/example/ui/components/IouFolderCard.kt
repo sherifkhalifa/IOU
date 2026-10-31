@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +65,7 @@ fun IouFolderCard(
     val isListMode = viewMode == ThemeHelper.VIEW_MODE_LIST
     val isSquareMode = viewMode == ThemeHelper.VIEW_MODE_SQUARE
     val primaryColor = MaterialTheme.colorScheme.primary
+    val focusManager = LocalFocusManager.current
 
     // 1. Square Mode (2-column grid layout)
     if (isSquareMode) {
@@ -72,8 +74,14 @@ fun IouFolderCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = onLongClick
+                    onClick = {
+                        focusManager.clearFocus()
+                        onClick()
+                    },
+                    onLongClick = {
+                        focusManager.clearFocus()
+                        onLongClick()
+                    }
                 ),
             shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
@@ -196,8 +204,14 @@ fun IouFolderCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
+                onClick = {
+                    focusManager.clearFocus()
+                    onClick()
+                },
+                onLongClick = {
+                    focusManager.clearFocus()
+                    onLongClick()
+                }
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {

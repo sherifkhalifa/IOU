@@ -130,6 +130,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -178,6 +179,7 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
 
@@ -1208,6 +1210,7 @@ fun HomeScreen(
                                                     isSelected = selectedFolderIds.contains(folder.id),
                                                     viewMode = viewMode,
                                                     onClick = {
+                                                        focusManager.clearFocus()
                                                         if (isMultiSelectMode) {
                                                             viewModel.toggleSelectFolder(folder.id)
                                                         } else {
@@ -1215,6 +1218,7 @@ fun HomeScreen(
                                                         }
                                                     },
                                                     onLongClick = {
+                                                        focusManager.clearFocus()
                                                         if (!isMultiSelectMode) {
                                                             viewModel.enterMultiSelectMode(initialFolderId = folder.id)
                                                         } else {
@@ -1236,6 +1240,7 @@ fun HomeScreen(
                                                     isSelected = selectedPersonIds.contains(summary.person.id),
                                                     swipeEnabled = swipeEnabled,
                                                     onClick = {
+                                                        focusManager.clearFocus()
                                                         if (isMultiSelectMode) {
                                                             viewModel.toggleSelectPerson(summary.person.id, index)
                                                         } else {
@@ -1246,6 +1251,7 @@ fun HomeScreen(
                                                         personToEditContact = summary.person
                                                     },
                                                     onLongClick = {
+                                                        focusManager.clearFocus()
                                                         if (!isMultiSelectMode) {
                                                             viewModel.enterMultiSelectMode(initialPersonId = summary.person.id, index = index)
                                                         } else {
@@ -1313,6 +1319,7 @@ fun HomeScreen(
                                                     isSelected = selectedFolderIds.contains(folder.id),
                                                     viewMode = viewMode,
                                                     onClick = {
+                                                        focusManager.clearFocus()
                                                         if (isMultiSelectMode) {
                                                             viewModel.toggleSelectFolder(folder.id)
                                                         } else {
@@ -1320,6 +1327,7 @@ fun HomeScreen(
                                                         }
                                                     },
                                                     onLongClick = {
+                                                        focusManager.clearFocus()
                                                         if (!isMultiSelectMode) {
                                                             viewModel.enterMultiSelectMode(initialFolderId = folder.id)
                                                         } else {
@@ -1341,6 +1349,7 @@ fun HomeScreen(
                                                     isSelected = selectedPersonIds.contains(summary.person.id),
                                                     swipeEnabled = swipeEnabled,
                                                     onClick = {
+                                                        focusManager.clearFocus()
                                                         if (isMultiSelectMode) {
                                                             viewModel.toggleSelectPerson(summary.person.id, index)
                                                         } else {
@@ -1351,6 +1360,7 @@ fun HomeScreen(
                                                         personToEditContact = summary.person
                                                     },
                                                     onLongClick = {
+                                                        focusManager.clearFocus()
                                                         if (!isMultiSelectMode) {
                                                             viewModel.enterMultiSelectMode(initialPersonId = summary.person.id, index = index)
                                                         } else {
@@ -1390,11 +1400,13 @@ fun HomeScreen(
                                         val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                                         val isSelected = tab2SelectedDebts.contains(debt.id)
 
-                                        Card(
+                                        Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
                                                 .combinedClickable(
                                                     onClick = {
+                                                        focusManager.clearFocus()
                                                         if (isMultiSelectMode) {
                                                             viewModel.toggleSelectDebt(debt.id)
                                                         } else {
@@ -1402,15 +1414,15 @@ fun HomeScreen(
                                                         }
                                                     },
                                                     onLongClick = {
+                                                        focusManager.clearFocus()
                                                         viewModel.toggleSelectDebt(debt.id)
                                                     }
                                                 ),
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
                                             border = null,
-                                            colors = CardDefaults.cardColors(
-                                                containerColor = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
-                                            ),
-                                            elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 0.dp else 0.5.dp)
+                                            tonalElevation = 0.dp,
+                                            shadowElevation = if (isSelected) 0.dp else 0.5.dp
                                         ) {
                                             Row(
                                                 modifier = Modifier

@@ -103,6 +103,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -136,6 +137,7 @@ fun ContactDetailScreen(
     onNavigateToSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
     val currency by viewModel.currency.collectAsState()
     val allFolders by viewModel.allFolders.collectAsState()
@@ -813,11 +815,13 @@ fun ContactDetailScreen(
                             }
                         ) {
                             // Large, easily visible Debt Card
-                            Card(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
                                     .combinedClickable(
                                         onClick = {
+                                            focusManager.clearFocus()
                                             if (isSelectionMode) {
                                                 val set = selectedDebtIds.toMutableSet()
                                                 if (set.contains(item.id)) set.remove(item.id) else set.add(item.id)
@@ -829,6 +833,7 @@ fun ContactDetailScreen(
                                             }
                                         },
                                         onLongClick = {
+                                            focusManager.clearFocus()
                                             if (!isSelectionMode) {
                                                 isSelectionMode = true
                                                 selectedDebtIds = setOf(item.id)
@@ -849,11 +854,10 @@ fun ContactDetailScreen(
                                         }
                                     ),
                                 shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
                                 border = null,
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
-                                ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
+                                tonalElevation = 0.dp,
+                                shadowElevation = if (isSelected) 0.dp else 0.5.dp
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     // Row 1: Note / Description + Amount Display
