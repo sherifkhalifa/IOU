@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +90,7 @@ fun IouContactCard(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
+                .focusProperties { canFocus = false }
                 .combinedClickable(
                     onClick = {
                         focusManager.clearFocus()
@@ -107,7 +109,7 @@ fun IouContactCard(
             },
             border = null,
             tonalElevation = 0.dp,
-            shadowElevation = 0.5.dp
+            shadowElevation = if (isSelected) 0.dp else 0.5.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-right icons: Circular Checkmark Badge (if selected) or Pin/Star
@@ -167,7 +169,10 @@ fun IouContactCard(
                             .size(64.dp)
                             .clip(CircleShape)
                             .background(avatarColor)
-                            .clickable(onClick = onAvatarClick),
+                            .focusProperties { canFocus = false }
+                            .then(
+                                if (!isSelected) Modifier.clickable(onClick = onAvatarClick) else Modifier
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -231,6 +236,7 @@ fun IouContactCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
+            .focusProperties { canFocus = false }
             .combinedClickable(
                 onClick = {
                     focusManager.clearFocus()
@@ -249,7 +255,7 @@ fun IouContactCard(
         },
         border = null,
         tonalElevation = 0.dp,
-        shadowElevation = 0.5.dp
+        shadowElevation = if (isSelected) 0.dp else 0.5.dp
     ) {
         Row(
             modifier = Modifier
@@ -269,7 +275,10 @@ fun IouContactCard(
                         .size(avatarSize)
                         .clip(CircleShape)
                         .background(if (isSelected) primaryColor else avatarColor)
-                        .clickable(onClick = onAvatarClick),
+                        .focusProperties { canFocus = false }
+                        .then(
+                            if (!isSelected) Modifier.clickable(onClick = onAvatarClick) else Modifier
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     if (isSelected) {

@@ -126,6 +126,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1255,7 +1256,7 @@ fun HomeScreen(
                                                         if (!isMultiSelectMode) {
                                                             viewModel.enterMultiSelectMode(initialPersonId = summary.person.id, index = index)
                                                         } else {
-                                                            viewModel.selectRange(index, summariesToDisplay)
+                                                            viewModel.toggleSelectPerson(summary.person.id, index)
                                                         }
                                                     },
                                                     onSwipeEdit = {
@@ -1364,7 +1365,7 @@ fun HomeScreen(
                                                         if (!isMultiSelectMode) {
                                                             viewModel.enterMultiSelectMode(initialPersonId = summary.person.id, index = index)
                                                         } else {
-                                                            viewModel.selectRange(index, summariesToDisplay)
+                                                            viewModel.toggleSelectPerson(summary.person.id, index)
                                                         }
                                                     },
                                                     onSwipeEdit = {
@@ -1404,6 +1405,7 @@ fun HomeScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(14.dp))
+                                                .focusProperties { canFocus = false }
                                                 .combinedClickable(
                                                     onClick = {
                                                         focusManager.clearFocus()
