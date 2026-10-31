@@ -153,6 +153,8 @@ import com.example.util.CurrencyHelper
 import com.example.util.FolderIcons
 import com.example.util.SyncStatus
 import com.example.util.ThemeHelper
+import com.example.util.IouStrings
+import com.example.util.str
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -378,7 +380,7 @@ fun HomeScreen(
                         },
                         title = {
                             Text(
-                                text = "$totalSelected selected",
+                                text = IouStrings.selectedCount(totalSelected),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
@@ -394,7 +396,7 @@ fun HomeScreen(
                                 if (selectedRecurring.isNotEmpty()) {
                                     ToolbarIconButton(
                                         icon = Icons.Default.EventBusy,
-                                        description = "Stop future recurring payments"
+                                        description = IouStrings.stopRecurringBatch()
                                     ) {
                                         showStopRecurringBatchConfirmDialog = true
                                     }
@@ -403,20 +405,20 @@ fun HomeScreen(
                                 if (selectedInactiveRecurring.isNotEmpty()) {
                                     ToolbarIconButton(
                                         icon = Icons.Default.PlayArrow,
-                                        description = "Resume recurring payments"
+                                        description = IouStrings.resumeRecurringBatch()
                                     ) {
                                         viewModel.resumeSelectedDebtsRecurrence()
                                     }
                                 }
                                 ToolbarIconButton(
                                     icon = Icons.Default.Delete,
-                                    description = "Delete selected debts"
+                                    description = IouStrings.deleteSelected()
                                 ) {
                                     showDeleteBatchConfirmDialog = true
                                 }
                                 ToolbarIconButton(
                                     icon = Icons.Default.SelectAll,
-                                    description = "Select all / Deselect all"
+                                    description = IouStrings.selectAll()
                                 ) {
                                     viewModel.selectAllDebts(displayedAllDebts.map { it.first.id })
                                 }
@@ -424,28 +426,28 @@ fun HomeScreen(
                                 // Move to folder (Scissors icon as requested)
                                 ToolbarIconButton(
                                     icon = Icons.Default.ContentCut,
-                                    description = "Move to folder (Cut)"
+                                    description = IouStrings.moveToFolder()
                                 ) {
                                     showBatchMoveFolderDialog = true
                                 }
                                 // Copy to folder
                                 ToolbarIconButton(
                                     icon = Icons.Default.ContentCopy,
-                                    description = "Copy to folder"
+                                    description = IouStrings.copyToFolder()
                                 ) {
                                     showBatchCopyFolderDialog = true
                                 }
                                 // Delete selected (with confirmation dialog!)
                                 ToolbarIconButton(
                                     icon = Icons.Default.Delete,
-                                    description = "Delete selected"
+                                    description = IouStrings.deleteSelected()
                                 ) {
                                     showDeleteBatchConfirmDialog = true
                                 }
                                 // Select All / Deselect All (includes folders)
                                 ToolbarIconButton(
                                     icon = Icons.Default.SelectAll,
-                                    description = "Select all / Deselect all"
+                                    description = IouStrings.selectAll()
                                 ) {
                                     val visibleFolderIds = if (currentTabOrdinal == 0 && currentFolderId == null) {
                                         allFolders.filter { !it.isArchived }.map { it.id }
@@ -541,7 +543,7 @@ fun HomeScreen(
                                         )
                                     } else {
                                         Text(
-                                            text = "IOU Ledger",
+                                            text = IouStrings.appTitle(),
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 18.sp,
@@ -564,7 +566,7 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = "Backup: $lastLocalBackupTime • Cloud: $lastWebDavSyncTime",
+                                        text = "${IouStrings.backupLabel()}: $lastLocalBackupTime • ${IouStrings.cloudLabel()}: $lastWebDavSyncTime",
                                         color = Color.White.copy(alpha = 0.95f),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
@@ -578,7 +580,7 @@ fun HomeScreen(
                             if (hasPendingUndo) {
                                 ToolbarIconButton(
                                     icon = Icons.Default.Undo,
-                                    description = "Undo last action"
+                                    description = IouStrings.undo()
                                 ) {
                                     viewModel.undo()
                                 }
@@ -586,7 +588,7 @@ fun HomeScreen(
                             if (hasPendingRedo) {
                                 ToolbarIconButton(
                                     icon = Icons.Default.Redo,
-                                    description = "Redo action"
+                                    description = IouStrings.redo()
                                 ) {
                                     viewModel.redo()
                                 }
@@ -594,7 +596,7 @@ fun HomeScreen(
 
                             ToolbarIconButton(
                                 icon = Icons.Default.Sync,
-                                description = "Sync now (Local Backup & Cloud)",
+                                description = IouStrings.syncNow(),
                                 iconModifier = Modifier.graphicsLayer {
                                     rotationZ = if (isSyncing) syncRotation else 0f
                                     scaleX = if (isSyncing) syncScale else 1f
@@ -606,14 +608,14 @@ fun HomeScreen(
 
                             ToolbarIconButton(
                                 icon = Icons.Default.Search,
-                                description = "Advanced Search"
+                                description = str("Search", "بحث", "Recherche", "Buscar", "Suchen")
                             ) {
                                 onNavigateToAdvancedSearch()
                             }
 
                             ToolbarIconButton(
                                 icon = Icons.Default.MoreVert,
-                                description = "More options"
+                                description = str("More", "المزيد", "Plus", "Más", "Mehr")
                             ) {
                                 showMenu = true
                             }
@@ -625,11 +627,11 @@ fun HomeScreen(
                                 DropdownMenuItem(
                                     text = {
                                         val modeName = when (viewMode) {
-                                            ThemeHelper.VIEW_MODE_LIST -> "List Mode"
-                                            ThemeHelper.VIEW_MODE_SQUARE -> "Square Grid Mode"
-                                            else -> "Dialer Modern Mode"
+                                            ThemeHelper.VIEW_MODE_LIST -> str("List", "قائمة", "Liste", "Lista", "Liste")
+                                            ThemeHelper.VIEW_MODE_SQUARE -> str("Square Grid", "شبكة مربعة", "Grille", "Cuadrícula", "Gitter")
+                                            else -> str("Modern Dialer", "عصري", "Moderne", "Moderno", "Modern")
                                         }
-                                        Text("Layout: $modeName (Tap to switch)")
+                                        Text(str("Layout: $modeName", "المظهر: $modeName", "Disposition : $modeName", "Diseño: $modeName", "Layout: $modeName"))
                                     },
                                     leadingIcon = {
                                         Icon(
@@ -647,7 +649,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Filter & Sort Records") },
+                                    text = { Text(IouStrings.filterAndSort()) },
                                     leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -655,7 +657,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Add Folder") },
+                                    text = { Text(IouStrings.addFolder()) },
                                     leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -664,7 +666,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Archived Items (${archivedPersons.size + archivedFolders.size})") },
+                                    text = { Text("${IouStrings.archivedTitle()} (${archivedPersons.size + archivedFolders.size})") },
                                     leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -672,7 +674,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Export All (PDF Report)") },
+                                    text = { Text(str("Export All (PDF Report)", "تصدير تقرير شامل (PDF)", "Exporter tout (PDF)", "Exportar todo (PDF)", "Alle exportieren (PDF)")) },
                                     leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -680,7 +682,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Recycle Bin (Trash)") },
+                                    text = { Text(IouStrings.recycleBinTitle()) },
                                     leadingIcon = { Icon(Icons.Default.DeleteSweep, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -688,7 +690,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Settings & Preferences") },
+                                    text = { Text(IouStrings.settings()) },
                                     leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                     onClick = {
                                         showMenu = false
@@ -740,7 +742,7 @@ fun HomeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "People",
+                                text = IouStrings.peopleTab(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = Color.White
@@ -756,7 +758,7 @@ fun HomeScreen(
                             onDismissRequest = { defaultTabMenuIndex = null }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Set as default tab") },
+                                text = { Text(str("Set as default tab", "تعيين كالتبويب الافتراضي", "Définir par défaut", "Establecer como predeterminado", "Als Standard festlegen")) },
                                 leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
                                 onClick = {
                                     viewModel.setDefaultStartTab(0)
@@ -788,7 +790,7 @@ fun HomeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Favorites",
+                                text = IouStrings.favoritesTab(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = Color.White
@@ -804,7 +806,7 @@ fun HomeScreen(
                             onDismissRequest = { defaultTabMenuIndex = null }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Set as default tab") },
+                                text = { Text(str("Set as default tab", "تعيين كالتبويب الافتراضي", "Définir par défaut", "Establecer como predeterminado", "Als Standard festlegen")) },
                                 leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
                                 onClick = {
                                     viewModel.setDefaultStartTab(1)
@@ -836,7 +838,7 @@ fun HomeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Debts",
+                                text = IouStrings.debtsTab(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = Color.White
@@ -883,28 +885,28 @@ fun HomeScreen(
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.ALL,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.ALL) },
-                            label = { Text("All Debts", fontWeight = if (debtSubFilter == DebtSubFilter.ALL) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
+                            label = { Text(str("All Debts", "كل المعاملات", "Toutes", "Todas", "Alle"), fontWeight = if (debtSubFilter == DebtSubFilter.ALL) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.ALL) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.THEY_OWE,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.THEY_OWE) },
-                            label = { Text("They Owe (+)", fontWeight = if (debtSubFilter == DebtSubFilter.THEY_OWE) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
+                            label = { Text(IouStrings.theyOwe(), fontWeight = if (debtSubFilter == DebtSubFilter.THEY_OWE) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.THEY_OWE) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.I_OWE,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.I_OWE) },
-                            label = { Text("I Owe (-)", fontWeight = if (debtSubFilter == DebtSubFilter.I_OWE) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
+                            label = { Text(IouStrings.iOwe(), fontWeight = if (debtSubFilter == DebtSubFilter.I_OWE) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.I_OWE) Color.White else Color.White.copy(alpha = 0.6f))
                         )
                         FilterChip(
                             selected = debtSubFilter == DebtSubFilter.RECURRING,
                             onClick = { viewModel.setDebtSubFilter(DebtSubFilter.RECURRING) },
-                            label = { Text("Recurring 🔁", fontWeight = if (debtSubFilter == DebtSubFilter.RECURRING) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
+                            label = { Text(str("Recurring 🔁", "دورية 🔁", "Récurrent 🔁", "Periódico 🔁", "Wiederkehrend 🔁"), fontWeight = if (debtSubFilter == DebtSubFilter.RECURRING) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false) },
                             colors = chipColors,
                             border = BorderStroke(1.dp, if (debtSubFilter == DebtSubFilter.RECURRING) Color.White else Color.White.copy(alpha = 0.6f))
                         )
@@ -923,7 +925,7 @@ fun HomeScreen(
                         showAddFavoriteDialog = true
                     },
                     icon = { Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFBBF24)) },
-                    text = { Text("Add Favorite", fontWeight = FontWeight.Bold) },
+                    text = { Text(str("Add Favorite", "إضافة للمفضلة", "Ajouter aux favoris", "Añadir a favoritos", "Zu Favoriten hinzufügen"), fontWeight = FontWeight.Bold) },
                     containerColor = primaryColor,
                     contentColor = Color.White,
                     shape = RoundedCornerShape(16.dp)
@@ -937,7 +939,7 @@ fun HomeScreen(
                         onNavigateToAddPerson()
                     },
                     icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
-                    text = { Text("Add Person", fontWeight = FontWeight.Bold) },
+                    text = { Text(IouStrings.addPerson(), fontWeight = FontWeight.Bold) },
                     containerColor = primaryColor,
                     contentColor = Color.White,
                     shape = RoundedCornerShape(16.dp)
@@ -974,7 +976,7 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Net Balance", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
+                                    Text(IouStrings.netBalance(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
                                     val netSign = if (totals.netBalance > 0) "+" else if (totals.netBalance < 0) "-" else ""
                                     Text(
                                         text = "$netSign${CurrencyHelper.formatAmount(abs(totals.netBalance), currency)}",
@@ -989,7 +991,7 @@ fun HomeScreen(
                                     color = if (totals.netBalance > 0) Color(0xFFDCFCE7) else if (totals.netBalance < 0) Color(0xFFFFE4E6) else MaterialTheme.colorScheme.surface
                                 ) {
                                     Text(
-                                        text = if (totals.netBalance > 0) "They Owe You" else if (totals.netBalance < 0) "You Owe Them" else "Settled",
+                                        text = if (totals.netBalance > 0) str("They Owe You", "ليك عندهم", "On vous doit", "Te deben", "Sie schulden dir") else if (totals.netBalance < 0) str("You Owe Them", "عليك ليهم", "Vous leur devez", "Les debes", "Du schuldest ihnen") else IouStrings.settled(),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
@@ -1008,7 +1010,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Total They Owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(IouStrings.totalTheyOwe(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
                                         text = "+${CurrencyHelper.formatAmount(totals.totalTheyOwe, currency)}",
                                         fontSize = 14.sp,
@@ -1018,7 +1020,7 @@ fun HomeScreen(
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Total You Owe", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(IouStrings.totalIOwe(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
                                         text = "-${CurrencyHelper.formatAmount(totals.totalIOwe, currency)}",
                                         fontSize = 14.sp,
@@ -1149,7 +1151,7 @@ fun HomeScreen(
                             if (listItems.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = if (pageTabOrdinal == 1) "No favorite contacts yet. Star or pin contacts to see them here." else "No contacts or folders yet. Tap 'Add Person' or use Menu > 'Add Folder' to start.",
+                                        text = if (pageTabOrdinal == 1) str("No favorite contacts yet. Star or pin contacts to see them here.", "لا توجد عناصر بالمفضلة بعد. قم بتمييز أي شخص أو تثبيته ليظهر هنا.", "Aucun favori pour le moment.", "No hay contactos favoritos aún.", "Noch keine Favoriten vorhanden.") else str("No contacts or folders yet. Tap 'Add Person' or use Menu > 'Add Folder' to start.", "لا يوجد أشخاص أو مجلدات بعد. اضغط 'إضافة شخص' للبدء.", "Aucun contact ou dossier.", "No hay contactos o carpetas aún.", "Noch keine Kontakte oder Ordner."),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(24.dp)
                                     )
@@ -1372,7 +1374,7 @@ fun HomeScreen(
                             // Debts Tab
                             if (displayedAllDebts.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("No debts recorded yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(IouStrings.noDebtsFound(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             } else {
                                 LazyColumn(

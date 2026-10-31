@@ -58,6 +58,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.util.IouStrings
+import com.example.util.str
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -279,7 +281,7 @@ fun AddPersonScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add Contact", fontWeight = FontWeight.Bold) },
+                title = { Text(IouStrings.addPerson(), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -348,7 +350,7 @@ fun AddPersonScreen(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Import from Phonebook Contacts")
+                Text(IouStrings.importFromPhonebook())
             }
 
             // Name Field
@@ -358,7 +360,7 @@ fun AddPersonScreen(
                     name = it
                     errorMessage = null
                 },
-                label = { Text("Contact Name *") },
+                label = { Text(IouStrings.contactName()) },
                 placeholder = { Text("e.g. John Doe") },
                 leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth(),
@@ -373,7 +375,7 @@ fun AddPersonScreen(
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
-                label = { Text("Phone Number") },
+                label = { Text(IouStrings.phoneNumber()) },
                 placeholder = { Text("e.g. +1 555-0123") },
                 leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth(),
@@ -386,7 +388,7 @@ fun AddPersonScreen(
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes / Details (Optional)") },
+                label = { Text(IouStrings.notesDetails()) },
                 placeholder = { Text("e.g. Friend from university") },
                 leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
                 modifier = Modifier.fillMaxWidth(),
@@ -468,7 +470,7 @@ fun AddPersonScreen(
             ) {
                 Icon(Icons.Default.Check, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Save Contact", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(IouStrings.saveContact(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

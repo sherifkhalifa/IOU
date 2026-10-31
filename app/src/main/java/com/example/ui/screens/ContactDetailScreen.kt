@@ -117,6 +117,8 @@ import com.example.ui.components.DebtDetailViewDialog
 import com.example.ui.components.EditContactDialog
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
+import com.example.util.IouStrings
+import com.example.util.str
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -285,7 +287,7 @@ fun ContactDetailScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = "${selectedDebtIds.size} selected",
+                            text = IouStrings.selectedCount(selectedDebtIds.size),
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
                             fontSize = 17.sp,
@@ -307,7 +309,7 @@ fun ContactDetailScreen(
                         // Select All / Deselect All
                         ToolbarIconButton(
                             icon = Icons.Default.SelectAll,
-                            description = "Select All / Deselect All"
+                            description = IouStrings.selectAll()
                         ) {
                             if (selectedDebtIds.size == filteredDisplayItems.size) {
                                 selectedDebtIds = emptySet()
@@ -321,7 +323,7 @@ fun ContactDetailScreen(
                         if (selectedRecurring.isNotEmpty()) {
                             ToolbarIconButton(
                                 icon = Icons.Default.EventBusy,
-                                description = "Stop future recurring payments"
+                                description = IouStrings.stopRecurringBatch()
                             ) {
                                 showStopRecurringBatchDialog = true
                             }
@@ -332,7 +334,7 @@ fun ContactDetailScreen(
                         if (selectedStoppedRecurring.isNotEmpty()) {
                             ToolbarIconButton(
                                 icon = Icons.Default.PlayArrow,
-                                description = "Resume recurring payments"
+                                description = IouStrings.resumeRecurringBatch()
                             ) {
                                 showResumeRecurringBatchDialog = true
                             }
@@ -341,7 +343,7 @@ fun ContactDetailScreen(
                         // Delete selected debts with confirmation
                         ToolbarIconButton(
                             icon = Icons.Default.Delete,
-                            description = "Delete selected debts"
+                            description = IouStrings.deleteSelected()
                         ) {
                             if (selectedDebtIds.isNotEmpty()) {
                                 showDeleteBatchDebtsDialog = true
@@ -419,24 +421,24 @@ fun ContactDetailScreen(
                     // Search button at top in every contact (searches debts only!)
                     ToolbarIconButton(
                         icon = if (isSearchActive) Icons.Default.Clear else Icons.Default.Search,
-                        description = "Search debts inside this contact"
+                        description = str("Search debts", "بحث في المعاملات", "Rechercher", "Buscar", "Suchen")
                     ) {
                         isSearchActive = !isSearchActive
                         if (!isSearchActive) searchQuery = ""
                     }
 
                     // Filter & Sort
-                    ToolbarIconButton(icon = Icons.Default.FilterList, description = "Filter & Sort debts") {
+                    ToolbarIconButton(icon = Icons.Default.FilterList, description = IouStrings.filterAndSort()) {
                         showFilterSortDialog = true
                     }
 
                     // PDF Statement
-                    ToolbarIconButton(icon = Icons.Default.PictureAsPdf, description = "Export PDF Statement") {
+                    ToolbarIconButton(icon = Icons.Default.PictureAsPdf, description = IouStrings.exportPdfStatement()) {
                         showPdfDialog = true
                     }
 
                     // 3-Dots Menu
-                    ToolbarIconButton(icon = Icons.Default.MoreVert, description = "More options") {
+                    ToolbarIconButton(icon = Icons.Default.MoreVert, description = str("More", "المزيد", "Plus", "Más", "Mehr")) {
                         showMenu = true
                     }
 
@@ -445,7 +447,7 @@ fun ContactDetailScreen(
                         onDismissRequest = { showMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Edit Contact Details") },
+                            text = { Text(str("Edit Contact Details", "تعديل بيانات الشخص", "Modifier les coordonnées", "Editar datos del contacto", "Kontaktdetails bearbeiten")) },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
                             onClick = {
                                 showMenu = false
@@ -453,7 +455,7 @@ fun ContactDetailScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Record Partial Payment") },
+                            text = { Text(IouStrings.recordPayment()) },
                             leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null) },
                             onClick = {
                                 showMenu = false
@@ -461,7 +463,7 @@ fun ContactDetailScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Settle All Debts (Zero Balance)") },
+                            text = { Text(str("Settle All Debts (Zero Balance)", "تصفية كل الحسابات (تصفير)", "Tout solder (Solde nul)", "Saldar todas las deudas", "Alle Schulden begleichen")) },
                             leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null) },
                             onClick = {
                                 showMenu = false
@@ -469,15 +471,7 @@ fun ContactDetailScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Separate Partial Payments") },
-                            leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                viewModel.separatePayments(contactId)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Select Multiple Debts") },
+                            text = { Text(str("Select Multiple Debts", "تحديد معاملات متعددة", "Sélectionner plusieurs", "Seleccionar varias deudas", "Mehrere Schulden auswählen")) },
                             leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
                             onClick = {
                                 showMenu = false
@@ -485,7 +479,7 @@ fun ContactDetailScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Export PDF Statement") },
+                            text = { Text(IouStrings.exportPdfStatement()) },
                             leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
                             onClick = {
                                 showMenu = false
@@ -493,7 +487,7 @@ fun ContactDetailScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Settings & Themes") },
+                            text = { Text(IouStrings.settings()) },
                             leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
                             onClick = {
                                 showMenu = false
@@ -558,7 +552,7 @@ fun ContactDetailScreen(
                         onNavigateToAddDebt(contactId)
                     },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("Add Debt", fontWeight = FontWeight.Bold) },
+                    text = { Text(IouStrings.addDebt(), fontWeight = FontWeight.Bold) },
                     containerColor = primaryColor,
                     contentColor = Color.White,
                     shape = RoundedCornerShape(16.dp)
@@ -581,7 +575,7 @@ fun ContactDetailScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search debts by note or amount...") },
+                        placeholder = { Text(str("Search debts by note or amount...", "بحث في المعاملات بالبيان أو المبلغ...", "Rechercher par note ou montant...", "Buscar por nota o importe...", "Nach Notiz oder Betrag suchen...")) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
@@ -615,7 +609,7 @@ fun ContactDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("NET BALANCE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(IouStrings.netBalance().uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val net = summary?.netBalance ?: 0.0
                             val balanceText = summary?.formatBalancesSummary(currency) ?: "0.00 ${currency.symbol}"
                             Text(
@@ -628,7 +622,7 @@ fun ContactDetailScreen(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = if (isBreakdownExpanded) "Hide Details" else "View Details",
+                                text = if (isBreakdownExpanded) str("Hide Details", "إخفاء التفاصيل", "Masquer", "Ocultar", "Ausblenden") else str("View Details", "عرض التفاصيل", "Détails", "Ver detalles", "Details anzeigen"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -662,7 +656,7 @@ fun ContactDetailScreen(
                                         .padding(vertical = 3.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Total Given / Owed to you:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(str("Total Given / Owed to you:", "إجمالي اللي سلفته / اللي ليك:", "Total prêté / dû :", "Total prestado / debido:", "Gesamt verliehen / geschuldet:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("+${CurrencyHelper.formatAmount(sent, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A))
                                 }
                                 Row(
@@ -671,7 +665,7 @@ fun ContactDetailScreen(
                                         .padding(vertical = 3.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Total Received / Paid back:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(str("Total Received / Paid back:", "إجمالي المستلم / المسدد:", "Total reçu / remboursé :", "Total recibido / pagado:", "Gesamt erhalten / zurückgezahlt:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("-${CurrencyHelper.formatAmount(recv, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
                                 }
                             }

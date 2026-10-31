@@ -107,6 +107,8 @@ import com.example.util.GoogleDriveSyncHelper
 import com.example.util.SqliteBackupHelper
 import com.example.util.ThemeHelper
 import com.example.util.WebDavSyncHelper
+import com.example.util.IouStrings
+import com.example.util.str
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -130,6 +132,7 @@ fun SettingsScreen(
     val showBalanceSummary by viewModel.showBalanceSummary.collectAsState()
     val currentThemeOption by viewModel.themeOption.collectAsState()
     val currentViewMode by viewModel.viewMode.collectAsState()
+    val appLanguage by viewModel.appLanguage.collectAsState()
 
     // State toggles
     var darkModeSetting by remember { mutableStateOf(ThemeHelper.getDarkMode(context)) }
@@ -203,7 +206,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings & Preferences", fontWeight = FontWeight.Bold) },
+                title = { Text(IouStrings.settingsTitle(), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -238,11 +241,11 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(imageVector = Icons.Default.Palette, contentDescription = null, tint = currentThemeOption.primaryColor)
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Themes & Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(str("Themes & Appearance", "المظهر والألوان", "Thèmes & Apparence", "Temas y Apariencia", "Designs & Erscheinungsbild"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("App Accent Color", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(IouStrings.appThemeColor(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
 
                     // Theme Color Swatches
@@ -294,14 +297,18 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text("Dark Mode", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(str("Dark Mode", "الوضع الليلي", "Mode sombre", "Modo oscuro", "Dunkelmodus"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("LIGHT" to "Light", "DARK" to "Dark", "SYSTEM" to "System").forEach { (mode, label) ->
+                        listOf(
+                            "LIGHT" to str("Light", "فاتح", "Clair", "Claro", "Hell"),
+                            "DARK" to str("Dark", "داكن", "Sombre", "Oscuro", "Dunkel"),
+                            "SYSTEM" to str("System", "تلقائي", "Système", "Sistema", "System")
+                        ).forEach { (mode, label) ->
                             FilterChip(
                                 selected = darkModeSetting == mode,
                                 onClick = {
@@ -314,7 +321,7 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Default Contact View", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(str("Default Contact View", "طريقة العرض الافتراضية", "Vue par défaut", "Vista predeterminada", "Standard-Kontaktansicht"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
 
                     FlowRow(
@@ -325,23 +332,23 @@ fun SettingsScreen(
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_DIALER,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_DIALER) },
-                            label = { Text("Dialer Modern", maxLines = 1, softWrap = false) }
+                            label = { Text(str("Dialer Modern", "حديث (هاتف)", "Moderne", "Moderno", "Modern"), maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_LIST,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_LIST) },
-                            label = { Text("List View", maxLines = 1, softWrap = false) }
+                            label = { Text(str("List View", "قائمة", "Liste", "Lista", "Liste"), maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentViewMode == ThemeHelper.VIEW_MODE_SQUARE,
                             onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_SQUARE) },
-                            label = { Text("Square Grid", maxLines = 1, softWrap = false) },
+                            label = { Text(str("Square Grid", "شبكة مربعة", "Grille carrée", "Cuadrícula", "Gitter"), maxLines = 1, softWrap = false) },
                             leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Default Start Tab", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(IouStrings.defaultStartTabLabel(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
 
                     val defaultStartTab by viewModel.defaultStartTab.collectAsState()
@@ -353,23 +360,23 @@ fun SettingsScreen(
                         FilterChip(
                             selected = defaultStartTab == 0,
                             onClick = { viewModel.setDefaultStartTab(0) },
-                            label = { Text("People (Default)", maxLines = 1, softWrap = false) }
+                            label = { Text(str("People (Default)", "الناس (افتراضي)", "Personnes (Défaut)", "Personas (Por defecto)", "Personen (Standard)"), maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = defaultStartTab == 1,
                             onClick = { viewModel.setDefaultStartTab(1) },
-                            label = { Text("Favorites", maxLines = 1, softWrap = false) }
+                            label = { Text(IouStrings.favoritesTab(), maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = defaultStartTab == 2,
                             onClick = { viewModel.setDefaultStartTab(2) },
-                            label = { Text("Debts", maxLines = 1, softWrap = false) }
+                            label = { Text(IouStrings.debtsTab(), maxLines = 1, softWrap = false) }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Folder Position in List", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text("Choose where folders appear relative to contacts", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(str("Folder Position in List", "موضع المجلدات في القائمة", "Position des dossiers", "Posición de carpetas", "Ordnerposition"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(str("Choose where folders appear relative to contacts", "حدد أين تظهر المجلدات بالنسبة للأسماء", "Choisissez où apparaissent les dossiers", "Elija dónde aparecen las carpetas", "Wählen Sie die Position von Ordnern"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(4.dp))
 
                     val currentFolderPosition by viewModel.folderPosition.collectAsState()
@@ -381,41 +388,44 @@ fun SettingsScreen(
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_AFTER_PINNED,
                             onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_AFTER_PINNED) },
-                            label = { Text("After Pinned", maxLines = 1, softWrap = false) }
+                            label = { Text(str("After Pinned", "بعد المثبت", "Après épinglés", "Tras fijados", "Nach Angehefteten"), maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_VERY_TOP,
                             onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_VERY_TOP) },
-                            label = { Text("At Very Top", maxLines = 1, softWrap = false) }
+                            label = { Text(str("At Very Top", "في أعلى القائمة", "Tout en haut", "En la parte superior", "Ganz oben"), maxLines = 1, softWrap = false) }
                         )
                         FilterChip(
                             selected = currentFolderPosition == ThemeHelper.FOLDER_POS_MIXED,
                             onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_MIXED) },
-                            label = { Text("Mixed", maxLines = 1, softWrap = false) }
+                            label = { Text(str("Mixed", "مدمجة أبجدياً", "Mixte", "Mezclado", "Gemischt"), maxLines = 1, softWrap = false) }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("App Language", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text("Select interface display language and text direction", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(IouStrings.languageAndDirection(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(IouStrings.languageSelectDesc(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    val appLanguage by viewModel.appLanguage.collectAsState()
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        FilterChip(
-                            selected = appLanguage == "en",
-                            onClick = { viewModel.setAppLanguage("en") },
-                            label = { Text("English", maxLines = 1, softWrap = false) }
-                        )
-                        FilterChip(
-                            selected = appLanguage == "ar",
-                            onClick = { viewModel.setAppLanguage("ar") },
-                            label = { Text("العربية (Arabic)", maxLines = 1, softWrap = false) }
-                        )
+                        IouStrings.SUPPORTED_LANGUAGES.forEach { lang ->
+                            FilterChip(
+                                selected = appLanguage == lang.code,
+                                onClick = { viewModel.setAppLanguage(lang.code) },
+                                label = {
+                                    Text(
+                                        text = "${lang.nativeName} (${lang.displayName})",
+                                        fontWeight = if (appLanguage == lang.code) FontWeight.Bold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -428,8 +438,8 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Swipe Actions on Cards", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Swipe right to edit, swipe left to delete with confirmation", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(str("Swipe Actions on Cards", "السحب السريع على البطاقات", "Glisser sur les cartes", "Deslizar tarjetas", "Wischaktionen"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(str("Swipe right to edit, swipe left to delete with confirmation", "اسحب يميناً للتعديل ويساراً للحذف بعد التأكيد", "Glisser à droite pour modifier, à gauche pour supprimer", "Desliza a la derecha para editar, a la izquierda para eliminar", "Nach rechts wischen zum Bearbeiten, nach links zum Löschen"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = swipeActionsEnabled,
@@ -458,7 +468,7 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(imageVector = Icons.Default.Security, contentDescription = null, tint = Color(0xFF0284C7))
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Security & App Lock", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(str("Security & App Lock", "الأمان وقفل التطبيق", "Sécurité & Verrouillage", "Seguridad y Bloqueo", "Sicherheit & App-Sperre"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         Switch(
                             checked = isAppLockEnabled,
@@ -466,7 +476,7 @@ fun SettingsScreen(
                                 isAppLockEnabled = enabled
                                 ThemeHelper.setAppLockEnabled(context, enabled)
                                 if (enabled) {
-                                    Toast.makeText(context, "App lock enabled with PIN: ${ThemeHelper.getAppLockPin(context)}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "${IouStrings.get(appLanguage, "App lock enabled with PIN", "تم تفعيل القفل برمز", "Verrouillage activé avec code", "Bloqueo activado con PIN", "Sperre aktiviert mit PIN")}: ${ThemeHelper.getAppLockPin(context)}", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         )
@@ -474,7 +484,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Protect your financial ledger. Unlocks immediately when you enter the correct 4-digit PIN on the screen without pressing OK.",
+                        text = str("Protect your financial ledger. Unlocks immediately when you enter the correct 4-digit PIN on the screen without pressing OK.", "حماية دفتر حساباتك. يفتح فور إدخال الرمز المكون من 4 أرقام بدون الحاجة للضغط على زر تأكيد.", "Protégez votre grand livre financier. Se déverrouille dès la saisie du code à 4 chiffres.", "Protege tu libro de deudas. Se desbloquea al instante tras marcar el PIN de 4 dígitos.", "Schützen Sie Ihre Finanzdaten. Entsperrt sofort nach Eingabe der 4-stelligen PIN."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -491,11 +501,11 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column {
-                                    Text("Change 4-Digit PIN", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text("Current PIN: ••••", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(str("Change 4-Digit PIN", "تغيير رمز PIN المكون من 4 أرقام", "Changer le code PIN", "Cambiar PIN de 4 dígitos", "4-stellige PIN ändern"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(str("Current PIN: ••••", "الرمز الحالي: ••••", "Code actuel: ••••", "PIN actual: ••••", "Aktuelle PIN: ••••"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 OutlinedButton(onClick = { showPinSetupDialog = true }) {
-                                    Text("Change PIN")
+                                    Text(str("Change PIN", "تغيير الرمز", "Changer le code", "Cambiar PIN", "PIN ändern"))
                                 }
                             }
 
@@ -509,7 +519,7 @@ fun SettingsScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(imageVector = Icons.Default.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Biometric Unlock", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(str("Biometric Unlock", "فتح ببصمة الإصبع", "Déverrouillage biométrique", "Desbloqueo biométrico", "Biometrische Entsperrung"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 }
                                 Switch(
                                     checked = isBiometricEnabled,
@@ -526,7 +536,6 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // ==========================================
             // ==========================================
             // 3. WEBDAV CLOUD SYNC (OPTIONAL)
             // ==========================================
@@ -546,13 +555,13 @@ fun SettingsScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("WebDAV Cloud Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Cloud-Sync"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                                     ) {
-                                        Text("Optional", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(str("Optional", "اختياري", "Facultatif", "Opcional", "Optional"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -562,15 +571,19 @@ fun SettingsScreen(
                             checked = webDavEnabled,
                             onCheckedChange = { enabled ->
                                 webDavEnabled = enabled
-                                WebDavSyncHelper.setWebDavEnabled(context, enabled)
-                                Toast.makeText(context, if (enabled) "WebDAV sync enabled" else "WebDAV sync disabled", Toast.LENGTH_SHORT).show()
+                                val msg = if (enabled) {
+                                    IouStrings.get(appLanguage, "WebDAV sync enabled", "تم تفعيل مزامنة WebDAV", "Synchronisation WebDAV activée", "Sincronización WebDAV activada", "WebDAV-Sync aktiviert")
+                                } else {
+                                    IouStrings.get(appLanguage, "WebDAV sync disabled", "تم تعطيل مزامنة WebDAV", "Synchronisation WebDAV désactivée", "Sincronización WebDAV desactivada", "WebDAV-Sync deaktiviert")
+                                }
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                             }
                         )
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Sync backups to Nextcloud, ownCloud, or any WebDAV host without heavy SDKs. Disabled by default; primary sync remains local.",
+                        text = str("Sync backups to Nextcloud, ownCloud, or any WebDAV host without heavy SDKs. Disabled by default; primary sync remains local.", "مزامنة النسخ مع Nextcloud أو ownCloud أو أي خادم WebDAV. معطل افتراضياً والمزامنة الأساسية محلية.", "Synchronisez les sauvegardes vers Nextcloud, ownCloud ou un hôte WebDAV. Désactivé par défaut.", "Sincroniza copias de seguridad con Nextcloud, ownCloud o WebDAV. Desactivado por defecto.", "Backups mit Nextcloud, ownCloud oder WebDAV synchronisieren. Standardmäßig deaktiviert."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -585,13 +598,13 @@ fun SettingsScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Backup, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Last Local Backup: $lastLocalBackupTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text("${str("Last Local Backup", "آخر نسخ محلي", "Dernière sauvegarde locale", "Última copia local", "Letzte lokale Sicherung")}: $lastLocalBackupTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
                             Spacer(modifier = Modifier.height(3.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Last Cloud Sync: $lastWebDavSyncTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text("${str("Last Cloud Sync", "آخر مزامنة سحابية", "Dernière synchronisation cloud", "Última sincronización en la nube", "Letzter Cloud-Sync")}: $lastWebDavSyncTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     }
@@ -604,7 +617,7 @@ fun SettingsScreen(
                                     webDavUrl = it
                                     WebDavSyncHelper.setServerUrl(context, it)
                                 },
-                                label = { Text("Server URL (Nextcloud / WebDAV)") },
+                                label = { Text(str("Server URL (Nextcloud / WebDAV)", "رابط الخادم (Nextcloud / WebDAV)", "URL du serveur (Nextcloud / WebDAV)", "URL del servidor (Nextcloud / WebDAV)", "Server-URL (Nextcloud / WebDAV)")) },
                                 placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -618,7 +631,7 @@ fun SettingsScreen(
                                     webDavUser = it
                                     WebDavSyncHelper.setUsername(context, it)
                                 },
-                                label = { Text("Username") },
+                                label = { Text(str("Username", "اسم المستخدم", "Nom d'utilisateur", "Usuario", "Benutzername")) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -631,7 +644,7 @@ fun SettingsScreen(
                                     webDavPass = it
                                     WebDavSyncHelper.setPassword(context, it)
                                 },
-                                label = { Text("App Password / Token") },
+                                label = { Text(str("App Password / Token", "كلمة سر التطبيق / الرمز", "Mot de passe de l'application / Jeton", "Contraseña de aplicación / Token", "App-Passwort / Token")) },
                                 singleLine = true,
                                 visualTransformation = if (webDavPassVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
                                 trailingIcon = {
@@ -653,7 +666,7 @@ fun SettingsScreen(
                                     webDavFolder = it
                                     WebDavSyncHelper.setRemoteFolder(context, it)
                                 },
-                                label = { Text("Remote Folder") },
+                                label = { Text(str("Remote Folder", "المجلد على الخادم", "Dossier distant", "Carpeta remota", "Remote-Ordner")) },
                                 placeholder = { Text("IOU_Backups") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
@@ -690,7 +703,7 @@ fun SettingsScreen(
                                     enabled = !isTestingWebDav
                                 ) {
                                     Text(
-                                        if (isTestingWebDav) "Testing..." else "Test Connection",
+                                        if (isTestingWebDav) str("Testing...", "جارٍ الاختبار...", "Test en cours...", "Probando...", "Testen...") else IouStrings.testConnection(),
                                         fontSize = 11.5.sp,
                                         maxLines = 1,
                                         softWrap = false
@@ -708,7 +721,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Sync to WebDAV", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                    Text(IouStrings.syncWebDav(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -735,20 +748,20 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(imageVector = Icons.Default.Backup, contentDescription = null, tint = Color(0xFF0D9488))
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Local Storage Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(str("Local Storage Backup", "النسخ الاحتياطي المحلي", "Sauvegarde locale", "Copia de seguridad local", "Lokale Sicherung"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFF0D9488).copy(alpha = 0.15f)
                             ) {
-                                Text("Default", modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                                Text(str("Default", "افتراضي", "Par défaut", "Predeterminado", "Standard"), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Full SQLite ledger snapshots stored in your accessible public documents directory.",
+                        text = str("Full SQLite ledger snapshots stored in your accessible public documents directory.", "نسخ كاملة من قاعدة بيانات المعاملات تُحفظ في مجلد المستندات الخاص بك.", "Sauvegardes SQLite complètes enregistrées dans votre dossier Documents.", "Copias completas de la base SQLite guardadas en Documentos.", "Vollständige SQLite-Backups im Dokumentenordner gespeichert."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -767,7 +780,7 @@ fun SettingsScreen(
                                 Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column {
-                                    Text("Current Folder", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(str("Current Folder", "المجلد الحالي", "Dossier actuel", "Carpeta actual", "Aktueller Ordner"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(currentBackupFolderDisplay, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                             }
@@ -788,7 +801,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Change Folder", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                    Text(IouStrings.changeFolder(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                                 }
 
                                 Button(
@@ -802,7 +815,7 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Open Folder", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                    Text(IouStrings.openFolder(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -811,14 +824,19 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Retention Limit: Maximum Backups (Default: 3)
-                    Text("Maximum Retained Backups", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(IouStrings.maxRetainedBackups(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf(3 to "3 (Default)", 5 to "5 Backups", 10 to "10 Backups", 0 to "Unlimited").forEach { (count, label) ->
+                        listOf(
+                            3 to str("3 (Default)", "3 (افتراضي)", "3 (Défaut)", "3 (Por defecto)", "3 (Standard)"),
+                            5 to str("5 Backups", "5 نسخ", "5 sauvegardes", "5 copias", "5 Backups"),
+                            10 to str("10 Backups", "10 نسخ", "10 sauvegardes", "10 copias", "10 Backups"),
+                            0 to str("Unlimited", "غير محدود", "Illimité", "Ilimitado", "Unbegrenzt")
+                        ).forEach { (count, label) ->
                             FilterChip(
                                 selected = maxRetainedBackups == count,
                                 onClick = { viewModel.setMaxRetainedBackups(count) },
@@ -830,7 +848,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Auto Backup Frequency
-                    Text("Auto Backup Frequency", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(IouStrings.autoBackupFrequency(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(4.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
@@ -838,11 +856,11 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf(
-                            "DAILY_AND_APP_OPEN" to "Everyday & App Start",
-                            "APP_OPEN" to "On App Open",
-                            "EVERYDAY" to "Everyday",
-                            "12_HOURS" to "Every 12 Hours",
-                            "MANUAL" to "Manual Only"
+                            "DAILY_AND_APP_OPEN" to str("Everyday & App Start", "يومياً وعند فتح التطبيق", "Tous les jours & au démarrage", "Diario y al abrir", "Täglich & beim App-Start"),
+                            "APP_OPEN" to IouStrings.onAppOpen(),
+                            "EVERYDAY" to IouStrings.everyday(),
+                            "12_HOURS" to IouStrings.every12Hours(),
+                            "MANUAL" to str("Manual Only", "يدوي فقط", "Manuel uniquement", "Solo manual", "Nur manuell")
                         ).forEach { (freqKey, label) ->
                             FilterChip(
                                 selected = syncFrequency == freqKey,
@@ -878,8 +896,8 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Column {
-                                Text("Include App Settings in Backup", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("Backs up themes, currency, view styles & preferences alongside debts.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(str("Include App Settings in Backup", "تضمين إعدادات التطبيق في النسخ", "Inclure les paramètres dans la sauvegarde", "Incluir ajustes en la copia", "App-Einstellungen in Sicherung einschließen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(str("Backs up themes, currency, view styles & preferences alongside debts.", "يحفظ المظهر، العملة، شكل القوائم والتفضيلات مع المعاملات.", "Sauvegarde les thèmes, devises, styles d'affichage et préférences.", "Guarda temas, moneda, estilos de vista y preferencias.", "Sichert Designs, Währung, Ansichten und Einstellungen."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -902,7 +920,7 @@ fun SettingsScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Backup Now", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                            Text(IouStrings.backupNow(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
 
                         OutlinedButton(
@@ -921,13 +939,13 @@ fun SettingsScreen(
                         ) {
                             Icon(imageVector = Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Restore File", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                            Text(IouStrings.restoreFile(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Retained Local Backups (${localBackups.size}/${if (maxRetainedBackups > 0) maxRetainedBackups.toString() else "∞"}):",
+                        text = "${str("Retained Local Backups", "النسخ المحلية المحفوظة", "Sauvegardes locales conservées", "Copias locales conservadas", "Behaltene lokale Sicherungen")} (${localBackups.size}/${if (maxRetainedBackups > 0) maxRetainedBackups.toString() else "∞"}):",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -936,7 +954,7 @@ fun SettingsScreen(
 
                     if (localBackups.isEmpty()) {
                         Text(
-                            text = "No local backup files created yet. Tap 'Backup Now' above.",
+                            text = str("No local backup files created yet. Tap 'Backup Now' above.", "لم يتم إنشاء أي نسخ احتياطية محلية بعد. اضغط 'نسخ احتياطي الآن' أعلاه.", "Aucune sauvegarde locale créée. Appuyez sur 'Sauvegarder'.", "No se han creado copias de seguridad. Pulsa 'Hacer copia'.", "Noch keine Backups erstellt. Tippen Sie oben auf 'Jetzt sichern'."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -993,7 +1011,7 @@ fun SettingsScreen(
                                         ) {
                                             Icon(imageVector = Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Restore", fontSize = 12.sp)
+                                            Text(str("Restore", "استرجاع", "Restaurer", "Restaurar", "Wiederherstellen"), fontSize = 12.sp)
                                         }
                                     }
                                 }
@@ -1022,7 +1040,7 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(imageVector = Icons.Default.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Currency", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(IouStrings.defaultCurrency(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = { showCurrencyDialog = true },
@@ -1033,7 +1051,7 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Current: ${currency.name} • All debts, sub-payments, and balances are formatted in this currency.",
+                        text = "${str("Current", "الحالية", "Actuelle", "Actual", "Aktuell")}: ${currency.name} • ${str("All debts and payments are formatted in this currency.", "جميع المعاملات والدفعات تُعرض بهذه العملة.", "Toutes les dettes et paiements sont dans cette devise.", "Todas las deudas y pagos se muestran en esta moneda.", "Alle Schulden und Zahlungen werden in dieser Währung angezeigt.")}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1050,7 +1068,7 @@ fun SettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(imageVector = Icons.Default.Visibility, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Show Balance Summary Card", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(str("Show Balance Summary Card", "إظهار بطاقة ملخص الحساب في الرئيسية", "Afficher la carte de solde", "Mostrar tarjeta de saldo", "Saldokarte anzeigen"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                         }
                         Switch(
                             checked = showBalanceSummary,
@@ -1075,8 +1093,8 @@ fun SettingsScreen(
                     Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
-                        Text("IOU Debt Tracker v1.0", fontWeight = FontWeight.SemiBold)
-                        Text("Native Android • Offline-First • Encrypted Backups", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                        Text(str("IOU Ledger v1.0", "دفتر الحسابات IOU - الإصدار 1.0", "Grand livre IOU v1.0", "Libro de deudas IOU v1.0", "IOU Schuldenbuch v1.0"), fontWeight = FontWeight.SemiBold)
+                        Text(str("Native Android • Offline-First • Safe Backups", "تطبيق أندرويد أصيل • يعمل بدون إنترنت • نسخ احتياطي آمن", "Android natif • Hors ligne • Sauvegardes sécurisées", "Android nativo • Sin conexión • Copias seguras", "Natives Android • Offline-fähig • Sichere Backups"), fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                     }
                 }
             }

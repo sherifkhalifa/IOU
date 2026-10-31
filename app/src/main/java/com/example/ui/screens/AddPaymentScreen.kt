@@ -58,6 +58,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.util.IouStrings
+import com.example.util.str
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -209,7 +211,7 @@ fun AddPaymentScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (targetDebt != null) "Partial Payment" else "Record Payment", fontWeight = FontWeight.Bold) },
+                title = { Text(if (targetDebt != null) str("Partial Payment", "سداد جزء من الدين", "Paiement partiel", "Pago parcial", "Teilzahlung") else IouStrings.recordPayment(), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -367,16 +369,16 @@ fun AddPaymentScreen(
                         Column(modifier = Modifier.padding(10.dp)) {
                             when {
                                 abs(remaining) <= 0.001 -> {
-                                    Text("This payment will fully settle the debt.", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF15803D))
+                                    Text(str("This payment will fully settle the debt.", "هذا السداد سيسوي المعاملة بالكامل.", "Ce paiement réglera totalement la dette.", "Este pago saldará la deuda por completo.", "Diese Zahlung begleicht die Schuld vollständig."), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF15803D))
                                 }
                                 remaining > 0 -> {
-                                    Text("Remaining balance after payment: ${CurrencyHelper.formatAmount(remaining, paymentCurrency)}", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                    Text("${str("Remaining balance after payment", "المتبقي بعد السداد", "Solde restant après paiement", "Saldo restante tras el pago", "Restbetrag nach Zahlung")}: ${CurrencyHelper.formatAmount(remaining, paymentCurrency)}", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                                 }
                                 else -> {
                                     val over = abs(remaining)
-                                    val newDirection = if (targetDebt.amount > 0) "You will now owe them" else "They will now owe you"
+                                    val newDirection = if (targetDebt.amount > 0) str("You will now owe them", "ستصبح أنت مدين له", "Vous lui devrez désormais", "Ahora le deberás tú", "Sie schulden ihm nun") else str("They will now owe you", "سيصبح هو مدين لك", "Il vous devra désormais", "Ahora te deberá a ti", "Er schuldet Ihnen nun")
                                     Text(
-                                        text = "Overpayment by ${CurrencyHelper.formatAmount(over, paymentCurrency)}: $newDirection ${CurrencyHelper.formatAmount(over, paymentCurrency)}",
+                                        text = "${str("Overpayment by", "زيادة في السداد بمقدار", "Surpaiement de", "Pago en exceso de", "Überzahlung von")} ${CurrencyHelper.formatAmount(over, paymentCurrency)}: $newDirection ${CurrencyHelper.formatAmount(over, paymentCurrency)}",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
                                         color = Color(0xFFB91C1C)
@@ -404,9 +406,9 @@ fun AddPaymentScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Date: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
+                            Text("${IouStrings.date()}: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
                         }
-                        Text("Change", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(IouStrings.change(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -414,7 +416,7 @@ fun AddPaymentScreen(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("Note / Description") },
+                    label = { Text(IouStrings.description()) },
                     leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -455,7 +457,7 @@ fun AddPaymentScreen(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save Payment", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(str("Save Payment", "حفظ الدفعة / السداد", "Enregistrer le paiement", "Guardar pago", "Zahlung speichern"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 

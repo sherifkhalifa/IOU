@@ -41,6 +41,8 @@ import com.example.data.model.PersonSummary
 import com.example.util.AvatarColors
 import com.example.util.CurrencyOption
 import com.example.util.ThemeHelper
+import com.example.util.IouStrings
+import com.example.util.str
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -182,8 +184,9 @@ fun IouContactCard(
 
                     Spacer(modifier = Modifier.height(2.dp))
 
+                    val txLabel = str("transaction(s)", "معاملة", "transaction(s)", "transacción(es)", "Transaktion(en)")
                     Text(
-                        text = if (!summary.person.phone.isNullOrBlank()) summary.person.phone else "${summary.activeItems.size} transaction(s)",
+                        text = if (!summary.person.phone.isNullOrBlank()) summary.person.phone else "${summary.activeItems.size} $txLabel",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -317,8 +320,9 @@ fun IouContactCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         } else {
+                            val txLabel = str("transaction(s)", "معاملة", "transaction(s)", "transacción(es)", "Transaktion(en)")
                             Text(
-                                text = "${summary.activeItems.size} transaction(s)",
+                                text = "${summary.activeItems.size} $txLabel",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 maxLines = 1,

@@ -75,6 +75,8 @@ import com.example.data.model.DebtPaybackEntity
 import com.example.ui.DebtViewModel
 import com.example.ui.components.CalculatorKeypad
 import com.example.util.CurrencyHelper
+import com.example.util.IouStrings
+import com.example.util.str
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -247,7 +249,7 @@ fun EditDebtScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Edit Debt", fontWeight = FontWeight.Bold) },
+                title = { Text(str("Edit Debt", "تعديل المعاملة", "Modifier la dette", "Editar deuda", "Schuld bearbeiten"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -285,7 +287,7 @@ fun EditDebtScreen(
                             activeContentColor = Color.White
                         )
                     ) {
-                        Text("I Owe (-)", fontWeight = FontWeight.Bold)
+                        Text(IouStrings.iOwe(), fontWeight = FontWeight.Bold)
                     }
                     SegmentedButton(
                         selected = !isIOwe,
@@ -296,7 +298,7 @@ fun EditDebtScreen(
                             activeContentColor = Color.White
                         )
                     ) {
-                        Text("They Owe (+)", fontWeight = FontWeight.Bold)
+                        Text(IouStrings.theyOwe(), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -308,7 +310,7 @@ fun EditDebtScreen(
                         errorMessage = null
                     },
                     readOnly = true,
-                    label = { Text("Amount *") },
+                    label = { Text("${IouStrings.amount()} *") },
                     leadingIcon = {
                         Surface(
                             modifier = Modifier
@@ -356,9 +358,9 @@ fun EditDebtScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Date: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
+                            Text("${IouStrings.date()}: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
                         }
-                        Text("Change", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(IouStrings.change(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -366,7 +368,7 @@ fun EditDebtScreen(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("Description / Reason") },
+                    label = { Text(IouStrings.description()) },
                     leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -392,8 +394,8 @@ fun EditDebtScreen(
                                 Icon(Icons.Default.Repeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Recurring Payment", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                    Text("Schedule future recurrences automatically", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(IouStrings.recurringPayment(), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(str("Schedule future recurrences automatically", "جدولة التكرار المستقبلي تلقائياً", "Planifier automatiquement les récurrences", "Programar pagos futuros automáticamente", "Zukünftige Wiederholungen automatisch planen"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Switch(
@@ -404,7 +406,7 @@ fun EditDebtScreen(
 
                         if (isRecurring) {
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text("Recurrence Frequency", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(str("Recurrence Frequency", "معدل التكرار", "Fréquence de récurrence", "Frecuencia de repetición", "Wiederholungsintervall"), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(6.dp))
 
                             FlowRow(
@@ -413,11 +415,11 @@ fun EditDebtScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(
-                                    "MONTHLY" to "Monthly",
-                                    "WEEKLY" to "Weekly",
-                                    "DAILY" to "Daily",
-                                    "YEARLY" to "Yearly",
-                                    "CUSTOM" to "Custom..."
+                                    "MONTHLY" to str("Monthly", "شهرياً", "Mensuel", "Mensual", "Monatlich"),
+                                    "WEEKLY" to str("Weekly", "أسبوعياً", "Hebdomadaire", "Semanal", "Wöchentlich"),
+                                    "DAILY" to str("Daily", "يومياً", "Quotidien", "Diario", "Täglich"),
+                                    "YEARLY" to str("Yearly", "سنوياً", "Annuel", "Anual", "Jährlich"),
+                                    "CUSTOM" to str("Custom...", "مخصص...", "Personnalisé...", "Personalizado...", "Benutzerdefiniert...")
                                 ).forEach { (key, label) ->
                                     FilterChip(
                                         selected = recurrenceInterval == key,
@@ -435,7 +437,7 @@ fun EditDebtScreen(
                                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("Repeat Every:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(IouStrings.repeatEvery(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         Spacer(modifier = Modifier.height(6.dp))
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -445,7 +447,7 @@ fun EditDebtScreen(
                                             OutlinedTextField(
                                                 value = customIntervalValue,
                                                 onValueChange = { customIntervalValue = it.filter { ch -> ch.isDigit() } },
-                                                label = { Text("Interval") },
+                                                label = { Text(str("Interval", "الفترة", "Intervalle", "Intervalo", "Intervall")) },
                                                 placeholder = { Text("3") },
                                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                 modifier = Modifier.width(90.dp),
@@ -457,11 +459,15 @@ fun EditDebtScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                listOf("Days", "Weeks", "Months").forEach { unit ->
+                                                listOf(
+                                                    "Days" to str("Days", "أيام", "Jours", "Días", "Tage"),
+                                                    "Weeks" to str("Weeks", "أسابيع", "Semaines", "Semanas", "Wochen"),
+                                                    "Months" to str("Months", "شهور", "Mois", "Meses", "Monate")
+                                                ).forEach { (unitKey, unitLabel) ->
                                                     FilterChip(
-                                                        selected = customIntervalUnit.equals(unit, ignoreCase = true),
-                                                        onClick = { customIntervalUnit = unit },
-                                                        label = { Text(unit, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                                        selected = customIntervalUnit.equals(unitKey, ignoreCase = true),
+                                                        onClick = { customIntervalUnit = unitKey },
+                                                        label = { Text(unitLabel, fontSize = 12.sp, maxLines = 1, softWrap = false) }
                                                     )
                                                 }
                                             }
@@ -471,7 +477,7 @@ fun EditDebtScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
-                            Text("Stop Condition", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(IouStrings.stopCondition(), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Spacer(modifier = Modifier.height(6.dp))
 
                             FlowRow(
@@ -480,9 +486,9 @@ fun EditDebtScreen(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(
-                                    "INDEFINITE" to "Indefinitely",
-                                    "UNTIL_DATE" to "Until Date",
-                                    "OCCURRENCES" to "Number of Times"
+                                    "INDEFINITE" to IouStrings.indefinitely(),
+                                    "UNTIL_DATE" to IouStrings.untilDate(),
+                                    "OCCURRENCES" to IouStrings.occurrences()
                                 ).forEach { (key, label) ->
                                     FilterChip(
                                         selected = recurrenceEndType == key,
@@ -507,8 +513,8 @@ fun EditDebtScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Recur Until: ${dateFormat.format(Date(recurrenceEndDateMillis))}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        Text("Change", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("${str("Recur Until", "يتكرر حتى", "Jusqu'au", "Hasta el", "Wiederholen bis")}: ${dateFormat.format(Date(recurrenceEndDateMillis))}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text(IouStrings.change(), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             } else if (recurrenceEndType == "OCCURRENCES") {
@@ -516,7 +522,7 @@ fun EditDebtScreen(
                                 OutlinedTextField(
                                     value = recurrenceCountText,
                                     onValueChange = { recurrenceCountText = it },
-                                    label = { Text("Number of Occurrences") },
+                                    label = { Text(str("Number of Occurrences", "عدد مرات التكرار", "Nombre de récurrences", "Número de repeticiones", "Anzahl der Wiederholungen")) },
                                     placeholder = { Text("e.g. 6") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.fillMaxWidth(),
@@ -537,9 +543,9 @@ fun EditDebtScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("Recurrence is currently stopped", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(str("Recurrence is currently stopped", "التكرار متوقف حالياً", "La récurrence est arrêtée", "Periodicidad detenida", "Wiederholung gestoppt"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         TextButton(onClick = { isRecurrenceActive = true }) {
-                                            Text("Resume", fontWeight = FontWeight.Bold)
+                                            Text(str("Resume", "استئناف", "Reprendre", "Reanudar", "Fortsetzen"), fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -600,7 +606,7 @@ fun EditDebtScreen(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Save Changes", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(str("Save Changes", "حفظ التعديلات", "Enregistrer les modifications", "Guardar cambios", "Änderungen speichern"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
 

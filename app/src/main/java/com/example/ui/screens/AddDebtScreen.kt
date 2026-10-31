@@ -82,6 +82,8 @@ import com.example.ui.DebtViewModel
 import com.example.ui.components.CalculatorKeypad
 import com.example.util.CurrencyHelper
 import com.example.util.CurrencyOption
+import com.example.util.IouStrings
+import com.example.util.str
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -230,7 +232,7 @@ fun AddDebtScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add Debt", fontWeight = FontWeight.Bold) },
+                title = { Text(str("Add Debt", "إضافة معاملة", "Ajouter une dette", "Añadir deuda", "Schuld hinzufügen"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -268,7 +270,7 @@ fun AddDebtScreen(
                             activeContentColor = Color.White
                         )
                     ) {
-                        Text("I Owe (-)", fontWeight = FontWeight.Bold)
+                        Text(IouStrings.iOwe(), fontWeight = FontWeight.Bold)
                     }
                     SegmentedButton(
                         selected = !isIOwe,
@@ -279,7 +281,7 @@ fun AddDebtScreen(
                             activeContentColor = Color.White
                         )
                     ) {
-                        Text("They Owe (+)", fontWeight = FontWeight.Bold)
+                        Text(IouStrings.theyOwe(), fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -328,7 +330,7 @@ fun AddDebtScreen(
                         errorMessage = null
                     },
                     readOnly = true,
-                    label = { Text("Amount *") },
+                    label = { Text("${IouStrings.amount()} *") },
                     placeholder = { Text("0.00") },
                     leadingIcon = {
                         // Small button with currency that can be changed for THIS debt
@@ -378,9 +380,9 @@ fun AddDebtScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("Date: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
+                            Text("${IouStrings.date()}: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
                         }
-                        Text("Change", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(IouStrings.change(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -388,8 +390,8 @@ fun AddDebtScreen(
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    label = { Text("Description / Reason (Optional)") },
-                    placeholder = { Text("e.g. Dinner, Rent, Loan, Groceries") },
+                    label = { Text(IouStrings.description()) },
+                    placeholder = { Text(str("e.g. Dinner, Rent, Loan, Groceries", "مثلاً: عشاء، إيجار، سلفة، مشتريات", "Ex: Dîner, Loyer, Prêt", "Ej: Cena, Alquiler, Préstamo", "z.B. Abendessen, Miete, Darlehen")) },
                     leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -415,8 +417,8 @@ fun AddDebtScreen(
                                 Icon(Icons.Default.Repeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
-                                    Text("Recurring Payment", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                    Text("Schedule future recurrences automatically", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(IouStrings.recurringPayment(), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    Text(str("Schedule future recurrences automatically", "جدولة التكرار تلقائياً في المستقبل", "Planifier les récurrences", "Programar pagos futuros", "Zukünftige Zahlungen planen"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Switch(
@@ -607,7 +609,11 @@ fun AddDebtScreen(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (isRecurring) "Schedule Recurring Debt" else "Save Debt", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isRecurring) str("Schedule Recurring Debt", "جدولة المعاملة الدورية", "Planifier la dette récurrente", "Programar deuda periódica", "Wiederkehrende Schuld planen") else str("Save Debt", "حفظ المعاملة", "Enregistrer la dette", "Guardar deuda", "Schuld speichern"),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

@@ -28,9 +28,11 @@ import com.example.ui.screens.EditDebtScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.RecycleBinScreen
 import com.example.ui.screens.SettingsScreen
+import androidx.compose.runtime.LaunchedEffect
 import com.example.ui.theme.MyApplicationTheme
-import com.example.util.GoogleDriveSyncHelper
+import com.example.util.IouStrings
 import com.example.util.ThemeHelper
+import java.util.Locale
 
 sealed interface Screen {
     data object Home : Screen
@@ -62,7 +64,19 @@ class MainActivity : FragmentActivity() {
             val darkMode by viewModel.darkMode.collectAsState()
             val themeOption by viewModel.themeOption.collectAsState()
             val appLanguage by viewModel.appLanguage.collectAsState()
-            val layoutDirection = if (appLanguage == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
+            val layoutDirection = if (IouStrings.isRtl(appLanguage)) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+            LaunchedEffect(appLanguage) {
+                try {
+                    val locale = Locale(appLanguage)
+                    Locale.setDefault(locale)
+                    val config = resources.configuration
+                    config.setLocale(locale)
+                    config.setLayoutDirection(locale)
+                    @Suppress("DEPRECATION")
+                    resources.updateConfiguration(config, resources.displayMetrics)
+                } catch (_: Exception) {}
+            }
 
             MyApplicationTheme(darkMode = darkMode, themeOption = themeOption) {
                 CompositionLocalProvider(
