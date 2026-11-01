@@ -410,7 +410,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 tab1SelectedPersons.value = persons
             }
             2 -> {
-                // Debts tab
+                tab2SelectedDebts.value = emptySet()
             }
         }
     }
@@ -419,6 +419,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         isMultiSelectMode.value = false
         selectedPersonIds.value = emptySet()
         selectedFolderIds.value = emptySet()
+        tab2SelectedDebts.value = emptySet()
         lastSelectedPersonIndex.value = null
         syncActiveTabSelection(emptySet(), emptySet())
     }
@@ -502,6 +503,26 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             personIds.forEach { repository.setPersonPinned(it, true) }
             folderIds.forEach { repository.setFolderPinned(it, true) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinned(it, false) }
+                    folderIds.forEach { repository.setFolderPinned(it, false) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Unpinned item(s)"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinned(it, true) }
+                    folderIds.forEach { repository.setFolderPinned(it, true) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Pinned item(s)"
+                }
+            }
             snackbarMessage.value = "Pinned ${personIds.size + folderIds.size} item(s) to top"
             exitMultiSelectMode()
         }
@@ -514,6 +535,26 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             personIds.forEach { repository.setPersonPinned(it, false) }
             folderIds.forEach { repository.setFolderPinned(it, false) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinned(it, true) }
+                    folderIds.forEach { repository.setFolderPinned(it, true) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Pinned item(s)"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinned(it, false) }
+                    folderIds.forEach { repository.setFolderPinned(it, false) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Unpinned item(s)"
+                }
+            }
             snackbarMessage.value = "Unpinned ${personIds.size + folderIds.size} item(s)"
             exitMultiSelectMode()
         }
@@ -524,6 +565,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         if (personIds.isEmpty()) return
         viewModelScope.launch {
             personIds.forEach { repository.setPersonFavorite(it, true) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonFavorite(it, false) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Removed from Favorites"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonFavorite(it, true) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Added to Favorites"
+                }
+            }
             snackbarMessage.value = "Added ${personIds.size} contact(s) to Favorites"
             exitMultiSelectMode()
         }
@@ -534,6 +593,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         if (personIds.isEmpty()) return
         viewModelScope.launch {
             personIds.forEach { repository.setPersonFavorite(it, false) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonFavorite(it, true) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Added to Favorites"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonFavorite(it, false) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Removed from Favorites"
+                }
+            }
             snackbarMessage.value = "Removed ${personIds.size} contact(s) from Favorites"
             exitMultiSelectMode()
         }
@@ -826,9 +903,22 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun movePersonToRecycleBin(person: PersonEntity) {
         viewModelScope.launch {
             repository.moveToRecycleBin(person.id)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     repository.restorePersonFromRecycleBin(person.id)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Contact restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.moveToRecycleBin(person.id)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Contact moved to Recycle Bin"
                 }
             }
             snackbarMessage.value = "Contact moved to Recycle Bin"
@@ -838,9 +928,22 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun moveDebtToRecycleBin(item: DebtPaybackEntity) {
         viewModelScope.launch {
             repository.moveDebtToRecycleBin(item.id)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     repository.restoreDebtFromRecycleBin(item.id)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Entry restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.moveDebtToRecycleBin(item.id)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Entry moved to Recycle Bin"
                 }
             }
             snackbarMessage.value = "Entry moved to Recycle Bin"
@@ -852,9 +955,22 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             ids.forEach { id ->
                 repository.moveDebtToRecycleBin(id)
             }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     ids.forEach { id -> repository.restoreDebtFromRecycleBin(id) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Entries restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    ids.forEach { id -> repository.moveDebtToRecycleBin(id) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "${ids.size} entries moved to Recycle Bin"
                 }
             }
             snackbarMessage.value = "${ids.size} entries moved to Recycle Bin"
@@ -867,9 +983,22 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             ids.forEach { id ->
                 repository.moveToRecycleBin(id)
             }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
                     ids.forEach { id -> repository.restorePersonFromRecycleBin(id) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Contacts restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    ids.forEach { id -> repository.moveToRecycleBin(id) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "${ids.size} contacts moved to Recycle Bin"
                 }
             }
             snackbarMessage.value = "${ids.size} contacts moved to Recycle Bin"
@@ -969,6 +1098,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun stopRecurring(debtId: Long) {
         viewModelScope.launch {
             repository.setRecurrenceActive(debtId, false)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.setRecurrenceActive(debtId, true)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Recurring payments resumed for this debt"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.setRecurrenceActive(debtId, false)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Recurring payments stopped for this debt"
+                }
+            }
             snackbarMessage.value = "Recurring payments stopped for this debt"
         }
     }
@@ -976,22 +1123,51 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun resumeRecurring(debtId: Long) {
         viewModelScope.launch {
             repository.setRecurrenceActive(debtId, true)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.setRecurrenceActive(debtId, false)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Recurring payments stopped for this debt"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.setRecurrenceActive(debtId, true)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Recurring payments resumed for this debt"
+                }
+            }
             snackbarMessage.value = "Recurring payments resumed for this debt"
         }
     }
 
     fun stopMultipleRecurring(debtIds: List<Long>) {
+        if (debtIds.isEmpty()) return
         viewModelScope.launch {
             repository.setMultipleRecurrenceActive(debtIds, false)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.setMultipleRecurrenceActive(debtIds, true)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Recurrence restored for ${debtIds.size} item(s)"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.setMultipleRecurrenceActive(debtIds, false)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Stopped recurrence for ${debtIds.size} item(s)"
+                }
+            }
             snackbarMessage.value = "Stopped recurrence for ${debtIds.size} item(s)"
-            exitMultiSelectMode()
-        }
-    }
-
-    fun resumeMultipleRecurring(debtIds: List<Long>) {
-        viewModelScope.launch {
-            repository.setMultipleRecurrenceActive(debtIds, true)
-            snackbarMessage.value = "Resumed recurrence for ${debtIds.size} item(s)"
             exitMultiSelectMode()
         }
     }
@@ -1026,6 +1202,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         if (ids.isEmpty()) return
         viewModelScope.launch {
             repository.moveMultipleDebtsToRecycleBin(ids)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    ids.forEach { id -> repository.restoreDebtFromRecycleBin(id) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Restored ${ids.size} debt(s)"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.moveMultipleDebtsToRecycleBin(ids)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Moved ${ids.size} debt(s) to Recycle Bin"
+                }
+            }
             snackbarMessage.value = "Moved ${ids.size} debt(s) to Recycle Bin"
             tab2SelectedDebts.value = emptySet()
             isMultiSelectMode.value = false
@@ -1036,12 +1230,6 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val ids = tab2SelectedDebts.value.toList()
         if (ids.isEmpty()) return
         stopMultipleRecurring(ids)
-    }
-
-    fun resumeSelectedDebtsRecurrence() {
-        val ids = tab2SelectedDebts.value.toList()
-        if (ids.isEmpty()) return
-        resumeMultipleRecurring(ids)
     }
 
     fun addPayment(
@@ -1703,6 +1891,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteDebt(debtId: Long) {
         viewModelScope.launch {
             repository.moveDebtToRecycleBin(debtId)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.restoreDebtFromRecycleBin(debtId)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Debt restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.moveDebtToRecycleBin(debtId)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Debt moved to Recycle Bin"
+                }
+            }
             snackbarMessage.value = "Debt moved to Recycle Bin"
         }
     }
@@ -1710,6 +1916,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePayment(paymentId: Long) {
         viewModelScope.launch {
             repository.moveDebtToRecycleBin(paymentId)
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.restoreDebtFromRecycleBin(paymentId)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Payment restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    repository.moveDebtToRecycleBin(paymentId)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Payment deleted"
+                }
+            }
             snackbarMessage.value = "Payment deleted"
         }
     }

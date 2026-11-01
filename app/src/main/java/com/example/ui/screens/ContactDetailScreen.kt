@@ -59,6 +59,13 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.Redo
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
@@ -168,7 +175,26 @@ fun ContactDetailScreen(
     var lastSelectedIndex by remember { mutableStateOf<Int?>(null) }
     var showDeleteBatchDebtsDialog by remember { mutableStateOf(false) }
     var showStopRecurringBatchDialog by remember { mutableStateOf(false) }
-    var showResumeRecurringBatchDialog by remember { mutableStateOf(false) }
+
+    // Undo / Redo & Snackbar in Contact Detail
+    val hasPendingUndo by viewModel.hasPendingUndo.collectAsState()
+    val hasPendingRedo by viewModel.hasPendingRedo.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let { msg ->
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (viewModel.pendingUndoAction != null) "UNDO" else null,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undo()
+            }
+            viewModel.clearSnackbar()
+        }
+    }
 
     // In-contact search (searches debts only)
     var isSearchActive by remember { mutableStateOf(false) }
@@ -187,8 +213,8 @@ fun ContactDetailScreen(
 
     val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
 
-    BackHandler {
-        if (isSelectionMode) {
+    BackHandler(enabled = true) {
+        if (isSelectionMode || selectedDebtIds.isNotEmpty()) {
             isSelectionMode = false
             selectedDebtIds = emptySet()
             lastSelectedIndex = null
@@ -285,6 +311,7 @@ fun ContactDetailScreen(
     val initials = AvatarColors.getInitials(person?.name ?: "", person?.address)
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (isSelectionMode) {
                 TopAppBar(
@@ -329,17 +356,6 @@ fun ContactDetailScreen(
                                 description = IouStrings.stopRecurringBatch()
                             ) {
                                 showStopRecurringBatchDialog = true
-                            }
-                        }
-
-                        // Resume recurrence for selected stopped recurring debts
-                        val selectedStoppedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && !it.isRecurrenceActive }
-                        if (selectedStoppedRecurring.isNotEmpty()) {
-                            ToolbarIconButton(
-                                icon = Icons.Default.PlayArrow,
-                                description = IouStrings.resumeRecurringBatch()
-                            ) {
-                                showResumeRecurringBatchDialog = true
                             }
                         }
 
@@ -411,6 +427,17 @@ fun ContactDetailScreen(
                     }
                 },
                 actions = {
+                    // Undo & Redo buttons
+                    if (hasPendingUndo) {
+                        ToolbarIconButton(icon = Icons.Default.Undo, description = IouStrings.undo()) {
+                            viewModel.undo()
+                        }
+                    }
+                    if (hasPendingRedo) {
+                        ToolbarIconButton(icon = Icons.Default.Redo, description = IouStrings.redo()) {
+                            viewModel.redo()
+                        }
+                    }
                     // Call button if phone exists
                     if (!person?.phone.isNullOrBlank()) {
                         ToolbarIconButton(icon = Icons.Default.Call, description = "Call contact") {
@@ -1420,32 +1447,6 @@ fun ContactDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showStopRecurringBatchDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    // Resume Recurring Confirmation Dialog
-    if (showResumeRecurringBatchDialog && selectedDebtIds.isNotEmpty()) {
-        val selectedStoppedRecurring = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) && it.isRecurring && !it.isRecurrenceActive }
-        AlertDialog(
-            onDismissRequest = { showResumeRecurringBatchDialog = false },
-            title = { Text("Resume Recurring Payment?", fontWeight = FontWeight.Bold) },
-            text = { Text("Resume recurring schedules for ${selectedStoppedRecurring.size} selected item(s)? Future transactions will automatically continue.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.resumeMultipleRecurring(selectedStoppedRecurring.map { it.id })
-                        isSelectionMode = false
-                        selectedDebtIds = emptySet()
-                        showResumeRecurringBatchDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
-                ) {
-                    Text("Resume")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showResumeRecurringBatchDialog = false }) { Text("Cancel") }
             }
         )
     }

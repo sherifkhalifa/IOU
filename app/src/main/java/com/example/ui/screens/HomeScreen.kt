@@ -280,10 +280,12 @@ fun HomeScreen(
         }
     }
 
+    val tab2SelectedDebts by viewModel.tab2SelectedDebts.collectAsState()
+    val isAnySelectionActive = isMultiSelectMode || tab2SelectedDebts.isNotEmpty() || selectedPersonIds.isNotEmpty() || selectedFolderIds.isNotEmpty()
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
-    BackHandler {
-        if (isMultiSelectMode) {
+    BackHandler(enabled = true) {
+        if (isAnySelectionActive) {
             viewModel.exitMultiSelectMode()
         } else if (currentFolderId != null) {
             viewModel.setCurrentFolder(null)
@@ -305,7 +307,6 @@ fun HomeScreen(
     val isSyncing by viewModel.isSyncing.collectAsState()
     val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()
     val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
-    val tab2SelectedDebts by viewModel.tab2SelectedDebts.collectAsState()
 
     val infiniteTransition = rememberInfiniteTransition(label = "sync_spin")
     val syncRotation by infiniteTransition.animateFloat(
@@ -369,7 +370,7 @@ fun HomeScreen(
                     .background(primaryColor)
             ) {
                 // Top App Bar - Seamlessly switches to Multi-select action bar without extra spacing
-                if (isMultiSelectMode) {
+                if (isAnySelectionActive) {
                     val totalSelected = if (currentTabOrdinal == 2) tab2SelectedDebts.size else (selectedPersonIds.size + selectedFolderIds.size)
                     TopAppBar(
                         navigationIcon = {
@@ -402,15 +403,6 @@ fun HomeScreen(
                                         description = IouStrings.stopRecurringBatch()
                                     ) {
                                         showStopRecurringBatchConfirmDialog = true
-                                    }
-                                }
-                                val selectedInactiveRecurring = displayedAllDebts.filter { tab2SelectedDebts.contains(it.first.id) && it.first.isRecurring && !it.first.isRecurrenceActive }
-                                if (selectedInactiveRecurring.isNotEmpty()) {
-                                    ToolbarIconButton(
-                                        icon = Icons.Default.PlayArrow,
-                                        description = IouStrings.resumeRecurringBatch()
-                                    ) {
-                                        viewModel.resumeSelectedDebtsRecurrence()
                                     }
                                 }
                                 ToolbarIconButton(
@@ -1464,15 +1456,33 @@ fun HomeScreen(
                                                                 Spacer(modifier = Modifier.width(6.dp))
                                                                 Surface(
                                                                     shape = RoundedCornerShape(4.dp),
-                                                                    color = if (debt.isRecurrenceActive) Color(0xFF2563EB).copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                                    color = if (debt.isRecurrenceActive) Color(0xFF2563EB).copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                                    modifier = if (!debt.isRecurrenceActive && !isAnySelectionActive) {
+                                                                        Modifier.clickable {
+                                                                            viewModel.resumeRecurring(debt.id)
+                                                                        }
+                                                                    } else Modifier
                                                                 ) {
-                                                                    Text(
-                                                                        text = if (debt.isRecurrenceActive) "🔁 ${debt.recurrenceInterval ?: "Recurring"}" else "🔁 Stopped",
-                                                                        fontSize = 9.sp,
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        color = if (debt.isRecurrenceActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    Row(
+                                                                        verticalAlignment = Alignment.CenterVertically,
                                                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                                                    )
+                                                                    ) {
+                                                                        Text(
+                                                                            text = if (debt.isRecurrenceActive) "🔁 ${debt.recurrenceInterval ?: "Recurring"}" else "🔁 Stopped (Resume)",
+                                                                            fontSize = 9.sp,
+                                                                            fontWeight = FontWeight.Bold,
+                                                                            color = if (debt.isRecurrenceActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                        )
+                                                                        if (!debt.isRecurrenceActive) {
+                                                                            Spacer(modifier = Modifier.width(2.dp))
+                                                                            Icon(
+                                                                                imageVector = Icons.Default.PlayArrow,
+                                                                                contentDescription = "Resume Recurrence",
+                                                                                tint = Color(0xFF16A34A),
+                                                                                modifier = Modifier.size(11.dp)
+                                                                            )
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }
