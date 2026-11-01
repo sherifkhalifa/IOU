@@ -1365,25 +1365,32 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         refreshBackups()
     }
 
-    fun syncWebDavNow() {
+    fun syncWebDavNow(onResult: ((Result<String>) -> Unit)? = null) {
         viewModelScope.launch {
-            if (!WebDavSyncHelper.isWebDavEnabled(getApplication())) {
-                snackbarMessage.value = "WebDAV cloud sync is turned off in Settings"
+            val serverUrl = WebDavSyncHelper.getServerUrl(getApplication())
+            if (serverUrl.isBlank()) {
+                snackbarMessage.value = "WebDAV server URL is missing"
+                onResult?.invoke(Result.failure(IllegalArgumentException("Server URL is missing")))
                 return@launch
             }
+            WebDavSyncHelper.setWebDavEnabled(getApplication(), true)
             isSyncing.value = true
             try {
                 val file = SqliteBackupHelper.createBackup(getApplication())
                 refreshBackups()
+                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
                 val result = WebDavSyncHelper.uploadBackup(getApplication(), file)
                 result.onSuccess { msg ->
                     lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
                     snackbarMessage.value = "WebDAV: $msg"
+                    onResult?.invoke(result)
                 }.onFailure { err ->
                     snackbarMessage.value = "WebDAV sync error: ${err.message}"
+                    onResult?.invoke(result)
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "WebDAV error: ${e.message}"
+                onResult?.invoke(Result.failure(e))
             } finally {
                 isSyncing.value = false
             }

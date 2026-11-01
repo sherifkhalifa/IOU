@@ -67,6 +67,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -127,6 +128,7 @@ fun SettingsScreen(
     val localBackups by viewModel.localBackups.collectAsState()
     val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()
     val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsState()
     val currentBackupFolderDisplay by viewModel.currentBackupFolderDisplay.collectAsState()
     val maxRetainedBackups by viewModel.maxRetainedBackups.collectAsState()
     val showBalanceSummary by viewModel.showBalanceSummary.collectAsState()
@@ -571,6 +573,13 @@ fun SettingsScreen(
                             checked = webDavEnabled,
                             onCheckedChange = { enabled ->
                                 webDavEnabled = enabled
+                                WebDavSyncHelper.setWebDavEnabled(context, enabled)
+                                if (enabled) {
+                                    WebDavSyncHelper.setServerUrl(context, webDavUrl)
+                                    WebDavSyncHelper.setUsername(context, webDavUser)
+                                    WebDavSyncHelper.setPassword(context, webDavPass)
+                                    WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
+                                }
                                 val msg = if (enabled) {
                                     IouStrings.get(appLanguage, "WebDAV sync enabled", "تم تفعيل مزامنة WebDAV", "Synchronisation WebDAV activée", "Sincronización WebDAV activada", "WebDAV-Sync aktiviert")
                                 } else {
@@ -684,10 +693,52 @@ fun SettingsScreen(
                                             Toast.makeText(context, "Please enter server URL", Toast.LENGTH_SHORT).show()
                                             return@OutlinedButton
                                         }
+                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser)
+                                        WebDavSyncHelper.setPassword(context, webDavPass)
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
                                         isTestingWebDav = true
                                         scope.launch {
                                             val res = WebDavSyncHelper.testConnection(webDavUrl, webDavUser, webDavPass, webDavFolder)
                                             isTestingWebDav = false
+                                            res.onSuccess { msg ->
+                                                WebDavSyncHelper.setWebDavEnabled(context, true)
+                                                webDavEnabled = true
+                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    enabled = !isTestingWebDav && !isSyncing
+                                ) {
+                                    Text(
+                                        if (isTestingWebDav) str("Testing...", "جارٍ الاختبار...", "Test en cours...", "Probando...", "Testen...") else IouStrings.testConnection(),
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (webDavUrl.isBlank()) {
+                                            Toast.makeText(context, "Please enter server URL", Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        WebDavSyncHelper.setWebDavEnabled(context, true)
+                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser)
+                                        WebDavSyncHelper.setPassword(context, webDavPass)
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
+                                        webDavEnabled = true
+                                        Toast.makeText(context, IouStrings.get(appLanguage, "Syncing to WebDAV...", "جارٍ المزامنة مع WebDAV...", "Synchronisation avec WebDAV...", "Sincronizando con WebDAV...", "Synchronisiere mit WebDAV..."), Toast.LENGTH_SHORT).show()
+                                        viewModel.syncWebDavNow { res ->
                                             res.onSuccess { msg ->
                                                 Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
                                             }.onFailure { err ->
@@ -700,28 +751,22 @@ fun SettingsScreen(
                                         .height(38.dp),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     shape = RoundedCornerShape(8.dp),
-                                    enabled = !isTestingWebDav
-                                ) {
-                                    Text(
-                                        if (isTestingWebDav) str("Testing...", "جارٍ الاختبار...", "Test en cours...", "Probando...", "Testen...") else IouStrings.testConnection(),
-                                        fontSize = 11.5.sp,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-
-                                Button(
-                                    onClick = { viewModel.syncWebDavNow() },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                    shape = RoundedCornerShape(8.dp),
+                                    enabled = !isSyncing,
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                                 ) {
-                                    Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(IouStrings.syncWebDav(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(str("Syncing...", "جارٍ المزامنة...", "Synchronisation...", "Sincronizando...", "Synchronisieren..."), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                    } else {
+                                        Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(IouStrings.syncWebDav(), fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }

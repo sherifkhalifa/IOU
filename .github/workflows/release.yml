@@ -102,7 +102,7 @@ jobs:
             ### IOU Update ${{ steps.package_apk.outputs.tag_name }}
             
             - **Commit**: `${{ github.sha }}`
-            - **Package**: `com.aistudio.debtmanager.lxkzrq`
+            - **Package**: `com.ioudebt011`
             - **Version Code**: `${{ github.run_number }}`
             - **Version Name**: `1.0.${{ github.run_number }}`
             - **APK Size**: `${{ steps.package_apk.outputs.apk_size }}`

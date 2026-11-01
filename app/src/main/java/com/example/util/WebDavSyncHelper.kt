@@ -96,9 +96,19 @@ object WebDavSyncHelper {
                 .header("Depth", "0")
                 .method("PROPFIND", null)
                 .build()
-
             client.newCall(request).execute().use { response ->
                 if (response.isSuccessful || response.code == 207 || response.code == 200 || response.code == 204) {
+                    if (remoteFolder.isNotBlank()) {
+                        val folderUrl = normalizeUrl(serverUrl, remoteFolder)
+                        try {
+                            val mkcol = Request.Builder()
+                                .url(folderUrl)
+                                .header("Authorization", auth)
+                                .method("MKCOL", null)
+                                .build()
+                            client.newCall(mkcol).execute().use { }
+                        } catch (_: Exception) {}
+                    }
                     Result.success("Connection successful! Server responded HTTP ${response.code}")
                 } else if (response.code == 401 || response.code == 403) {
                     Result.failure(Exception("Authentication failed (HTTP ${response.code}). Check username and password."))
@@ -143,14 +153,16 @@ object WebDavSyncHelper {
 
         try {
             // Step 1: Ensure remote directory exists by sending MKCOL
-            try {
-                val mkcolReq = Request.Builder()
-                    .url(folderUrl)
-                    .header("Authorization", auth)
-                    .method("MKCOL", null)
-                    .build()
-                client.newCall(mkcolReq).execute().close()
-            } catch (_: Exception) {}
+            if (folder.isNotBlank()) {
+                try {
+                    val mkcolReq = Request.Builder()
+                        .url(folderUrl)
+                        .header("Authorization", auth)
+                        .method("MKCOL", null)
+                        .build()
+                    client.newCall(mkcolReq).execute().use { }
+                } catch (_: Exception) {}
+            }
 
             // Step 2: Upload file via HTTP PUT
             val body = localFile.asRequestBody("application/octet-stream".toMediaTypeOrNull())
