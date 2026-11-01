@@ -101,18 +101,15 @@ object WebDavSyncHelper {
         val auth = Credentials.basic(cleanUser, password, java.nio.charset.StandardCharsets.UTF_8)
 
         try {
-            // First attempt: Standard WebDAV PROPFIND with Depth 0
-            val propfindXml = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n<D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>"
-            val propfindBody = propfindXml.toRequestBody("application/xml; charset=utf-8".toMediaTypeOrNull())
-
-            val request = Request.Builder()
+            // Step 1: Standard WebDAV PROPFIND with Depth 0 and null body (compatible with InfiniCLOUD, Nextcloud, ownCloud, Apache)
+            val propReq = Request.Builder()
                 .url(targetUrl)
                 .header("Authorization", auth)
                 .header("Depth", "0")
-                .method("PROPFIND", propfindBody)
+                .method("PROPFIND", null)
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            client.newCall(propReq).execute().use { response ->
                 val code = response.code
                 if (response.isSuccessful || code == 207 || code == 200 || code == 204) {
                     return@withContext Result.success("Connection successful! Server responded HTTP $code")
@@ -131,7 +128,7 @@ object WebDavSyncHelper {
                             .url(newUrl)
                             .header("Authorization", auth)
                             .header("Depth", "0")
-                            .method("PROPFIND", propfindBody)
+                            .method("PROPFIND", null)
                             .build()
                         try {
                             client.newCall(redirectReq).execute().use { redResp ->
@@ -144,34 +141,11 @@ object WebDavSyncHelper {
                 }
 
                 if (code == 401 || code == 403) {
-                    return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Check username and app password."))
-                }
-
-                if (code == 404) {
-                    return@withContext Result.failure(Exception("Path not found (HTTP 404). Please verify your WebDAV URL."))
+                    return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Verify username and InfiniCLOUD Apps Password (ensure 'Apps Connection' is ON in My Page)."))
                 }
             }
 
-            // Fallback 1: PROPFIND with empty body (some WebDAV servers prefer empty body)
-            try {
-                val emptyPropReq = Request.Builder()
-                    .url(targetUrl)
-                    .header("Authorization", auth)
-                    .header("Depth", "0")
-                    .method("PROPFIND", null)
-                    .build()
-                client.newCall(emptyPropReq).execute().use { empResp ->
-                    val code = empResp.code
-                    if (empResp.isSuccessful || code == 207 || code in 200..299) {
-                        return@withContext Result.success("Connection successful! Server responded HTTP $code")
-                    }
-                    if (code == 401 || code == 403) {
-                        return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Check username and app password."))
-                    }
-                }
-            } catch (_: Exception) {}
-
-            // Fallback 2: OPTIONS request (standard WebDAV server discovery)
+            // Step 2: Try WebDAV OPTIONS discovery (Apache / InfiniCLOUD / Nextcloud advertise DAV capability)
             val optionsReq = Request.Builder()
                 .url(targetUrl)
                 .header("Authorization", auth)
@@ -180,12 +154,48 @@ object WebDavSyncHelper {
             client.newCall(optionsReq).execute().use { optionsResp ->
                 val code = optionsResp.code
                 if (optionsResp.isSuccessful || code in 200..299 || optionsResp.header("DAV") != null) {
-                    return@withContext Result.success("Connected via HTTP $code (WebDAV OPTIONS)")
+                    return@withContext Result.success("Connection successful! Verified WebDAV server (HTTP $code)")
                 }
                 if (code == 401 || code == 403) {
-                    return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Check username and app password."))
+                    return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Verify username and InfiniCLOUD Apps Password."))
                 }
-                return@withContext Result.failure(Exception("Server returned HTTP $code: ${optionsResp.message.ifBlank { "Could not connect" }}"))
+            }
+
+            // Step 3: If a remote folder is specified, try testing the folder URL directly
+            val cleanFolder = remoteFolder.trim().trim('/')
+            if (cleanFolder.isNotBlank()) {
+                val folderUrl = normalizeUrl(targetUrl, cleanFolder)
+                val folderReq = Request.Builder()
+                    .url(folderUrl)
+                    .header("Authorization", auth)
+                    .header("Depth", "0")
+                    .method("PROPFIND", null)
+                    .build()
+                try {
+                    client.newCall(folderReq).execute().use { fResp ->
+                        val code = fResp.code
+                        if (fResp.isSuccessful || code == 207 || code in 200..299) {
+                            return@withContext Result.success("Connection successful! Verified folder '$cleanFolder' (HTTP $code)")
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // Step 4: Fallback with XML body for servers that require Content-Type and XML payload
+            val propfindXml = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n<D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>"
+            val propfindBody = propfindXml.toRequestBody("application/xml; charset=utf-8".toMediaTypeOrNull())
+            val xmlReq = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", auth)
+                .header("Depth", "0")
+                .method("PROPFIND", propfindBody)
+                .build()
+            client.newCall(xmlReq).execute().use { xmlResp ->
+                val code = xmlResp.code
+                if (xmlResp.isSuccessful || code == 207 || code in 200..299) {
+                    return@withContext Result.success("Connection successful! Server responded HTTP $code")
+                }
+                return@withContext Result.failure(Exception("Server returned HTTP $code: ${xmlResp.message.ifBlank { "Could not connect" }}"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Connection error: ${e.message ?: "Could not reach server"}"))
