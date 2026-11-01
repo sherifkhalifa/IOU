@@ -8,6 +8,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -29,6 +30,9 @@ object WebDavSyncHelper {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private fun getPrefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -69,8 +73,14 @@ object WebDavSyncHelper {
         }
     }
 
-    private fun normalizeUrl(baseUrl: String, subPath: String = ""): String {
-        val base = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+    fun normalizeUrl(baseUrl: String, subPath: String = ""): String {
+        var base = baseUrl.trim()
+        if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
+            base = "https://$base"
+        }
+        if (!base.endsWith("/")) {
+            base = "$base/"
+        }
         val cleanSub = subPath.trim().trim('/')
         return if (cleanSub.isEmpty()) base else "$base$cleanSub/"
     }
@@ -79,54 +89,103 @@ object WebDavSyncHelper {
         serverUrl: String,
         username: String,
         password: String,
-        remoteFolder: String
+        remoteFolder: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
-        if (serverUrl.isBlank() || !serverUrl.startsWith("http")) {
-            return@withContext Result.failure(IllegalArgumentException("Please enter a valid HTTP/HTTPS URL"))
+        val cleanUrl = serverUrl.trim()
+        if (cleanUrl.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Please enter a valid server URL"))
         }
 
-        try {
-            val auth = Credentials.basic(username, password)
-            val targetUrl = normalizeUrl(serverUrl)
+        val targetUrl = normalizeUrl(cleanUrl)
+        val cleanUser = username.trim()
+        val auth = Credentials.basic(cleanUser, password, java.nio.charset.StandardCharsets.UTF_8)
 
-            // Try PROPFIND or HEAD or GET
+        try {
+            // First attempt: Standard WebDAV PROPFIND with Depth 0
+            val propfindXml = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n<D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>"
+            val propfindBody = propfindXml.toRequestBody("application/xml; charset=utf-8".toMediaTypeOrNull())
+
             val request = Request.Builder()
                 .url(targetUrl)
                 .header("Authorization", auth)
                 .header("Depth", "0")
-                .method("PROPFIND", null)
+                .method("PROPFIND", propfindBody)
                 .build()
+
             client.newCall(request).execute().use { response ->
-                if (response.isSuccessful || response.code == 207 || response.code == 200 || response.code == 204) {
-                    if (remoteFolder.isNotBlank()) {
-                        val folderUrl = normalizeUrl(serverUrl, remoteFolder)
+                val code = response.code
+                if (response.isSuccessful || code == 207 || code == 200 || code == 204) {
+                    return@withContext Result.success("Connection successful! Server responded HTTP $code")
+                }
+
+                // Handle redirect (301, 302, 307, 308)
+                if (code in listOf(301, 302, 307, 308)) {
+                    val redirectLocation = response.header("Location")
+                    if (!redirectLocation.isNullOrBlank()) {
+                        val newUrl = if (redirectLocation.startsWith("http", ignoreCase = true)) {
+                            redirectLocation
+                        } else {
+                            normalizeUrl(targetUrl, redirectLocation)
+                        }
+                        val redirectReq = Request.Builder()
+                            .url(newUrl)
+                            .header("Authorization", auth)
+                            .header("Depth", "0")
+                            .method("PROPFIND", propfindBody)
+                            .build()
                         try {
-                            val mkcol = Request.Builder()
-                                .url(folderUrl)
-                                .header("Authorization", auth)
-                                .method("MKCOL", null)
-                                .build()
-                            client.newCall(mkcol).execute().use { }
+                            client.newCall(redirectReq).execute().use { redResp ->
+                                if (redResp.isSuccessful || redResp.code == 207 || redResp.code in 200..299) {
+                                    return@withContext Result.success("Connection successful! Server responded HTTP ${redResp.code}")
+                                }
+                            }
                         } catch (_: Exception) {}
                     }
-                    Result.success("Connection successful! Server responded HTTP ${response.code}")
-                } else if (response.code == 401 || response.code == 403) {
-                    Result.failure(Exception("Authentication failed (HTTP ${response.code}). Check username and password."))
-                } else {
-                    // Try simple GET as fallback
-                    val getReq = Request.Builder()
-                        .url(targetUrl)
-                        .header("Authorization", auth)
-                        .get()
-                        .build()
-                    client.newCall(getReq).execute().use { getResp ->
-                        if (getResp.isSuccessful || getResp.code in 200..399) {
-                            Result.success("Connected via HTTP ${getResp.code}")
-                        } else {
-                            Result.failure(Exception("Server returned HTTP ${getResp.code}: ${getResp.message}"))
-                        }
+                }
+
+                if (code == 401 || code == 403) {
+                    return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Check username and app password."))
+                }
+
+                if (code == 404) {
+                    return@withContext Result.failure(Exception("Path not found (HTTP 404). Please verify your WebDAV URL."))
+                }
+            }
+
+            // Fallback 1: PROPFIND with empty body (some WebDAV servers prefer empty body)
+            try {
+                val emptyPropReq = Request.Builder()
+                    .url(targetUrl)
+                    .header("Authorization", auth)
+                    .header("Depth", "0")
+                    .method("PROPFIND", null)
+                    .build()
+                client.newCall(emptyPropReq).execute().use { empResp ->
+                    val code = empResp.code
+                    if (empResp.isSuccessful || code == 207 || code in 200..299) {
+                        return@withContext Result.success("Connection successful! Server responded HTTP $code")
+                    }
+                    if (code == 401 || code == 403) {
+                        return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Check username and app password."))
                     }
                 }
+            } catch (_: Exception) {}
+
+            // Fallback 2: OPTIONS request (standard WebDAV server discovery)
+            val optionsReq = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", auth)
+                .method("OPTIONS", null)
+                .build()
+            client.newCall(optionsReq).execute().use { optionsResp ->
+                val code = optionsResp.code
+                if (optionsResp.isSuccessful || code in 200..299 || optionsResp.header("DAV") != null) {
+                    return@withContext Result.success("Connected via HTTP $code (WebDAV OPTIONS)")
+                }
+                if (code == 401 || code == 403) {
+                    return@withContext Result.failure(Exception("Authentication failed (HTTP $code). Check username and app password."))
+                }
+                return@withContext Result.failure(Exception("Server returned HTTP $code: ${optionsResp.message.ifBlank { "Could not connect" }}"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Connection error: ${e.message ?: "Could not reach server"}"))
@@ -138,17 +197,17 @@ object WebDavSyncHelper {
             return@withContext Result.failure(IllegalStateException("WebDAV sync is disabled"))
         }
 
-        val serverUrl = getServerUrl(context)
-        val username = getUsername(context)
+        val rawServerUrl = getServerUrl(context).trim()
+        val username = getUsername(context).trim()
         val password = getPassword(context)
-        val folder = getRemoteFolder(context)
+        val folder = getRemoteFolder(context).trim().trim('/')
 
-        if (serverUrl.isBlank()) {
+        if (rawServerUrl.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Server URL is not set"))
         }
 
-        val auth = Credentials.basic(username, password)
-        val folderUrl = normalizeUrl(serverUrl, folder)
+        val auth = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
+        val folderUrl = normalizeUrl(rawServerUrl, folder)
         val fileUrl = "${folderUrl}${localFile.name}"
 
         try {
@@ -173,11 +232,14 @@ object WebDavSyncHelper {
                 .build()
 
             client.newCall(putReq).execute().use { response ->
-                if (response.isSuccessful || response.code == 201 || response.code == 204 || response.code == 200) {
+                if (response.isSuccessful || response.code in 200..299) {
                     val now = System.currentTimeMillis()
                     setLastSyncTime(context, now)
                     setLastSyncStatus(context, "Synced: ${localFile.name}")
                     Result.success("Uploaded ${localFile.name} successfully")
+                } else if (response.code == 401 || response.code == 403) {
+                    setLastSyncStatus(context, "Error: Auth (HTTP ${response.code})")
+                    Result.failure(Exception("Authentication failed (HTTP ${response.code}). Check credentials."))
                 } else {
                     setLastSyncStatus(context, "Error: HTTP ${response.code}")
                     Result.failure(Exception("Upload failed with HTTP ${response.code}: ${response.message}"))
@@ -190,12 +252,12 @@ object WebDavSyncHelper {
     }
 
     suspend fun downloadBackup(context: Context, remoteFileName: String, destFile: File): Result<Boolean> = withContext(Dispatchers.IO) {
-        val serverUrl = getServerUrl(context)
-        val username = getUsername(context)
+        val rawServerUrl = getServerUrl(context).trim()
+        val username = getUsername(context).trim()
         val password = getPassword(context)
-        val folder = getRemoteFolder(context)
-        val fileUrl = "${normalizeUrl(serverUrl, folder)}$remoteFileName"
-        val auth = Credentials.basic(username, password)
+        val folder = getRemoteFolder(context).trim().trim('/')
+        val fileUrl = "${normalizeUrl(rawServerUrl, folder)}$remoteFileName"
+        val auth = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
 
         try {
             val req = Request.Builder()

@@ -689,17 +689,15 @@ fun SettingsScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        if (webDavUrl.isBlank()) {
-                                            Toast.makeText(context, "Please enter server URL", Toast.LENGTH_SHORT).show()
-                                            return@OutlinedButton
-                                        }
-                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser)
+                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
+                                        webDavUrl = cleanUrl
+                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
                                         WebDavSyncHelper.setPassword(context, webDavPass)
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
                                         isTestingWebDav = true
                                         scope.launch {
-                                            val res = WebDavSyncHelper.testConnection(webDavUrl, webDavUser, webDavPass, webDavFolder)
+                                            val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass, webDavFolder.trim())
                                             isTestingWebDav = false
                                             res.onSuccess { msg ->
                                                 WebDavSyncHelper.setWebDavEnabled(context, true)
@@ -727,15 +725,13 @@ fun SettingsScreen(
 
                                 Button(
                                     onClick = {
-                                        if (webDavUrl.isBlank()) {
-                                            Toast.makeText(context, "Please enter server URL", Toast.LENGTH_SHORT).show()
-                                            return@Button
-                                        }
+                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
+                                        webDavUrl = cleanUrl
                                         WebDavSyncHelper.setWebDavEnabled(context, true)
-                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser)
+                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
                                         WebDavSyncHelper.setPassword(context, webDavPass)
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
                                         webDavEnabled = true
                                         Toast.makeText(context, IouStrings.get(appLanguage, "Syncing to WebDAV...", "جارٍ المزامنة مع WebDAV...", "Synchronisation avec WebDAV...", "Sincronizando con WebDAV...", "Synchronisiere mit WebDAV..."), Toast.LENGTH_SHORT).show()
                                         viewModel.syncWebDavNow { res ->
