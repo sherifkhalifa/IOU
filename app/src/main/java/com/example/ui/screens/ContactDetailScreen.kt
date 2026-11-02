@@ -211,7 +211,8 @@ fun ContactDetailScreen(
     // Collapsible portion payments per debt
     var expandedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val dateFormat = remember(currentDateFormat) { SimpleDateFormat("$currentDateFormat, hh:mm a", Locale.US) }
 
     BackHandler(enabled = true) {
         if (isSelectionMode || selectedDebtIds.isNotEmpty()) {

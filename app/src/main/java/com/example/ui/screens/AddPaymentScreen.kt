@@ -134,7 +134,10 @@ fun AddPaymentScreen(
     var isCalculatorVisible by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val dateFormat = remember(currentDateFormat) {
+        SimpleDateFormat(currentDateFormat, Locale.US)
+    }
 
     BackHandler {
         if (isCalculatorVisible) {
@@ -296,61 +299,72 @@ fun AddPaymentScreen(
                 }
 
                 // Amount input with Currency Badge & Calculator
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = {
-                        amountText = it
-                        errorMessage = null
-                    },
-                    readOnly = true,
-                    label = { Text("Payment Amount *") },
-                    placeholder = { Text("0.00") },
-                    leadingIcon = {
-                        Surface(
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .clickable(enabled = !isCurrencyLocked) { showCurrencyDialog = true },
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isCurrencyLocked) {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = {
+                            amountText = it
+                            errorMessage = null
+                        },
+                        readOnly = true,
+                        label = { Text("Payment Amount *") },
+                        placeholder = { Text("0.00") },
+                        leadingIcon = {
+                            Surface(
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .clickable(enabled = !isCurrencyLocked) { showCurrencyDialog = true },
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (isCurrencyLocked) {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                }
                             ) {
-                                Text(
-                                    text = paymentCurrency.symbol,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isCurrencyLocked) Color.Gray else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontSize = 13.sp
-                                )
-                                if (isCurrencyLocked) {
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Icon(
-                                        imageVector = Icons.Default.Lock,
-                                        contentDescription = "Locked to debt currency",
-                                        tint = Color.Gray,
-                                        modifier = Modifier.size(12.dp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = paymentCurrency.symbol,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCurrencyLocked) Color.Gray else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontSize = 13.sp
                                     )
+                                    if (isCurrencyLocked) {
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Icon(
+                                            imageVector = Icons.Default.Lock,
+                                            contentDescription = "Locked to debt currency",
+                                            tint = Color.Gray,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                            isCalculatorVisible = true
                         },
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
-                )
+                        modifier = Modifier.fillMaxWidth(),
+                        isError = errorMessage != null,
+                        supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    // Overlay to reliably capture tap anywhere in amount area and open calculator
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(start = 72.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                isCalculatorVisible = true
+                            }
+                    )
+                }
 
                 // Overpayment / Balance Impact Preview Card
                 val enteredAmt = CurrencyHelper.parseAmount(amountText) ?: 0.0

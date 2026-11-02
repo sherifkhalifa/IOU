@@ -130,7 +130,10 @@ fun AddDebtScreen(
     var isCalculatorVisible by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val dateFormat = remember(currentDateFormat) {
+        SimpleDateFormat(currentDateFormat, Locale.US)
+    }
 
     BackHandler {
         if (isCalculatorVisible) {
@@ -323,45 +326,55 @@ fun AddDebtScreen(
                 }
 
                 // Amount input with Currency Badge Button & Calculator trigger (No system numerical keyboard)
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = {
-                        amountText = it
-                        errorMessage = null
-                    },
-                    readOnly = true,
-                    label = { Text("${IouStrings.amount()} *") },
-                    placeholder = { Text("0.00") },
-                    leadingIcon = {
-                        // Small button with currency that can be changed for THIS debt
-                        Surface(
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .clickable { showCurrencyDialog = true },
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = debtCurrency.symbol,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontSize = 13.sp
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            keyboardController?.hide()
-                            focusManager.clearFocus()
-                            isCalculatorVisible = true
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = {
+                            amountText = it
+                            errorMessage = null
                         },
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
-                )
+                        readOnly = true,
+                        label = { Text("${IouStrings.amount()} *") },
+                        placeholder = { Text("0.00") },
+                        leadingIcon = {
+                            // Small button with currency that can be changed for THIS debt
+                            Surface(
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .clickable { showCurrencyDialog = true },
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = debtCurrency.symbol,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        isError = errorMessage != null,
+                        supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    // Transparent clickable overlay covering the amount text area so tapping it ALWAYS re-opens the calculator
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(start = 72.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                isCalculatorVisible = true
+                            }
+                    )
+                }
 
                 // Date Picker field
                 OutlinedCard(

@@ -121,6 +121,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val lastWebDavSyncTime = MutableStateFlow(WebDavSyncHelper.getLastSyncTimeString(application))
     val lastLocalBackupTime = MutableStateFlow(ThemeHelper.getLastLocalBackupTimeString(application))
     val appLanguage = MutableStateFlow(ThemeHelper.getAppLanguage(application))
+    val dateFormat = MutableStateFlow(ThemeHelper.getDateFormat(application))
     val currentBackupFolderDisplay = MutableStateFlow(SqliteBackupHelper.getDisplayFolderPath(application))
     val maxRetainedBackups = MutableStateFlow(ThemeHelper.getMaxRetainedBackups(application))
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
@@ -367,6 +368,19 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppLanguage(lang: String) {
         ThemeHelper.setAppLanguage(getApplication(), lang)
         appLanguage.value = lang
+    }
+
+    fun setDateFormat(format: String) {
+        ThemeHelper.setDateFormat(getApplication(), format)
+        this.dateFormat.value = format
+    }
+
+    fun formatDate(timestamp: Long): String {
+        return ThemeHelper.formatDate(timestamp, dateFormat.value)
+    }
+
+    fun formatDateTime(timestamp: Long): String {
+        return ThemeHelper.formatDateTime(timestamp, dateFormat.value)
     }
 
     // --- Multi-Select with Folders and Contacts ---

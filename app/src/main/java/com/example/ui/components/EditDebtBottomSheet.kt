@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DebtPaybackEntity
 import com.example.util.CurrencyOption
+import com.example.util.ThemeHelper
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -83,7 +84,7 @@ fun EditDebtBottomSheet(
     var isCalculatorVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val dateFormatter = remember { SimpleDateFormat("EEE, MMM dd, yyyy", Locale.getDefault()) }
+    val dateFormatter = remember { SimpleDateFormat(ThemeHelper.getDateFormat(context), Locale.US) }
 
     fun showDatePicker() {
         val calendar = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
@@ -135,6 +136,7 @@ fun SettingsScreen(
     val currentThemeOption by viewModel.themeOption.collectAsState()
     val currentViewMode by viewModel.viewMode.collectAsState()
     val appLanguage by viewModel.appLanguage.collectAsState()
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
 
     // State toggles
     var darkModeSetting by remember { mutableStateOf(ThemeHelper.getDarkMode(context)) }
@@ -156,6 +158,7 @@ fun SettingsScreen(
 
     // Dialog states
     var showCurrencyDialog by remember { mutableStateOf(false) }
+    var showDateFormatDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showBackupFileManagerDialog by remember { mutableStateOf(false) }
     var showChangeFolderDialog by remember { mutableStateOf(false) }
@@ -1101,6 +1104,35 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    // Date Format Setting
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(imageVector = Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(str("Date Format", "تنسيق التاريخ", "Format de date", "Formato de fecha", "Datumsformat"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { showDateFormatDialog = true },
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(currentDateFormat)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "${str("Sample", "معاينة", "Exemple", "Ejemplo", "Beispiel")}: ${ThemeHelper.formatDate(System.currentTimeMillis(), currentDateFormat)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(modifier = Modifier.height(10.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1691,6 +1723,94 @@ fun SettingsScreen(
             dismissButton = {
                 OutlinedButton(onClick = { showChangeFolderDialog = false }) {
                     Text("Close")
+                }
+            }
+        )
+    }
+
+    // ==========================================
+    // DIALOG: DATE FORMAT SELECTION
+    // ==========================================
+    if (showDateFormatDialog) {
+        val sampleTime = remember { System.currentTimeMillis() }
+        AlertDialog(
+            onDismissRequest = { showDateFormatDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Select Date Format", "اختر تنسيق التاريخ", "Choisir le format", "Seleccionar formato", "Datumsformat wählen"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text(
+                        str(
+                            "Choose how dates should be displayed across the entire app:",
+                            "اختر كيفية عرض التواريخ في جميع شاشات التطبيق:",
+                            "Choisissez comment afficher les dates dans l'application:",
+                            "Elija cómo mostrar las fechas en toda la aplicación:",
+                            "Wählen Sie, wie Daten in der gesamten App angezeigt werden sollen:"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ThemeHelper.AVAILABLE_DATE_FORMATS.forEach { formatPattern ->
+                        val isSelected = currentDateFormat == formatPattern
+                        val sampleDate = remember(formatPattern) {
+                            ThemeHelper.formatDate(sampleTime, formatPattern)
+                        }
+                        Surface(
+                            onClick = {
+                                viewModel.setDateFormat(formatPattern)
+                                showDateFormatDialog = false
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = formatPattern,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = sampleDate,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = {
+                                        viewModel.setDateFormat(formatPattern)
+                                        showDateFormatDialog = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDateFormatDialog = false }) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
                 }
             }
         )

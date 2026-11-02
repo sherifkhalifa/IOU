@@ -117,7 +117,7 @@ fun AddDebtBottomSheet(
     var isCalculatorVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val dateFormatter = remember { SimpleDateFormat("EEE, MMM dd, yyyy", Locale.getDefault()) }
+    val dateFormatter = remember { SimpleDateFormat(ThemeHelper.getDateFormat(context), Locale.US) }
 
     fun showDatePicker() {
         val calendar = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }

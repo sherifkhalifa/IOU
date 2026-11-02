@@ -74,7 +74,8 @@ fun RecycleBinScreen(
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var showEmptyConfirmDialog by remember { mutableStateOf(false) }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val dateFormat = remember(currentDateFormat) { SimpleDateFormat("$currentDateFormat, hh:mm a", Locale.US) }
 
     fun calculateDaysLeft(deletedTimestamp: Long): Int {
         val thirtyDaysMillis = 30L * 24 * 60 * 60 * 1000L

@@ -251,6 +251,43 @@ object ThemeHelper {
         getPrefs(context).edit().putString(KEY_APP_LANGUAGE, lang).apply()
     }
 
+    // --- Date Format ("dd/MM/yyyy", "dd-MM-yyyy", "dd MMM yyyy", "MM/dd/yyyy", "yyyy-MM-dd") ---
+    private const val KEY_DATE_FORMAT = "date_format"
+    const val DEFAULT_DATE_FORMAT = "dd/MM/yyyy"
+
+    val AVAILABLE_DATE_FORMATS = listOf(
+        "dd/MM/yyyy",
+        "dd-MM-yyyy",
+        "dd MMM yyyy",
+        "MM/dd/yyyy",
+        "yyyy-MM-dd"
+    )
+
+    fun getDateFormat(context: Context): String {
+        return getPrefs(context).getString(KEY_DATE_FORMAT, DEFAULT_DATE_FORMAT) ?: DEFAULT_DATE_FORMAT
+    }
+
+    fun setDateFormat(context: Context, format: String) {
+        getPrefs(context).edit().putString(KEY_DATE_FORMAT, format).apply()
+    }
+
+    fun formatDate(timestamp: Long, formatPattern: String = DEFAULT_DATE_FORMAT): String {
+        return try {
+            java.text.SimpleDateFormat(formatPattern, java.util.Locale.US).format(java.util.Date(timestamp))
+        } catch (_: Exception) {
+            java.text.SimpleDateFormat(DEFAULT_DATE_FORMAT, java.util.Locale.US).format(java.util.Date(timestamp))
+        }
+    }
+
+    fun formatDateTime(timestamp: Long, formatPattern: String = DEFAULT_DATE_FORMAT): String {
+        return try {
+            val timePattern = if (formatPattern.contains("yyyy-MM-dd")) "yyyy-MM-dd HH:mm" else "$formatPattern, hh:mm a"
+            java.text.SimpleDateFormat(timePattern, java.util.Locale.US).format(java.util.Date(timestamp))
+        } catch (_: Exception) {
+            java.text.SimpleDateFormat("$DEFAULT_DATE_FORMAT, hh:mm a", java.util.Locale.US).format(java.util.Date(timestamp))
+        }
+    }
+
     // Collect ALL settings into a key-value map for full database backup
     fun getAllSettingsMap(context: Context): Map<String, String> {
         val prefs = getPrefs(context)

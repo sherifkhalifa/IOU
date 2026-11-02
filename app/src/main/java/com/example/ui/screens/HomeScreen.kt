@@ -302,7 +302,8 @@ fun HomeScreen(
 
     val primaryColor = themeOption.primaryColor
     val currentFolder = allFolders.find { it.id == currentFolderId }
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val dateFormat = remember(currentDateFormat) { SimpleDateFormat(currentDateFormat, Locale.US) }
 
     val isSyncing by viewModel.isSyncing.collectAsState()
     val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()

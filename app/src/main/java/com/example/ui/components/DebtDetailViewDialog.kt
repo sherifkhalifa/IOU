@@ -34,12 +34,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DebtPaybackEntity
 import com.example.util.CurrencyHelper
 import com.example.util.CurrencyOption
+import com.example.util.ThemeHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,6 +56,7 @@ fun DebtDetailViewDialog(
     onEdit: () -> Unit,
     onDelete: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val isDebt = item.isDebt == 1
     val isPositive = item.amount > 0
     val isSettlement = item.note?.contains("Settlement", ignoreCase = true) == true
@@ -72,7 +75,7 @@ fun DebtDetailViewDialog(
 
     val sign = if (isPositive) "+" else "-"
     val formattedAmount = "$sign${CurrencyHelper.formatAmount(abs(item.amount), currency)}"
-    val fullDateFormatter = remember { SimpleDateFormat("EEEE, dd MMMM yyyy, hh:mm a", Locale.getDefault()) }
+    val fullDateFormatter = remember { SimpleDateFormat("${ThemeHelper.getDateFormat(context)}, hh:mm a", Locale.US) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

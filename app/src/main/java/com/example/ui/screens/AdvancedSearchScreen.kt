@@ -95,7 +95,8 @@ fun AdvancedSearchScreen(
     var minAmountText by remember { mutableStateOf("") }
     var maxAmountText by remember { mutableStateOf("") }
 
-    val dateFormat = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
+    val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val dateFormat = remember(currentDateFormat) { SimpleDateFormat(currentDateFormat, Locale.US) }
 
     fun pickDate(isStart: Boolean) {
         val initial = if (isStart) (if (startDateMillis > 0) startDateMillis else System.currentTimeMillis()) else endDateMillis
