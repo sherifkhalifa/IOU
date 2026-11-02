@@ -649,6 +649,38 @@ fun ContactDetailScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = if (net > 0) Color(0xFF16A34A) else if (net < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
                             )
+                            val recurringCount = summary?.recurringCount ?: 0
+                            if (recurringCount > 0) {
+                                Spacer(modifier = Modifier.height(3.dp))
+                                val recurringText = if (recurringCount == 1) {
+                                    str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                                } else {
+                                    str("$recurringCount recurring debts", "$recurringCount معاملات متكررة", "$recurringCount dettes récurrentes", "$recurringCount deudas periódicas", "$recurringCount wiederkehrende Schulden")
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFF2563EB).copy(alpha = 0.12f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Repeat,
+                                            contentDescription = null,
+                                            tint = Color(0xFF2563EB),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = recurringText,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF2563EB)
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {

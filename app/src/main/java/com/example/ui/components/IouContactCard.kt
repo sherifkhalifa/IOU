@@ -22,11 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.example.util.str
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -223,6 +225,36 @@ fun IouContactCard(
                             textAlign = TextAlign.Center
                         )
                     }
+
+                    val recurringCount = summary.recurringCount
+                    if (recurringCount > 0) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val recurringText = if (recurringCount == 1) {
+                            str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                        } else {
+                            str("$recurringCount recurring debts", "$recurringCount معاملات متكررة", "$recurringCount dettes récurrentes", "$recurringCount deudas periódicas", "$recurringCount wiederkehrende Schulden")
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Repeat,
+                                contentDescription = null,
+                                tint = Color(0xFF2563EB),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = recurringText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF2563EB),
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -390,6 +422,36 @@ fun IouContactCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1
                     )
+                }
+
+                val recurringCount = summary.recurringCount
+                if (recurringCount > 0) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val recurringText = if (recurringCount == 1) {
+                        str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                    } else {
+                        str("$recurringCount recurring debts", "$recurringCount معاملات متكررة", "$recurringCount dettes récurrentes", "$recurringCount deudas periódicas", "$recurringCount wiederkehrende Schulden")
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Repeat,
+                            contentDescription = null,
+                            tint = Color(0xFF2563EB),
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = recurringText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF2563EB),
+                            maxLines = 1,
+                            textAlign = TextAlign.End
+                        )
+                    }
                 }
             }
         }

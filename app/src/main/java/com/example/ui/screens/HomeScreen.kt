@@ -308,6 +308,7 @@ fun HomeScreen(
     val isSyncing by viewModel.isSyncing.collectAsState()
     val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()
     val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
+    val isSyncOver24Hours by viewModel.isSyncOver24Hours.collectAsState()
 
     val infiniteTransition = rememberInfiniteTransition(label = "sync_spin")
     val syncRotation by infiniteTransition.animateFloat(
@@ -339,6 +340,7 @@ fun HomeScreen(
         icon: ImageVector,
         description: String,
         iconModifier: Modifier = Modifier,
+        badgeContent: (@Composable () -> Unit)? = null,
         onClick: () -> Unit
     ) {
         Box(
@@ -359,6 +361,15 @@ fun HomeScreen(
                 tint = Color.White,
                 modifier = iconModifier
             )
+            if (badgeContent != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 4.dp)
+                ) {
+                    badgeContent()
+                }
+            }
         }
     }
 
@@ -554,12 +565,30 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.padding(top = 1.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF4ADE80))
-                                    )
+                                    if (isSyncOver24Hours) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "!",
+                                                color = Color(0xFFDC2626),
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Black,
+                                                lineHeight = 8.sp
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = "${IouStrings.backupLabel()}: $lastLocalBackupTime • ${IouStrings.cloudLabel()}: $lastWebDavSyncTime",
@@ -592,11 +621,37 @@ fun HomeScreen(
 
                             ToolbarIconButton(
                                 icon = Icons.Default.Sync,
-                                description = IouStrings.syncNow(),
+                                description = if (isSyncOver24Hours) "${IouStrings.syncNow()} (Last sync over 24h ago)" else IouStrings.syncNow(),
                                 iconModifier = Modifier.graphicsLayer {
                                     rotationZ = if (isSyncing) syncRotation else 0f
                                     scaleX = if (isSyncing) syncScale else 1f
                                     scaleY = if (isSyncing) syncScale else 1f
+                                },
+                                badgeContent = {
+                                    if (isSyncOver24Hours) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(11.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "!",
+                                                color = Color(0xFFDC2626),
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Black,
+                                                lineHeight = 8.sp
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                    }
                                 }
                             ) {
                                 viewModel.syncNow()

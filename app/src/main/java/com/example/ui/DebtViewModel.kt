@@ -125,8 +125,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val currentBackupFolderDisplay = MutableStateFlow(SqliteBackupHelper.getDisplayFolderPath(application))
     val maxRetainedBackups = MutableStateFlow(ThemeHelper.getMaxRetainedBackups(application))
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
-    val syncStatus = MutableStateFlow(GoogleDriveSyncHelper.getSyncStatus(application))
+    val syncStatus = GoogleDriveSyncHelper.getSyncStatus(application).let { MutableStateFlow(it) }
     val isSyncing = MutableStateFlow(false)
+    val isSyncOver24Hours = MutableStateFlow(ThemeHelper.isSyncOver24Hours(application))
 
     // Default Start Tab & Undo / Redo
     val defaultStartTab = MutableStateFlow(ThemeHelper.getDefaultStartTab(application))
@@ -1407,35 +1408,37 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 onResult?.invoke(Result.failure(e))
             } finally {
                 isSyncing.value = false
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
             }
         }
     }
 
     fun checkAndRunAutoSync() {
         viewModelScope.launch {
-            val freq = ThemeHelper.getSyncFrequency(getApplication())
             val now = System.currentTimeMillis()
-            val lastLocal = ThemeHelper.getLastLocalBackupTime(getApplication())
-
-            val shouldSync = when (freq) {
-                "APP_OPEN" -> true
-                "DAILY_AND_APP_OPEN" -> true
-                "6_HOURS" -> (now - lastLocal) > (6 * 3600 * 1000)
-                "12_HOURS" -> (now - lastLocal) > (12 * 3600 * 1000)
-                "EVERYDAY" -> (now - lastLocal) > (24 * 3600 * 1000)
-                else -> false
+            val isWebDav = WebDavSyncHelper.isWebDavEnabled(getApplication())
+            val lastSync = if (isWebDav) {
+                WebDavSyncHelper.getLastSyncTime(getApplication())
+            } else {
+                ThemeHelper.getLastLocalBackupTime(getApplication())
             }
 
-            if (shouldSync) {
+            // Strictly auto-sync only every 24 hours (if exceeded 24 hours or never synced)
+            val twentyFourHoursMillis = 24L * 3600 * 1000L
+            val shouldAutoSync = (lastSync <= 0L) || ((now - lastSync) >= twentyFourHoursMillis)
+
+            if (shouldAutoSync) {
                 try {
                     val file = SqliteBackupHelper.createBackup(getApplication())
                     refreshBackups()
-                    if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                    lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
+                    if (isWebDav) {
                         WebDavSyncHelper.uploadBackup(getApplication(), file)
                         lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
                     }
                 } catch (_: Exception) {}
             }
+            isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
         }
     }
 
@@ -1464,6 +1467,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage.value = "Backup error: ${e.message}"
             } finally {
                 isSyncing.value = false
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
             }
         }
     }

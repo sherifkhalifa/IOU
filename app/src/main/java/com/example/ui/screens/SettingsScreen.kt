@@ -137,6 +137,7 @@ fun SettingsScreen(
     val currentViewMode by viewModel.viewMode.collectAsState()
     val appLanguage by viewModel.appLanguage.collectAsState()
     val currentDateFormat by viewModel.dateFormat.collectAsState()
+    val isSyncOver24Hours by viewModel.isSyncOver24Hours.collectAsState()
 
     // State toggles
     var darkModeSetting by remember { mutableStateOf(ThemeHelper.getDarkMode(context)) }
@@ -617,6 +618,32 @@ fun SettingsScreen(
                                 Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("${str("Last Cloud Sync", "آخر مزامنة سحابية", "Dernière synchronisation cloud", "Última sincronización en la nube", "Letzter Cloud-Sync")}: $lastWebDavSyncTime", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (isSyncOver24Hours) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                            .border(1.dp, Color(0xFFDC2626), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "!",
+                                            color = Color(0xFFDC2626),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                            lineHeight = 9.sp
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF4ADE80))
+                                    )
+                                }
                             }
                         }
                     }

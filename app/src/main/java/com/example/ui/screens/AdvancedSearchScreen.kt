@@ -410,11 +410,22 @@ fun AdvancedSearchScreen(
                                         }
                                     }
                                 }
-                                Text(
-                                    text = summary.formatBalancesSummary(currency),
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (summary.netBalance > 0) Color(0xFF16A34A) else if (summary.netBalance < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = summary.formatBalancesSummary(currency),
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (summary.netBalance > 0) Color(0xFF16A34A) else if (summary.netBalance < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    val recurringCount = summary.recurringCount
+                                    if (recurringCount > 0) {
+                                        Text(
+                                            text = if (recurringCount == 1) "1 recurring debt" else "$recurringCount recurring debts",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF2563EB)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -210,7 +210,7 @@ object ThemeHelper {
     private const val KEY_SYNC_FREQUENCY = "sync_frequency_mode"
 
     fun getSyncFrequency(context: Context): String {
-        return getPrefs(context).getString(KEY_SYNC_FREQUENCY, "APP_OPEN") ?: "APP_OPEN"
+        return getPrefs(context).getString(KEY_SYNC_FREQUENCY, "EVERYDAY") ?: "EVERYDAY"
     }
 
     fun setSyncFrequency(context: Context, freq: String) {
@@ -222,6 +222,18 @@ object ThemeHelper {
 
     fun getLastLocalBackupTime(context: Context): Long {
         return getPrefs(context).getLong(KEY_LAST_LOCAL_BACKUP_TIME, 0L)
+    }
+
+    fun isSyncOver24Hours(context: Context): Boolean {
+        val now = System.currentTimeMillis()
+        val isWebDav = WebDavSyncHelper.isWebDavEnabled(context)
+        val lastSync = if (isWebDav) {
+            WebDavSyncHelper.getLastSyncTime(context)
+        } else {
+            getLastLocalBackupTime(context)
+        }
+        val twentyFourHoursMillis = 24L * 3600 * 1000L
+        return (lastSync <= 0L) || ((now - lastSync) >= twentyFourHoursMillis)
     }
 
     fun setLastLocalBackupTime(context: Context, time: Long) {
