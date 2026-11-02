@@ -693,11 +693,11 @@ fun SettingsScreen(
                                         webDavUrl = cleanUrl
                                         WebDavSyncHelper.setServerUrl(context, cleanUrl)
                                         WebDavSyncHelper.setUsername(context, webDavUser.trim())
-                                        WebDavSyncHelper.setPassword(context, webDavPass)
+                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
                                         WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
                                         isTestingWebDav = true
                                         scope.launch {
-                                            val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass, webDavFolder.trim())
+                                            val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass.trim(), webDavFolder.trim())
                                             isTestingWebDav = false
                                             res.onSuccess { msg ->
                                                 WebDavSyncHelper.setWebDavEnabled(context, true)
@@ -730,7 +730,7 @@ fun SettingsScreen(
                                         WebDavSyncHelper.setWebDavEnabled(context, true)
                                         WebDavSyncHelper.setServerUrl(context, cleanUrl)
                                         WebDavSyncHelper.setUsername(context, webDavUser.trim())
-                                        WebDavSyncHelper.setPassword(context, webDavPass)
+                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
                                         WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
                                         webDavEnabled = true
                                         Toast.makeText(context, IouStrings.get(appLanguage, "Syncing to WebDAV...", "جارٍ المزامنة مع WebDAV...", "Synchronisation avec WebDAV...", "Sincronizando con WebDAV...", "Synchronisiere mit WebDAV..."), Toast.LENGTH_SHORT).show()

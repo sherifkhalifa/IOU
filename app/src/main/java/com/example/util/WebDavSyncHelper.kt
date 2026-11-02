@@ -46,8 +46,8 @@ object WebDavSyncHelper {
     fun getUsername(context: Context): String = getPrefs(context).getString(KEY_USERNAME, "") ?: ""
     fun setUsername(context: Context, user: String) = getPrefs(context).edit().putString(KEY_USERNAME, user.trim()).apply()
 
-    fun getPassword(context: Context): String = getPrefs(context).getString(KEY_PASSWORD, "") ?: ""
-    fun setPassword(context: Context, pass: String) = getPrefs(context).edit().putString(KEY_PASSWORD, pass).apply()
+    fun getPassword(context: Context): String = (getPrefs(context).getString(KEY_PASSWORD, "") ?: "").trim()
+    fun setPassword(context: Context, pass: String) = getPrefs(context).edit().putString(KEY_PASSWORD, pass.trim()).apply()
 
     fun getRemoteFolder(context: Context): String = getPrefs(context).getString(KEY_REMOTE_FOLDER, "IOU_Backups") ?: "IOU_Backups"
     fun setRemoteFolder(context: Context, folder: String) {
@@ -216,7 +216,7 @@ object WebDavSyncHelper {
             return@withContext Result.failure(IllegalArgumentException("Server URL is not set"))
         }
 
-        val auth = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
+        val auth = Credentials.basic(username, password.trim(), java.nio.charset.StandardCharsets.UTF_8)
         val folderUrl = normalizeUrl(rawServerUrl, folder)
         val fileUrl = "${folderUrl}${localFile.name}"
 
@@ -227,6 +227,7 @@ object WebDavSyncHelper {
                     val mkcolReq = Request.Builder()
                         .url(folderUrl)
                         .header("Authorization", auth)
+                        .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
                         .method("MKCOL", null)
                         .build()
                     client.newCall(mkcolReq).execute().use { }
@@ -238,6 +239,7 @@ object WebDavSyncHelper {
             val putReq = Request.Builder()
                 .url(fileUrl)
                 .header("Authorization", auth)
+                .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
                 .put(body)
                 .build()
 
@@ -264,7 +266,7 @@ object WebDavSyncHelper {
     suspend fun downloadBackup(context: Context, remoteFileName: String, destFile: File): Result<Boolean> = withContext(Dispatchers.IO) {
         val rawServerUrl = getServerUrl(context).trim()
         val username = getUsername(context).trim()
-        val password = getPassword(context)
+        val password = getPassword(context).trim()
         val folder = getRemoteFolder(context).trim().trim('/')
         val fileUrl = "${normalizeUrl(rawServerUrl, folder)}$remoteFileName"
         val auth = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
@@ -273,6 +275,7 @@ object WebDavSyncHelper {
             val req = Request.Builder()
                 .url(fileUrl)
                 .header("Authorization", auth)
+                .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
                 .get()
                 .build()
 
