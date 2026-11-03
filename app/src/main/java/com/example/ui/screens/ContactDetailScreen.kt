@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,7 +135,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ContactDetailScreen(
     contactId: Long,
@@ -968,8 +970,9 @@ fun ContactDetailScreen(
                                             }
 
                                             Spacer(modifier = Modifier.height(4.dp))
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text(
@@ -978,7 +981,6 @@ fun ContactDetailScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 if (item.isRecurring) {
-                                                    Spacer(modifier = Modifier.width(8.dp))
                                                     Surface(
                                                         shape = RoundedCornerShape(6.dp),
                                                         color = if (item.isRecurrenceActive) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
@@ -993,14 +995,13 @@ fun ContactDetailScreen(
                                                                 tint = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                                                 modifier = Modifier.size(11.dp)
                                                             )
-                                                            Spacer(modifier = Modifier.width(3.dp))
+                                                            Spacer(modifier = Modifier.width(4.dp))
                                                             Text(
                                                                 text = if (item.isRecurrenceActive) (item.recurrenceInterval ?: "Recurring") else "Stopped",
                                                                 fontSize = 10.sp,
                                                                 fontWeight = FontWeight.Bold,
                                                                 color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                softWrap = false
+                                                                maxLines = 1
                                                             )
                                                         }
                                                     }

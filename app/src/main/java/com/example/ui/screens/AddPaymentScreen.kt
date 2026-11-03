@@ -232,10 +232,26 @@ fun AddPaymentScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null
+                ) {
+                    isCalculatorVisible = false
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        isCalculatorVisible = false
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
+                    }
                     .padding(horizontal = 18.dp, vertical = 12.dp)
                     .padding(bottom = if (isCalculatorVisible) 280.dp else 10.dp)
                     .verticalScroll(rememberScrollState()),
@@ -247,7 +263,18 @@ fun AddPaymentScreen(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .padding(14.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                isCalculatorVisible = false
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                            }
+                    ) {
                         Text(
                             text = "Payment for: ${person?.name ?: "Contact"}",
                             fontWeight = FontWeight.Bold,
@@ -276,7 +303,12 @@ fun AddPaymentScreen(
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = isIOwe,
-                        onClick = { isIOwe = true },
+                        onClick = {
+                            isIOwe = true
+                            isCalculatorVisible = false
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = Color(0xFFDC2626),
@@ -287,7 +319,12 @@ fun AddPaymentScreen(
                     }
                     SegmentedButton(
                         selected = !isIOwe,
-                        onClick = { isIOwe = false },
+                        onClick = {
+                            isIOwe = false
+                            isCalculatorVisible = false
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                        },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = Color(0xFF16A34A),
@@ -299,7 +336,18 @@ fun AddPaymentScreen(
                 }
 
                 // Amount input with Currency Badge & Calculator
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            isCalculatorVisible = true
+                        }
+                ) {
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = {
@@ -313,7 +361,10 @@ fun AddPaymentScreen(
                             Surface(
                                 modifier = Modifier
                                     .padding(start = 8.dp)
-                                    .clickable(enabled = !isCurrencyLocked) { showCurrencyDialog = true },
+                                    .clickable(enabled = !isCurrencyLocked) {
+                                        isCalculatorVisible = false
+                                        showCurrencyDialog = true
+                                    },
                                 shape = RoundedCornerShape(6.dp),
                                 color = if (isCurrencyLocked) {
                                     MaterialTheme.colorScheme.surfaceVariant
@@ -343,7 +394,28 @@ fun AddPaymentScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                isCalculatorVisible = !isCalculatorVisible
+                                if (isCalculatorVisible) {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Calculate,
+                                    contentDescription = "Calculator",
+                                    tint = if (isCalculatorVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    isCalculatorVisible = true
+                                }
+                            },
                         isError = errorMessage != null,
                         supportingText = errorMessage?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
                         singleLine = true,
@@ -354,7 +426,7 @@ fun AddPaymentScreen(
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .padding(start = 72.dp)
+                            .padding(start = 72.dp, end = 48.dp)
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null
@@ -407,7 +479,12 @@ fun AddPaymentScreen(
                 OutlinedCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { showDatePickerDialog = true },
+                        .clickable {
+                            isCalculatorVisible = false
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            showDatePickerDialog = true
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -429,7 +506,10 @@ fun AddPaymentScreen(
                 // Description
                 OutlinedTextField(
                     value = noteText,
-                    onValueChange = { noteText = it },
+                    onValueChange = {
+                        noteText = it
+                        isCalculatorVisible = false
+                    },
                     label = { Text(IouStrings.description()) },
                     leadingIcon = { Icon(Icons.Default.Notes, contentDescription = null) },
                     modifier = Modifier
@@ -444,6 +524,9 @@ fun AddPaymentScreen(
                 // Save Payment Button
                 Button(
                     onClick = {
+                        isCalculatorVisible = false
+                        keyboardController?.hide()
+                        focusManager.clearFocus()
                         val amt = CurrencyHelper.parseAmount(amountText)
                         if (amt == null || amt <= 0.0) {
                             errorMessage = "Please enter a valid amount"
