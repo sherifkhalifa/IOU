@@ -285,7 +285,8 @@ object ThemeHelper {
 
     fun formatDate(timestamp: Long, formatPattern: String = DEFAULT_DATE_FORMAT): String {
         return try {
-            java.text.SimpleDateFormat(formatPattern, java.util.Locale.US).format(java.util.Date(timestamp))
+            val formatted = java.text.SimpleDateFormat(formatPattern, java.util.Locale.US).format(java.util.Date(timestamp))
+            IouDatePickerDefaults.sanitizeMonthText(formatted)
         } catch (_: Exception) {
             java.text.SimpleDateFormat(DEFAULT_DATE_FORMAT, java.util.Locale.US).format(java.util.Date(timestamp))
         }
@@ -294,7 +295,8 @@ object ThemeHelper {
     fun formatDateTime(timestamp: Long, formatPattern: String = DEFAULT_DATE_FORMAT): String {
         return try {
             val timePattern = if (formatPattern.contains("yyyy-MM-dd")) "yyyy-MM-dd HH:mm" else "$formatPattern, hh:mm a"
-            java.text.SimpleDateFormat(timePattern, java.util.Locale.US).format(java.util.Date(timestamp))
+            val formatted = java.text.SimpleDateFormat(timePattern, java.util.Locale.US).format(java.util.Date(timestamp))
+            IouDatePickerDefaults.sanitizeMonthText(formatted)
         } catch (_: Exception) {
             java.text.SimpleDateFormat("$DEFAULT_DATE_FORMAT, hh:mm a", java.util.Locale.US).format(java.util.Date(timestamp))
         }

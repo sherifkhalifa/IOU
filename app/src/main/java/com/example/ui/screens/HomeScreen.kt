@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import com.example.util.IouDatePickerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -1543,7 +1544,7 @@ fun HomeScreen(
                                                             }
                                                         }
                                                         Text(debt.note ?: (if (debt.isDebt == 1) "Debt" else "Payment"), fontSize = 12.sp)
-                                                        Text(dateFormat.format(Date(debt.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        Text(IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(debt.date))), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                 }
 

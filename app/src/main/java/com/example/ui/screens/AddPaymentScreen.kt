@@ -34,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import com.example.util.IouDatePickerDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -168,7 +169,10 @@ fun AddPaymentScreen(
                 }
             }
         ) {
-            DatePicker(state = datePickerState)
+            DatePicker(
+                state = datePickerState,
+                dateFormatter = IouDatePickerDefaults.formatter
+            )
         }
     }
 
@@ -497,7 +501,7 @@ fun AddPaymentScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("${IouStrings.date()}: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
+                            Text("${IouStrings.date()}: ${IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(selectedDateMillis)))}", fontWeight = FontWeight.SemiBold)
                         }
                         Text(IouStrings.change(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }

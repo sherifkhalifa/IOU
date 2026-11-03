@@ -300,110 +300,70 @@ class DebtRepository(
             var name = ""
             val phoneNumbers = mutableListOf<String>()
 
-            // 0. If the picked URI is directly a Phone Data URI (CommonDataKinds.Phone.CONTENT_URI)
+            // 1. Query contactUri directly to retrieve display name
             try {
+                resolver.query(contactUri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+                        if (nameIdx >= 0) {
+                            val n = cursor.getString(nameIdx)
+                            if (!n.isNullOrBlank()) name = n.trim()
+                        }
+                        // Check if direct phone column exists
+                        val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                        if (numIdx >= 0) {
+                            val num = cursor.getString(numIdx)?.trim()
+                            if (!num.isNullOrBlank()) phoneNumbers.add(num)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+
+            // 2. Query descendant Data directory under the granted contactUri (zero-permission safe)
+            try {
+                val dataUri = Uri.withAppendedPath(contactUri, ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
                 resolver.query(
-                    contactUri,
+                    dataUri,
                     arrayOf(
-                        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                        ContactsContract.CommonDataKinds.Phone.NUMBER
+                        ContactsContract.Contacts.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER,
+                        ContactsContract.Data.MIMETYPE
                     ),
                     null,
                     null,
                     null
                 )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-                        val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                        if (nameIdx >= 0) {
+                    val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
+                    val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
+
+                    while (cursor.moveToNext()) {
+                        if (name.isBlank() && nameIdx >= 0) {
                             val n = cursor.getString(nameIdx)
                             if (!n.isNullOrBlank()) name = n.trim()
                         }
-                        if (numIdx >= 0) {
+                        if (mimeIdx >= 0) {
+                            val mime = cursor.getString(mimeIdx)
+                            if (mime == ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE && numIdx >= 0) {
+                                val num = cursor.getString(numIdx)?.trim()
+                                if (!num.isNullOrBlank() && !phoneNumbers.contains(num)) {
+                                    phoneNumbers.add(num)
+                                }
+                            }
+                        } else if (numIdx >= 0) {
                             val num = cursor.getString(numIdx)?.trim()
-                            if (!num.isNullOrBlank()) {
+                            if (!num.isNullOrBlank() && !phoneNumbers.contains(num)) {
                                 phoneNumbers.add(num)
                             }
                         }
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Throwable) {}
 
-            // 1. Query Data directory with cascaded permissions if phone was not resolved
-            if (phoneNumbers.isEmpty()) {
-                try {
-                    val dataUri = Uri.withAppendedPath(contactUri, ContactsContract.Contacts.Data.CONTENT_DIRECTORY)
-                    resolver.query(
-                        dataUri,
-                        arrayOf(
-                            ContactsContract.Contacts.DISPLAY_NAME,
-                            ContactsContract.CommonDataKinds.Phone.NUMBER,
-                            ContactsContract.CommonDataKinds.Phone.IS_PRIMARY,
-                            ContactsContract.Data.MIMETYPE
-                        ),
-                        null,
-                        null,
-                        "${ContactsContract.CommonDataKinds.Phone.IS_PRIMARY} DESC"
-                    )?.use { cursor ->
-                        val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-                        val numberIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                        val mimeIdx = cursor.getColumnIndex(ContactsContract.Data.MIMETYPE)
-
-                        while (cursor.moveToNext()) {
-                            if (name.isBlank() && nameIdx >= 0) {
-                                name = cursor.getString(nameIdx) ?: ""
-                            }
-                            if (mimeIdx >= 0) {
-                                val mime = cursor.getString(mimeIdx)
-                                if (mime == ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE && numberIdx >= 0) {
-                                    val num = cursor.getString(numberIdx)?.trim()
-                                    if (!num.isNullOrBlank() && !phoneNumbers.contains(num)) {
-                                        phoneNumbers.add(num)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-
-            // 2. Fallback query directly on picked URI if phone numbers were not retrieved
-            if (phoneNumbers.isEmpty()) {
-                try {
-                    resolver.query(contactUri, null, null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            if (name.isBlank()) {
-                                val nameIdx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME)
-                                if (nameIdx >= 0) name = cursor.getString(nameIdx) ?: ""
-                            }
-                            val idIdx = cursor.getColumnIndex(ContactsContract.Contacts._ID)
-                            val contactId = if (idIdx >= 0) cursor.getString(idIdx) else null
-                            if (contactId != null) {
-                                resolver.query(
-                                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                                    arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-                                    "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
-                                    arrayOf(contactId),
-                                    null
-                                )?.use { pCursor ->
-                                    val pNumIdx = pCursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-                                    while (pCursor.moveToNext()) {
-                                        if (pNumIdx >= 0) {
-                                            val num = pCursor.getString(pNumIdx)?.trim()
-                                            if (!num.isNullOrBlank() && !phoneNumbers.contains(num)) {
-                                                phoneNumbers.add(num)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-
-            if (name.isNotBlank()) PickedContactData(name, phoneNumbers) else null
-        } catch (e: Exception) {
+            if (name.isNotBlank() || phoneNumbers.isNotEmpty()) {
+                PickedContactData(name.ifBlank { "Contact" }, phoneNumbers)
+            } else null
+        } catch (e: Throwable) {
             e.printStackTrace()
             null
         }

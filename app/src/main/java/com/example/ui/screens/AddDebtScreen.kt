@@ -38,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import com.example.util.IouDatePickerDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -164,7 +165,10 @@ fun AddDebtScreen(
                 }
             }
         ) {
-            DatePicker(state = datePickerState)
+            DatePicker(
+                state = datePickerState,
+                dateFormatter = IouDatePickerDefaults.formatter
+            )
         }
     }
 
@@ -188,7 +192,10 @@ fun AddDebtScreen(
                 }
             }
         ) {
-            DatePicker(state = recurrenceDatePickerState)
+            DatePicker(
+                state = recurrenceDatePickerState,
+                dateFormatter = IouDatePickerDefaults.formatter
+            )
         }
     }
 
@@ -459,7 +466,7 @@ fun AddDebtScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text("${IouStrings.date()}: ${dateFormat.format(Date(selectedDateMillis))}", fontWeight = FontWeight.SemiBold)
+                            Text("${IouStrings.date()}: ${IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(selectedDateMillis)))}", fontWeight = FontWeight.SemiBold)
                         }
                         Text(IouStrings.change(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
@@ -641,7 +648,7 @@ fun AddDebtScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Recur Until: ${dateFormat.format(Date(recurrenceEndDateMillis))}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text("Recur Until: ${IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(recurrenceEndDateMillis)))}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                         Text("Change", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }

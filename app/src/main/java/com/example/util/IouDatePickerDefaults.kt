@@ -1,0 +1,88 @@
+package com.example.util
+
+import androidx.compose.material3.DatePickerFormatter
+import androidx.compose.material3.ExperimentalMaterial3Api
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+@OptIn(ExperimentalMaterial3Api::class)
+object IouDatePickerDefaults {
+    private val MONTH_NAMES_EN = arrayOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+    private val MONTH_ABBR_EN = arrayOf(
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+    )
+    private val DAY_ABBR_EN = arrayOf(
+        "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"
+    )
+
+    private val MONTH_NAMES_AR = arrayOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+    )
+    private val DAY_ABBR_AR = arrayOf(
+        "الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"
+    )
+
+    val formatter = object : DatePickerFormatter {
+        override fun formatMonthYear(monthMillis: Long?, locale: Locale): String? {
+            if (monthMillis == null) return null
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = monthMillis
+            }
+            val monthIdx = cal.get(Calendar.MONTH)
+            val year = cal.get(Calendar.YEAR)
+            val isArabic = locale.language == "ar"
+            val monthName = if (isArabic) {
+                MONTH_NAMES_AR.getOrElse(monthIdx) { MONTH_NAMES_EN.getOrElse(monthIdx) { "" } }
+            } else {
+                MONTH_NAMES_EN.getOrElse(monthIdx) { "" }
+            }
+            return "$monthName $year"
+        }
+
+        override fun formatDate(dateMillis: Long?, locale: Locale, forContentDescription: Boolean): String? {
+            if (dateMillis == null) return null
+            val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = dateMillis
+            }
+            val isArabic = locale.language == "ar"
+            val monthIdx = cal.get(Calendar.MONTH)
+            val day = cal.get(Calendar.DAY_OF_MONTH)
+            val year = cal.get(Calendar.YEAR)
+            val dayOfWeekIdx = cal.get(Calendar.DAY_OF_WEEK) - 1
+
+            return if (isArabic) {
+                val dayName = DAY_ABBR_AR.getOrElse(dayOfWeekIdx) { "" }
+                val monthName = MONTH_NAMES_AR.getOrElse(monthIdx) { "" }
+                "$dayName، $day $monthName $year"
+            } else {
+                val dayName = DAY_ABBR_EN.getOrElse(dayOfWeekIdx) { "" }
+                val monthName = if (forContentDescription) {
+                    MONTH_NAMES_EN.getOrElse(monthIdx) { "" }
+                } else {
+                    MONTH_ABBR_EN.getOrElse(monthIdx) { "" }
+                }
+                "$dayName, $monthName $day, $year"
+            }
+        }
+    }
+
+    /**
+     * Sanitizes raw ICU strings like "M11" or "2026 M11" into proper human-readable month names.
+     */
+    fun sanitizeMonthText(text: String): String {
+        var res = text
+        MONTH_ABBR_EN.forEachIndexed { index, abbr ->
+            val num = String.format(Locale.US, "%02d", index + 1)
+            // Replace standalone M01..M12
+            res = res.replace("M$num", abbr)
+            res = res.replace("M${index + 1}", abbr)
+        }
+        return res
+    }
+}

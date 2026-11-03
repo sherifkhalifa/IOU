@@ -108,94 +108,41 @@ fun AddPersonScreen(
     var isLoadingContact by remember { mutableStateOf(false) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val uri: Uri? = result.data?.data
-            if (uri != null) {
-                coroutineScope.launch {
-                    isLoadingContact = true
-                    try {
-                        val resolved = withContext(Dispatchers.IO) {
-                            viewModel.resolveContactFromUri(uri)
-                        }
-                        if (resolved != null) {
-                            name = resolved.name
-                            errorMessage = null
-                            if (resolved.phoneNumbers.size > 1) {
-                                pendingPhoneNumbers = resolved.phoneNumbers
-                                selectedPhoneNumberIndex = 0
-                            } else if (resolved.phoneNumbers.isNotEmpty()) {
-                                phone = resolved.phoneNumbers.first()
-                            }
-                        } else {
-                            Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
-                        }
-                    } catch (e: Throwable) {
-                        Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
-                    } finally {
-                        isLoadingContact = false
-                    }
-                }
-            }
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (isGranted) {
+        contract = ActivityResultContracts.PickContact()
+    ) { uri: Uri? ->
+        if (uri != null) {
             coroutineScope.launch {
                 isLoadingContact = true
                 try {
-                    val deviceContacts = withContext(Dispatchers.IO) {
-                        viewModel.queryAllDeviceContacts()
+                    val resolved = withContext(Dispatchers.IO) {
+                        viewModel.resolveContactFromUri(uri)
                     }
-                    if (deviceContacts.isNotEmpty()) {
-                        fallbackContactsList = deviceContacts
+                    if (resolved != null) {
+                        name = resolved.name
+                        errorMessage = null
+                        if (resolved.phoneNumbers.size > 1) {
+                            pendingPhoneNumbers = resolved.phoneNumbers
+                            selectedPhoneNumberIndex = 0
+                        } else if (resolved.phoneNumbers.isNotEmpty()) {
+                            phone = resolved.phoneNumbers.first()
+                        }
                     } else {
-                        showNoContactsAppDialog = true
+                        Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
                     }
-                } catch (_: Throwable) {
-                    showNoContactsAppDialog = true
+                } catch (e: Throwable) {
+                    Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
                 } finally {
                     isLoadingContact = false
                 }
             }
-        } else {
-            Toast.makeText(context, "Permission to read contacts not granted", Toast.LENGTH_SHORT).show()
         }
     }
 
     fun launchContactPicker() {
         try {
-            val phonePickIntent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
-            contactPickerLauncher.launch(phonePickIntent)
+            contactPickerLauncher.launch(null)
         } catch (_: Throwable) {
-            try {
-                val contactPickIntent = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
-                contactPickerLauncher.launch(contactPickIntent)
-            } catch (_: Throwable) {
-                val hasPerm = ContextCompat.checkSelfPermission(
-                    context,
-                    android.Manifest.permission.READ_CONTACTS
-                ) == PackageManager.PERMISSION_GRANTED
-                if (hasPerm) {
-                    coroutineScope.launch {
-                        isLoadingContact = true
-                        try {
-                            val list = withContext(Dispatchers.IO) { viewModel.queryAllDeviceContacts() }
-                            if (list.isNotEmpty()) fallbackContactsList = list else showNoContactsAppDialog = true
-                        } catch (_: Throwable) {
-                            showNoContactsAppDialog = true
-                        } finally {
-                            isLoadingContact = false
-                        }
-                    }
-                } else {
-                    permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
-                }
-            }
+            showNoContactsAppDialog = true
         }
     }
 

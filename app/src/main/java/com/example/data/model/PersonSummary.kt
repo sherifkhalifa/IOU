@@ -59,10 +59,14 @@ data class PersonSummary(
     val hasMultipleCurrencies: Boolean
         get() = balancesByCurrency.keys.size > 1
 
+    val activeRecurringCount: Int
+        get() = activeItems.count { it.isRecurring && it.isRecurrenceActive }
+
+    val pausedRecurringCount: Int
+        get() = activeItems.count { it.isRecurring && !it.isRecurrenceActive }
+
     val recurringCount: Int
-        get() = activeItems.count { it.isRecurring && it.isRecurrenceActive }.let { activeCount ->
-            if (activeCount > 0) activeCount else activeItems.count { it.isRecurring }
-        }
+        get() = activeRecurringCount + pausedRecurringCount
 
     fun formatBalancesSummary(defaultCurrency: CurrencyOption): String {
         if (!hasMultipleCurrencies) {

@@ -38,6 +38,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.EventBusy
+import com.example.util.IouDatePickerDefaults
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
@@ -651,26 +653,35 @@ fun ContactDetailScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = if (net > 0) Color(0xFF16A34A) else if (net < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
                             )
-                            val recurringCount = summary?.recurringCount ?: 0
-                            if (recurringCount > 0) {
+                            val activeRec = summary?.activeRecurringCount ?: 0
+                            val pausedRec = summary?.pausedRecurringCount ?: 0
+                            if (activeRec > 0 || pausedRec > 0) {
                                 Spacer(modifier = Modifier.height(3.dp))
-                                val recurringText = if (recurringCount == 1) {
-                                    str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
-                                } else {
-                                    str("$recurringCount recurring debts", "$recurringCount معاملات متكررة", "$recurringCount dettes récurrentes", "$recurringCount deudas periódicas", "$recurringCount wiederkehrende Schulden")
+                                val isPausedOnly = activeRec == 0 && pausedRec > 0
+                                val badgeColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
+                                val badgeIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
+                                val recurringText = when {
+                                    activeRec > 0 && pausedRec > 0 ->
+                                        str("$activeRec active, $pausedRec paused", "$activeRec نشطة، $pausedRec متوقفة", "$activeRec active(s), $pausedRec en pause", "$activeRec activa(s), $pausedRec pausada(s)", "$activeRec aktiv, $pausedRec pausiert")
+                                    activeRec > 0 ->
+                                        if (activeRec == 1) str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                                        else str("$activeRec recurring debts", "$activeRec معاملات متكررة", "$activeRec dettes récurrentes", "$activeRec deudas periódicas", "$activeRec wiederkehrende Schulden")
+                                    else ->
+                                        if (pausedRec == 1) str("1 paused recurring debt", "1 معاملة متكررة متوقفة", "1 dette en pause", "1 deuda pausada", "1 pausierte Schuld")
+                                        else str("$pausedRec paused recurring debts", "$pausedRec معاملات متكررة متوقفة", "$pausedRec dettes en pause", "$pausedRec deudas pausadas", "$pausedRec pausierte Schulden")
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF2563EB).copy(alpha = 0.12f)
+                                    color = badgeColor.copy(alpha = 0.12f)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Repeat,
+                                            imageVector = badgeIcon,
                                             contentDescription = null,
-                                            tint = Color(0xFF2563EB),
+                                            tint = badgeColor,
                                             modifier = Modifier.size(12.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
@@ -678,7 +689,7 @@ fun ContactDetailScreen(
                                             text = recurringText,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF2563EB)
+                                            color = badgeColor
                                         )
                                     }
                                 }
@@ -976,7 +987,7 @@ fun ContactDetailScreen(
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Text(
-                                                    text = dateFormat.format(Date(item.date)),
+                                                    text = IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(item.date))),
                                                     fontSize = 12.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -1249,7 +1260,7 @@ fun ContactDetailScreen(
                                                 ) {
                                                     Column(modifier = Modifier.weight(1f)) {
                                                         Text(p.note ?: "Payment", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                                        Text(dateFormat.format(Date(p.date)), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        Text(IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(p.date))), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                                         Text(
@@ -1530,7 +1541,10 @@ fun ContactDetailScreen(
                     }
                 }
             ) {
-                DatePicker(state = datePickerState)
+                DatePicker(
+                    state = datePickerState,
+                    dateFormatter = IouDatePickerDefaults.formatter
+                )
             }
         }
 
@@ -1566,7 +1580,7 @@ fun ContactDetailScreen(
                     ) {
                         Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Date: ${dateFormat.format(Date(editDate))}")
+                        Text("Date: ${IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(editDate)))}")
                     }
                 }
             },

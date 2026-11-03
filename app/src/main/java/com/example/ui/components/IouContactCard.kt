@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
@@ -226,22 +227,31 @@ fun IouContactCard(
                         )
                     }
 
-                    val recurringCount = summary.recurringCount
-                    if (recurringCount > 0) {
+                    val activeRec = summary.activeRecurringCount
+                    val pausedRec = summary.pausedRecurringCount
+                    if (activeRec > 0 || pausedRec > 0) {
                         Spacer(modifier = Modifier.height(4.dp))
-                        val recurringText = if (recurringCount == 1) {
-                            str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
-                        } else {
-                            str("$recurringCount recurring debts", "$recurringCount معاملات متكررة", "$recurringCount dettes récurrentes", "$recurringCount deudas periódicas", "$recurringCount wiederkehrende Schulden")
+                        val isPausedOnly = activeRec == 0 && pausedRec > 0
+                        val badgeColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
+                        val badgeIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
+                        val recurringText = when {
+                            activeRec > 0 && pausedRec > 0 ->
+                                str("$activeRec active, $pausedRec paused", "$activeRec نشطة، $pausedRec متوقفة", "$activeRec active(s), $pausedRec en pause", "$activeRec activa(s), $pausedRec pausada(s)", "$activeRec aktiv, $pausedRec pausiert")
+                            activeRec > 0 ->
+                                if (activeRec == 1) str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                                else str("$activeRec recurring debts", "$activeRec معاملات متكررة", "$activeRec dettes récurrentes", "$activeRec deudas periódicas", "$activeRec wiederkehrende Schulden")
+                            else ->
+                                if (pausedRec == 1) str("1 paused recurring debt", "1 معاملة متكررة متوقفة", "1 dette en pause", "1 deuda pausada", "1 pausierte Schuld")
+                                else str("$pausedRec paused recurring debts", "$pausedRec معاملات متكررة متوقفة", "$pausedRec dettes en pause", "$pausedRec deudas pausadas", "$pausedRec pausierte Schulden")
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Repeat,
+                                imageVector = badgeIcon,
                                 contentDescription = null,
-                                tint = Color(0xFF2563EB),
+                                tint = badgeColor,
                                 modifier = Modifier.size(11.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
@@ -249,7 +259,7 @@ fun IouContactCard(
                                 text = recurringText,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFF2563EB),
+                                color = badgeColor,
                                 maxLines = 1,
                                 textAlign = TextAlign.Center
                             )
@@ -424,22 +434,31 @@ fun IouContactCard(
                     )
                 }
 
-                val recurringCount = summary.recurringCount
-                if (recurringCount > 0) {
+                val activeRec = summary.activeRecurringCount
+                val pausedRec = summary.pausedRecurringCount
+                if (activeRec > 0 || pausedRec > 0) {
                     Spacer(modifier = Modifier.height(2.dp))
-                    val recurringText = if (recurringCount == 1) {
-                        str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
-                    } else {
-                        str("$recurringCount recurring debts", "$recurringCount معاملات متكررة", "$recurringCount dettes récurrentes", "$recurringCount deudas periódicas", "$recurringCount wiederkehrende Schulden")
+                    val isPausedOnly = activeRec == 0 && pausedRec > 0
+                    val badgeColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
+                    val badgeIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
+                    val recurringText = when {
+                        activeRec > 0 && pausedRec > 0 ->
+                            str("$activeRec active, $pausedRec paused", "$activeRec نشطة، $pausedRec متوقفة", "$activeRec active(s), $pausedRec en pause", "$activeRec activa(s), $pausedRec pausada(s)", "$activeRec aktiv, $pausedRec pausiert")
+                        activeRec > 0 ->
+                            if (activeRec == 1) str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                            else str("$activeRec recurring debts", "$activeRec معاملات متكررة", "$activeRec dettes récurrentes", "$activeRec deudas periódicas", "$activeRec wiederkehrende Schulden")
+                        else ->
+                            if (pausedRec == 1) str("1 paused recurring debt", "1 معاملة متكررة متوقفة", "1 dette en pause", "1 deuda pausada", "1 pausierte Schuld")
+                            else str("$pausedRec paused recurring debts", "$pausedRec معاملات متكررة متوقفة", "$pausedRec dettes en pause", "$pausedRec deudas pausadas", "$pausedRec pausierte Schulden")
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.End
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Repeat,
+                            imageVector = badgeIcon,
                             contentDescription = null,
-                            tint = Color(0xFF2563EB),
+                            tint = badgeColor,
                             modifier = Modifier.size(10.dp)
                         )
                         Spacer(modifier = Modifier.width(3.dp))
@@ -447,7 +466,7 @@ fun IouContactCard(
                             text = recurringText,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF2563EB),
+                            color = badgeColor,
                             maxLines = 1,
                             textAlign = TextAlign.End
                         )
