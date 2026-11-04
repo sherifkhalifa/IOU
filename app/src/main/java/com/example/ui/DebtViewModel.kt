@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -1376,8 +1377,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun setMaxRetainedBackups(count: Int) {
         ThemeHelper.setMaxRetainedBackups(getApplication(), count)
         maxRetainedBackups.value = count
-        SqliteBackupHelper.pruneOldBackups(getApplication())
-        refreshBackups()
+        viewModelScope.launch(Dispatchers.IO) {
+            SqliteBackupHelper.pruneOldBackups(getApplication())
+            if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            }
+            refreshBackups()
+        }
     }
 
     fun syncWebDavNow(onResult: ((Result<String>) -> Unit)? = null) {

@@ -87,6 +87,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1209,9 +1210,27 @@ fun SettingsScreen(
     // ==========================================
     if (showBackupFileManagerDialog) {
         val backupDir = SqliteBackupHelper.getBackupDirectory(context)
-        val files: List<File> = remember(showBackupFileManagerDialog) {
+        var refreshTrigger by remember { mutableStateOf(0) }
+        val maxRetained = ThemeHelper.getMaxRetainedBackups(context)
+
+        // Automatically prune old backups whenever dialog opens
+        LaunchedEffect(showBackupFileManagerDialog) {
+            SqliteBackupHelper.pruneOldBackups(context)
+            refreshTrigger++
+            viewModel.refreshBackups()
+        }
+
+        val files: List<File> = remember(showBackupFileManagerDialog, refreshTrigger) {
             backupDir.listFiles()
-                ?.filter { it.isFile && (it.name.endsWith(".db") || it.name.endsWith(".sqlite") || it.name.endsWith(".json")) }
+                ?.filter {
+                    it.isFile && (
+                        it.name.endsWith(".db", ignoreCase = true) ||
+                        it.name.endsWith(".sqlite", ignoreCase = true) ||
+                        it.name.endsWith(".json", ignoreCase = true) ||
+                        it.name.endsWith(".bak", ignoreCase = true) ||
+                        it.name.startsWith("iou_backup_", ignoreCase = true)
+                    )
+                }
                 ?.sortedByDescending { it.lastModified() }
                 ?: emptyList()
         }
@@ -1231,6 +1250,34 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Backups: ${files.size} (Limit: ${if (maxRetained > 0) maxRetained else "All"})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (files.size > maxRetained && maxRetained > 0) {
+                            TextButton(
+                                onClick = {
+                                    val deleted = SqliteBackupHelper.pruneOldBackups(context)
+                                    refreshTrigger++
+                                    viewModel.refreshBackups()
+                                    Toast.makeText(context, "Cleaned $deleted old backup(s)", Toast.LENGTH_SHORT).show()
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Trim to $maxRetained", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
                     Text(
                         text = "Location: ${backupDir.absolutePath}",
                         fontSize = 11.sp,
@@ -1263,8 +1310,37 @@ fun SettingsScreen(
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        IconButton(
+                                            onClick = {
+                                                var deleted = false
+                                                try { deleted = file.delete() } catch (_: Exception) {}
+                                                if (!deleted && file.exists()) {
+                                                    try {
+                                                        java.io.FileOutputStream(file).use { }
+                                                        deleted = file.delete()
+                                                    } catch (_: Exception) {}
+                                                }
+                                                if (!deleted && file.exists()) {
+                                                    try {
+                                                        val uri = android.provider.MediaStore.Files.getContentUri("external")
+                                                        context.contentResolver.delete(
+                                                            uri,
+                                                            "${android.provider.MediaStore.MediaColumns.DATA} = ?",
+                                                            arrayOf(file.absolutePath)
+                                                        )
+                                                    } catch (_: Exception) {}
+                                                }
+                                                refreshTrigger++
+                                                viewModel.refreshBackups()
+                                                Toast.makeText(context, "Deleted backup", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                        }
                                         TextButton(onClick = {
                                             SqliteBackupHelper.shareBackupFile(context, file)
                                         }) {
@@ -1292,10 +1368,10 @@ fun SettingsScreen(
                             val dirPath = backupDir.absolutePath
                             val pm = context.packageManager
 
-                            // 1. Direct launch if MiXplorer is installed
-                            val mixPackages = listOf("com.mixplorer", "com.mixplorer.silver", "com.mixplorer.beta")
+                            // 1. Direct launch if a known file manager is installed
+                            val mgrPackages = listOf("com.mixplorer", "com.mixplorer.silver", "com.mixplorer.beta")
                             var launchedDirectly = false
-                            for (pkg in mixPackages) {
+                            for (pkg in mgrPackages) {
                                 try {
                                     pm.getPackageInfo(pkg, 0)
                                     try {
@@ -1303,13 +1379,13 @@ fun SettingsScreen(
                                         android.os.StrictMode.setVmPolicy(builder.build())
                                     } catch (_: Exception) {}
 
-                                    val mixIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    val mgrIntent = Intent(Intent.ACTION_VIEW).apply {
                                         setPackage(pkg)
                                         setDataAndType(Uri.fromFile(backupDir), "resource/folder")
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                                     }
-                                    context.startActivity(mixIntent)
-                                    Toast.makeText(context, "Opening in MiXplorer...", Toast.LENGTH_SHORT).show()
+                                    context.startActivity(mgrIntent)
+                                    Toast.makeText(context, "Opening file manager...", Toast.LENGTH_SHORT).show()
                                     launchedDirectly = true
                                     break
                                 } catch (_: Exception) {}
@@ -1350,7 +1426,7 @@ fun SettingsScreen(
                                     })
 
                                     val primary = candidateIntents.removeAt(0)
-                                    val chooser = Intent.createChooser(primary, "Select File Manager (MiXplorer, Solid, etc.)").apply {
+                                    val chooser = Intent.createChooser(primary, "Select File Manager").apply {
                                         putExtra(Intent.EXTRA_INITIAL_INTENTS, candidateIntents.toTypedArray())
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
@@ -1371,7 +1447,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open with File Manager (MiXplorer, etc.)")
+                        Text("Open with File Manager")
                     }
 
                     Spacer(modifier = Modifier.height(4.dp))

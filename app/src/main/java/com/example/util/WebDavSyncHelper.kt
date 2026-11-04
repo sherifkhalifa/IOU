@@ -247,8 +247,22 @@ object WebDavSyncHelper {
                 if (response.isSuccessful || response.code in 200..299) {
                     val now = System.currentTimeMillis()
                     setLastSyncTime(context, now)
-                    setLastSyncStatus(context, "Synced: ${localFile.name}")
-                    Result.success("Uploaded ${localFile.name} successfully")
+
+                    // Prune remote cloud backups past retention limit
+                    val pruned = pruneRemoteBackups(context)
+                    val statusText = if (pruned > 0) {
+                        "Synced: ${localFile.name} (Pruned $pruned cloud)"
+                    } else {
+                        "Synced: ${localFile.name}"
+                    }
+                    setLastSyncStatus(context, statusText)
+
+                    val returnMsg = if (pruned > 0) {
+                        "Uploaded ${localFile.name} (Pruned $pruned old cloud backup${if (pruned == 1) "" else "s"})"
+                    } else {
+                        "Uploaded ${localFile.name} successfully"
+                    }
+                    Result.success(returnMsg)
                 } else if (response.code == 401 || response.code == 403) {
                     setLastSyncStatus(context, "Error: Auth (HTTP ${response.code})")
                     Result.failure(Exception("Authentication failed (HTTP ${response.code}). Check credentials."))
@@ -260,6 +274,119 @@ object WebDavSyncHelper {
         } catch (e: Exception) {
             setLastSyncStatus(context, "Error: ${e.message}")
             Result.failure(Exception("Upload error: ${e.message}"))
+        }
+    }
+
+    suspend fun pruneRemoteBackups(context: Context): Int = withContext(Dispatchers.IO) {
+        if (!isWebDavEnabled(context)) return@withContext 0
+
+        val max = ThemeHelper.getMaxRetainedBackups(context)
+        if (max <= 0) return@withContext 0
+
+        val rawServerUrl = getServerUrl(context).trim()
+        val username = getUsername(context).trim()
+        val password = getPassword(context).trim()
+        val folder = getRemoteFolder(context).trim().trim('/')
+
+        if (rawServerUrl.isBlank()) return@withContext 0
+
+        val auth = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
+        val folderUrl = normalizeUrl(rawServerUrl, folder)
+
+        try {
+            // PROPFIND Depth 1 on the backup directory to discover existing backups
+            val propReq = Request.Builder()
+                .url(folderUrl)
+                .header("Authorization", auth)
+                .header("Depth", "1")
+                .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                .method("PROPFIND", null)
+                .build()
+
+            val responseBody = client.newCall(propReq).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 207) {
+                    return@withContext 0
+                }
+                resp.body?.string() ?: ""
+            }
+
+            if (responseBody.isBlank()) return@withContext 0
+
+            // Match href tags in XML response
+            val hrefRegex = Regex("<(?:[a-zA-Z0-9]+:)?href[^>]*>([^<]+)</(?:[a-zA-Z0-9]+:)?href>", RegexOption.IGNORE_CASE)
+            val matches = hrefRegex.findAll(responseBody)
+
+            val folderUriPath = try {
+                java.net.URI(folderUrl).path?.trimEnd('/') ?: folderUrl.trimEnd('/')
+            } catch (_: Exception) {
+                folderUrl.trimEnd('/')
+            }
+
+            data class RemoteFileInfo(val fullUrl: String, val filename: String)
+            val remoteFiles = mutableListOf<RemoteFileInfo>()
+            val seenUrls = mutableSetOf<String>()
+
+            for (m in matches) {
+                val rawHref = m.groupValues[1].trim()
+                if (rawHref.isBlank() || rawHref.endsWith("/")) continue
+
+                val filename = rawHref.substringAfterLast('/')
+                val isBackupFile = filename.endsWith(".sqlite", ignoreCase = true) ||
+                        filename.endsWith(".db", ignoreCase = true) ||
+                        filename.endsWith(".json", ignoreCase = true) ||
+                        filename.startsWith("iou_backup_", ignoreCase = true)
+
+                if (!isBackupFile) continue
+
+                val pathWithoutSlash = rawHref.trimEnd('/')
+                if (pathWithoutSlash.equals(folderUriPath, ignoreCase = true)) continue
+
+                val fullUrl = when {
+                    rawHref.startsWith("http://", ignoreCase = true) || rawHref.startsWith("https://", ignoreCase = true) -> rawHref
+                    rawHref.startsWith("/") -> {
+                        try {
+                            val uri = java.net.URI(rawServerUrl)
+                            val portStr = if (uri.port != -1 && uri.port != 80 && uri.port != 443) ":${uri.port}" else ""
+                            "${uri.scheme}://${uri.host}$portStr$rawHref"
+                        } catch (_: Exception) {
+                            "${normalizeUrl(rawServerUrl).trimEnd('/')}$rawHref"
+                        }
+                    }
+                    else -> "${folderUrl}${rawHref.trimStart('/')}"
+                }
+
+                if (seenUrls.add(fullUrl)) {
+                    remoteFiles.add(RemoteFileInfo(fullUrl, filename))
+                }
+            }
+
+            if (remoteFiles.size <= max) return@withContext 0
+
+            // Sort files descending by filename (lexicographical timestamp sort: newest first)
+            val sortedFiles = remoteFiles.sortedByDescending { it.filename }
+            var deletedCount = 0
+
+            for (i in max until sortedFiles.size) {
+                val toDelete = sortedFiles[i]
+                try {
+                    val delReq = Request.Builder()
+                        .url(toDelete.fullUrl)
+                        .header("Authorization", auth)
+                        .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                        .delete()
+                        .build()
+                    client.newCall(delReq).execute().use { delResp ->
+                        if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
+                            deletedCount++
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            deletedCount
+        } catch (e: Exception) {
+            e.printStackTrace()
+            0
         }
     }
 

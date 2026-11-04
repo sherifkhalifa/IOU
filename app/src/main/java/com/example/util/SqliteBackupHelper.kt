@@ -239,23 +239,100 @@ object SqliteBackupHelper {
         destFile
     }
 
-    fun pruneOldBackups(context: Context) {
+    fun pruneOldBackups(context: Context): Int {
         val max = ThemeHelper.getMaxRetainedBackups(context)
-        if (max <= 0) return // 0 or negative means keep all
-        val backupDir = getBackupDirectory(context)
-        val files = backupDir.listFiles { f -> f.isFile && (f.name.endsWith(".sqlite") || f.name.endsWith(".db")) } ?: return
-        if (files.size > max) {
-            val sorted = files.sortedByDescending { it.lastModified() }
-            for (i in max until sorted.size) {
-                sorted[i].delete()
+        if (max <= 0) return 0 // 0 or negative means keep all
+
+        val targetDirs = mutableListOf<File>()
+        targetDirs.add(getBackupDirectory(context))
+
+        try {
+            val docs = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "IOU_Backups")
+            if (docs.exists() && !targetDirs.contains(docs)) targetDirs.add(docs)
+        } catch (_: Exception) {}
+
+        try {
+            val down = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "IOU_Backups")
+            if (down.exists() && !targetDirs.contains(down)) targetDirs.add(down)
+        } catch (_: Exception) {}
+
+        try {
+            val ext = context.getExternalFilesDir("Backups")
+            if (ext != null && ext.exists() && !targetDirs.contains(ext)) targetDirs.add(ext)
+        } catch (_: Exception) {}
+
+        val allBackupFiles = mutableListOf<File>()
+        val seenPaths = mutableSetOf<String>()
+
+        for (dir in targetDirs) {
+            val list = dir.listFiles { f ->
+                f.isFile && (
+                    f.name.endsWith(".sqlite", ignoreCase = true) ||
+                    f.name.endsWith(".db", ignoreCase = true) ||
+                    f.name.endsWith(".json", ignoreCase = true) ||
+                    f.name.endsWith(".bak", ignoreCase = true) ||
+                    f.name.contains("iou_backup_", ignoreCase = true)
+                )
+            } ?: continue
+
+            for (f in list) {
+                if (seenPaths.add(f.absolutePath)) {
+                    allBackupFiles.add(f)
+                }
             }
         }
+
+        var deletedCount = 0
+        if (allBackupFiles.size > max) {
+            val sorted = allBackupFiles.sortedByDescending { it.lastModified() }
+            for (i in max until sorted.size) {
+                val f = sorted[i]
+                var deleted = false
+                try {
+                    deleted = f.delete()
+                } catch (_: Exception) {}
+
+                if (!deleted && f.exists()) {
+                    try {
+                        FileOutputStream(f).use { } // truncate to 0 bytes
+                        deleted = f.delete()
+                    } catch (_: Exception) {}
+                }
+
+                if (!deleted && f.exists()) {
+                    try {
+                        val uri = android.provider.MediaStore.Files.getContentUri("external")
+                        val rows = context.contentResolver.delete(
+                            uri,
+                            "${android.provider.MediaStore.MediaColumns.DATA} = ?",
+                            arrayOf(f.absolutePath)
+                        )
+                        if (rows > 0 || !f.exists()) {
+                            deleted = true
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (deleted || !f.exists()) {
+                    deletedCount++
+                }
+            }
+        }
+        return deletedCount
     }
 
     fun getLocalBackups(context: Context): List<BackupFileInfo> {
         val max = ThemeHelper.getMaxRetainedBackups(context)
         val backupDir = getBackupDirectory(context)
-        val files = backupDir.listFiles { f -> f.isFile && (f.name.endsWith(".sqlite") || f.name.endsWith(".db") || f.name.endsWith(".txt")) } ?: return emptyList()
+        val files = backupDir.listFiles { f ->
+            f.isFile && (
+                f.name.endsWith(".sqlite", ignoreCase = true) ||
+                f.name.endsWith(".db", ignoreCase = true) ||
+                f.name.endsWith(".json", ignoreCase = true) ||
+                f.name.endsWith(".bak", ignoreCase = true) ||
+                f.name.contains("iou_backup_", ignoreCase = true)
+            )
+        } ?: return emptyList()
         val sorted = files.sortedByDescending { it.lastModified() }
         val limited = if (max > 0) sorted.take(max) else sorted
         return limited.map { file ->
