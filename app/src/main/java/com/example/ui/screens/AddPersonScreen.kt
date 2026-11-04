@@ -108,40 +108,60 @@ fun AddPersonScreen(
     var isLoadingContact by remember { mutableStateOf(false) }
 
     val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickContact()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            coroutineScope.launch {
-                isLoadingContact = true
-                try {
-                    val resolved = withContext(Dispatchers.IO) {
-                        viewModel.resolveContactFromUri(uri)
-                    }
-                    if (resolved != null) {
-                        name = resolved.name
-                        errorMessage = null
-                        if (resolved.phoneNumbers.size > 1) {
-                            pendingPhoneNumbers = resolved.phoneNumbers
-                            selectedPhoneNumberIndex = 0
-                        } else if (resolved.phoneNumbers.isNotEmpty()) {
-                            phone = resolved.phoneNumbers.first()
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val uri: Uri? = result.data?.data
+            if (uri != null) {
+                coroutineScope.launch {
+                    isLoadingContact = true
+                    try {
+                        val resolved = withContext(Dispatchers.IO) {
+                            viewModel.resolveContactFromUri(uri)
                         }
-                    } else {
+                        if (resolved != null) {
+                            name = resolved.name
+                            errorMessage = null
+                            if (resolved.phoneNumbers.size > 1) {
+                                pendingPhoneNumbers = resolved.phoneNumbers
+                                selectedPhoneNumberIndex = 0
+                            } else if (resolved.phoneNumbers.isNotEmpty()) {
+                                phone = resolved.phoneNumbers.first()
+                            }
+                        } else {
+                            Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Throwable) {
                         Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
+                    } finally {
+                        isLoadingContact = false
                     }
-                } catch (e: Throwable) {
-                    Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
-                } finally {
-                    isLoadingContact = false
                 }
             }
         }
     }
 
     fun launchContactPicker() {
-        try {
-            contactPickerLauncher.launch(null)
-        } catch (_: Throwable) {
+        val candidates = listOf(
+            Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI),
+            Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
+            Intent(Intent.ACTION_PICK).apply { type = ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE },
+            Intent(Intent.ACTION_PICK).apply { type = ContactsContract.Contacts.CONTENT_TYPE },
+            Intent(Intent.ACTION_GET_CONTENT).apply { type = ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE },
+            Intent(Intent.ACTION_GET_CONTENT).apply { type = "vnd.android.cursor.item/contact" }
+        )
+
+        var launched = false
+        for (candidate in candidates) {
+            try {
+                contactPickerLauncher.launch(candidate)
+                launched = true
+                break
+            } catch (_: Throwable) {
+                // Try next candidate
+            }
+        }
+        if (!launched) {
             showNoContactsAppDialog = true
         }
     }

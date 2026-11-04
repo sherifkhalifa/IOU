@@ -115,6 +115,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -267,8 +268,21 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
 
+    DisposableEffect(Unit) {
+        onDispose {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            viewModel.clearSnackbar()
+        }
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        snackbarHostState.currentSnackbarData?.dismiss()
+        viewModel.clearSnackbar()
+    }
+
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
+            viewModel.clearSnackbar()
             val result = snackbarHostState.showSnackbar(
                 message = msg,
                 actionLabel = if (viewModel.pendingUndoAction != null) "UNDO" else null,
@@ -277,7 +291,6 @@ fun HomeScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 viewModel.undo()
             }
-            viewModel.clearSnackbar()
         }
     }
 
@@ -286,6 +299,8 @@ fun HomeScreen(
     var lastBackPressTime by remember { mutableLongStateOf(0L) }
 
     BackHandler(enabled = true) {
+        snackbarHostState.currentSnackbarData?.dismiss()
+        viewModel.clearSnackbar()
         if (isAnySelectionActive) {
             viewModel.exitMultiSelectMode()
         } else if (currentFolderId != null) {

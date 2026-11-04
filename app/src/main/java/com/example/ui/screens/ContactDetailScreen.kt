@@ -70,6 +70,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
@@ -186,8 +187,16 @@ fun ContactDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
 
+    DisposableEffect(Unit) {
+        onDispose {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            viewModel.clearSnackbar()
+        }
+    }
+
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
+            viewModel.clearSnackbar()
             val result = snackbarHostState.showSnackbar(
                 message = msg,
                 actionLabel = if (viewModel.pendingUndoAction != null) "UNDO" else null,
@@ -196,7 +205,6 @@ fun ContactDetailScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 viewModel.undo()
             }
-            viewModel.clearSnackbar()
         }
     }
 
@@ -218,6 +226,12 @@ fun ContactDetailScreen(
     val currentDateFormat by viewModel.dateFormat.collectAsState()
     val dateFormat = remember(currentDateFormat) { SimpleDateFormat("$currentDateFormat, hh:mm a", Locale.US) }
 
+    fun handleNavigateBack() {
+        snackbarHostState.currentSnackbarData?.dismiss()
+        viewModel.clearSnackbar()
+        onNavigateBack()
+    }
+
     BackHandler(enabled = true) {
         if (isSelectionMode || selectedDebtIds.isNotEmpty()) {
             isSelectionMode = false
@@ -227,7 +241,7 @@ fun ContactDetailScreen(
             isSearchActive = false
             searchQuery = ""
         } else {
-            onNavigateBack()
+            handleNavigateBack()
         }
     }
 
@@ -427,7 +441,7 @@ fun ContactDetailScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = { handleNavigateBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
@@ -1194,7 +1208,6 @@ fun ContactDetailScreen(
                                                     IconButton(
                                                         onClick = {
                                                             viewModel.stopRecurring(item.id)
-                                                            Toast.makeText(context, "Recurring paused", Toast.LENGTH_SHORT).show()
                                                         },
                                                         modifier = Modifier.size(30.dp)
                                                     ) {
@@ -1209,7 +1222,6 @@ fun ContactDetailScreen(
                                                     IconButton(
                                                         onClick = {
                                                             viewModel.resumeRecurring(item.id)
-                                                            Toast.makeText(context, "Recurring resumed", Toast.LENGTH_SHORT).show()
                                                         },
                                                         modifier = Modifier.size(30.dp)
                                                     ) {
