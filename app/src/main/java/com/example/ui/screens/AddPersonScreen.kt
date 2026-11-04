@@ -10,6 +10,7 @@ import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,23 +26,27 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContactPhone
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +54,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.util.AvatarColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -107,6 +115,49 @@ fun AddPersonScreen(
     val coroutineScope = rememberCoroutineScope()
     var isLoadingContact by remember { mutableStateOf(false) }
 
+    var inAppContactsList by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var inAppSearchQuery by remember { mutableStateOf("") }
+    var showPermissionExplanationDialog by remember { mutableStateOf(false) }
+
+    fun loadInAppContacts() {
+        isLoadingContact = true
+        coroutineScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    viewModel.queryAllDeviceContacts()
+                }
+                if (list.isEmpty()) {
+                    Toast.makeText(context, "No contacts found on device. You can enter details manually.", Toast.LENGTH_LONG).show()
+                } else {
+                    inAppContactsList = list
+                    inAppSearchQuery = ""
+                }
+            } catch (e: Throwable) {
+                Toast.makeText(context, "Could not load contacts: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                isLoadingContact = false
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            loadInAppContacts()
+        } else {
+            showPermissionExplanationDialog = true
+        }
+    }
+
+    fun onImportContactsClicked() {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            loadInAppContacts()
+        } else {
+            permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+        }
+    }
+
     val contactPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -141,7 +192,7 @@ fun AddPersonScreen(
         }
     }
 
-    fun launchContactPicker() {
+    fun launchExternalContactPicker() {
         val candidates = listOf(
             Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI),
             Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
@@ -166,25 +217,27 @@ fun AddPersonScreen(
         }
     }
 
-    // Direct in-app contact selection dialog with search (safe constrained container)
-    if (fallbackContactsList != null) {
-        val contacts = fallbackContactsList!!
-        val filtered = contacts.filter {
-            fallbackSearchQuery.isBlank() ||
-            it.first.contains(fallbackSearchQuery, ignoreCase = true) ||
-            it.second.contains(fallbackSearchQuery)
+    // Direct in-app contact selection dialog with search
+    if (inAppContactsList != null) {
+        val contacts = inAppContactsList!!
+        val filtered = remember(contacts, inAppSearchQuery) {
+            contacts.filter {
+                inAppSearchQuery.isBlank() ||
+                it.first.contains(inAppSearchQuery, ignoreCase = true) ||
+                it.second.contains(inAppSearchQuery)
+            }
         }
         Dialog(
             onDismissRequest = {
-                fallbackContactsList = null
-                fallbackSearchQuery = ""
+                inAppContactsList = null
+                inAppSearchQuery = ""
             }
         ) {
-            androidx.compose.material3.Surface(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(440.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .heightIn(min = 360.dp, max = 560.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 6.dp
             ) {
@@ -198,22 +251,51 @@ fun AddPersonScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            "Select Contact (${contacts.size})",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.ContactPhone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Device Contacts (${filtered.size})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                inAppContactsList = null
+                                inAppSearchQuery = ""
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", modifier = Modifier.size(20.dp))
+                        }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
-                        value = fallbackSearchQuery,
-                        onValueChange = { fallbackSearchQuery = it },
-                        placeholder = { Text("Search name or phone...") },
+                        value = inAppSearchQuery,
+                        onValueChange = { inAppSearchQuery = it },
+                        placeholder = { Text("Search name or phone number...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (inAppSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { inAppSearchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        shape = RoundedCornerShape(8.dp)
+                        shape = RoundedCornerShape(12.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
                     if (filtered.isEmpty()) {
                         Box(
                             modifier = Modifier
@@ -221,10 +303,19 @@ fun AddPersonScreen(
                                 .weight(1f),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "No matching contacts found",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (inAppSearchQuery.isNotBlank()) "No contacts matching \"$inAppSearchQuery\"" else "No contacts found on device",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 14.sp
+                                )
+                                if (inAppSearchQuery.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    TextButton(onClick = { inAppSearchQuery = "" }) {
+                                        Text("Clear search")
+                                    }
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(
@@ -241,20 +332,59 @@ fun AddPersonScreen(
                                             name = item.first
                                             phone = item.second
                                             errorMessage = null
-                                            fallbackContactsList = null
-                                            fallbackSearchQuery = ""
+                                            inAppContactsList = null
+                                            inAppSearchQuery = ""
+                                            Toast.makeText(context, "Selected ${item.first}", Toast.LENGTH_SHORT).show()
                                         }
                                         .padding(vertical = 10.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .background(AvatarColors.getColor(idx), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = AvatarColors.getInitials(item.first),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Column {
-                                        Text(item.first, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.first,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         if (item.second.isNotBlank()) {
-                                            Text(item.second, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                text = item.second,
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
+                                    if (name.isNotBlank() && name == item.first) {
+                                        Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (idx < filtered.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                        modifier = Modifier.padding(start = 50.dp)
+                                    )
                                 }
                             }
                         }
@@ -262,11 +392,18 @@ fun AddPersonScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = {
-                            fallbackContactsList = null
-                            fallbackSearchQuery = ""
+                            inAppContactsList = null
+                            launchExternalContactPicker()
+                        }) {
+                            Text("Use System App", fontSize = 12.sp)
+                        }
+                        TextButton(onClick = {
+                            inAppContactsList = null
+                            inAppSearchQuery = ""
                         }) {
                             Text("Cancel")
                         }
@@ -274,6 +411,30 @@ fun AddPersonScreen(
                 }
             }
         }
+    }
+
+    if (showPermissionExplanationDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionExplanationDialog = false },
+            icon = { Icon(Icons.Default.ContactPhone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Contacts Permission", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("To display and choose contacts directly inside IOU, please grant Contacts permission. You can also enter the contact details manually without permission.")
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showPermissionExplanationDialog = false
+                    permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                }) {
+                    Text("Grant Permission")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionExplanationDialog = false }) {
+                    Text("Enter Manually")
+                }
+            }
+        )
     }
 
     if (showNoContactsAppDialog) {
@@ -371,7 +532,7 @@ fun AddPersonScreen(
         ) {
             // Pick from phone contacts button
             OutlinedButton(
-                onClick = { launchContactPicker() },
+                onClick = { onImportContactsClicked() },
                 enabled = !isLoadingContact,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp)

@@ -14,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -360,28 +361,33 @@ fun HomeScreen(
         onClick: () -> Unit
     ) {
         Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                    onClick = onClick,
-                    onLongClick = {
-                        Toast.makeText(context, description, Toast.LENGTH_SHORT).show()
-                    }
-                ),
+            modifier = Modifier.size(40.dp),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = description,
-                tint = Color.White,
-                modifier = iconModifier
-            )
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = {
+                            Toast.makeText(context, description, Toast.LENGTH_SHORT).show()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = description,
+                    tint = Color.White,
+                    modifier = iconModifier
+                )
+            }
             if (badgeContent != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 4.dp, end = 4.dp)
+                        .padding(top = 2.dp, end = 2.dp)
                 ) {
                     badgeContent()
                 }
@@ -647,25 +653,25 @@ fun HomeScreen(
                                     if (isSyncOver24Hours) {
                                         Box(
                                             modifier = Modifier
-                                                .size(11.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White),
+                                                .size(13.dp)
+                                                .background(Color.White, CircleShape)
+                                                .border(1.dp, primaryColor, CircleShape),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = "!",
                                                 color = Color(0xFFDC2626),
-                                                fontSize = 8.sp,
+                                                fontSize = 9.sp,
                                                 fontWeight = FontWeight.Black,
-                                                lineHeight = 8.sp
+                                                lineHeight = 9.sp
                                             )
                                         }
                                     } else {
                                         Box(
                                             modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF4ADE80))
+                                                .size(9.dp)
+                                                .background(Color(0xFF4ADE80), CircleShape)
+                                                .border(1.5.dp, primaryColor, CircleShape)
                                         )
                                     }
                                 }

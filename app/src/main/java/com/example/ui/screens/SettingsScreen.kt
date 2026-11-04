@@ -1285,28 +1285,67 @@ fun SettingsScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = {
                             try {
-                                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = "*/*"
-                                    if (customBackupUri != null) {
-                                        putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(customBackupUri))
+                                val targetFile = files.firstOrNull() ?: File(backupDir, "iou_backup_info.txt").apply {
+                                    if (!exists()) {
+                                        try { writeText("IOU Backup Folder\nLocation: ${backupDir.absolutePath}") } catch (_: Exception) {}
                                     }
+                                }
+                                val fileUri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    targetFile
+                                )
+
+                                val primaryIntent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(fileUri, "*/*")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
-                                Toast.makeText(context, "System file manager not available. Use in-app manager above.", Toast.LENGTH_SHORT).show()
+
+                                val folderIntent1 = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(fileUri, "resource/folder")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+
+                                val folderIntent2 = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(fileUri, "vnd.android.document/directory")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+
+                                val chooser = Intent.createChooser(primaryIntent, "Open with File Manager (e.g. MiXplorer)").apply {
+                                    putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(folderIntent1, folderIntent2))
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(chooser)
+                            } catch (e: Exception) {
+                                try {
+                                    val fallbackFile = files.firstOrNull() ?: File(backupDir, "iou_backup_info.txt")
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        fallbackFile
+                                    )
+                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, "*/*")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(Intent.createChooser(viewIntent, "Choose File Manager"))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "No file manager found. You can browse backups directly in the list above.", Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Try External System File Manager")
+                        Text("Open with File Manager (MiXplorer, etc.)")
                     }
                 }
             },
