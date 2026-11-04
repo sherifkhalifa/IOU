@@ -56,6 +56,14 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="file" />
         </intent>
+        <!-- Explicit package queries for MiXplorer and popular file managers -->
+        <package android:name="com.mixplorer" />
+        <package android:name="com.mixplorer.silver" />
+        <package android:name="com.mixplorer.beta" />
+        <package android:name="pl.solidexplorer2" />
+        <package android:name="com.cxinventor.file.explorer" />
+        <package android:name="com.google.android.apps.nbu.files" />
+        <package android:name="com.amaze.filemanager" />
     </queries>
 
     <application

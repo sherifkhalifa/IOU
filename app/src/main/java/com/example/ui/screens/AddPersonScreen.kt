@@ -158,73 +158,53 @@ fun AddPersonScreen(
         }
     }
 
-    val contactPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val uri: Uri? = result.data?.data
-            if (uri != null) {
-                coroutineScope.launch {
-                    isLoadingContact = true
-                    try {
-                        val resolved = withContext(Dispatchers.IO) {
-                            viewModel.resolveContactFromUri(uri)
-                        }
-                        if (resolved != null) {
-                            name = resolved.name
-                            errorMessage = null
-                            if (resolved.phoneNumbers.size > 1) {
-                                pendingPhoneNumbers = resolved.phoneNumbers
-                                selectedPhoneNumberIndex = 0
-                            } else if (resolved.phoneNumbers.isNotEmpty()) {
-                                phone = resolved.phoneNumbers.first()
-                            }
-                        } else {
-                            Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
-                        }
-                    } catch (e: Throwable) {
-                        Toast.makeText(context, "Could not load contact details", Toast.LENGTH_SHORT).show()
-                    } finally {
-                        isLoadingContact = false
+    // Observe app resume: if user just enabled contacts permission in Settings, load contacts automatically
+    androidx.compose.runtime.DisposableEffect(context) {
+        val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                    if (showPermissionExplanationDialog) {
+                        showPermissionExplanationDialog = false
+                    }
+                    if (inAppContactsList == null) {
+                        loadInAppContacts()
                     }
                 }
             }
         }
-    }
-
-    fun launchExternalContactPicker() {
-        val candidates = listOf(
-            Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI),
-            Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI),
-            Intent(Intent.ACTION_PICK).apply { type = ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE },
-            Intent(Intent.ACTION_PICK).apply { type = ContactsContract.Contacts.CONTENT_TYPE },
-            Intent(Intent.ACTION_GET_CONTENT).apply { type = ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE },
-            Intent(Intent.ACTION_GET_CONTENT).apply { type = "vnd.android.cursor.item/contact" }
-        )
-
-        var launched = false
-        for (candidate in candidates) {
-            try {
-                contactPickerLauncher.launch(candidate)
-                launched = true
-                break
-            } catch (_: Throwable) {
-                // Try next candidate
-            }
-        }
-        if (!launched) {
-            showNoContactsAppDialog = true
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
         }
     }
 
-    // Direct in-app contact selection dialog with search
+    // Direct in-app contact selection dialog with smart multi-word search
     if (inAppContactsList != null) {
         val contacts = inAppContactsList!!
         val filtered = remember(contacts, inAppSearchQuery) {
-            contacts.filter {
-                inAppSearchQuery.isBlank() ||
-                it.first.contains(inAppSearchQuery, ignoreCase = true) ||
-                it.second.contains(inAppSearchQuery)
+            val query = inAppSearchQuery.trim()
+            if (query.isEmpty()) {
+                contacts
+            } else {
+                val tokens = query.split("\\s+".toRegex()).filter { it.isNotEmpty() }
+                contacts.filter { contact ->
+                    val name = contact.first.trim()
+                    val phone = contact.second.trim()
+                    val nameWords = name.split("[\\s_\\-.,/]+".toRegex()).filter { it.isNotEmpty() }
+                    val phoneDigits = phone.replace("[^0-9+]".toRegex(), "")
+
+                    tokens.all { token ->
+                        // 1. Prefix match on any word (e.g. "ah" matches "Ahmed", "mo" matches "Mohamed")
+                        nameWords.any { word -> word.startsWith(token, ignoreCase = true) } ||
+                        // 2. Substring match on full name
+                        name.contains(token, ignoreCase = true) ||
+                        // 3. Substring match on phone
+                        phone.contains(token, ignoreCase = true) ||
+                        // 4. Digits match on phone
+                        (phoneDigits.isNotEmpty() && phoneDigits.contains(token.filter { it.isDigit() }))
+                    }
+                }
             }
         }
         Dialog(
@@ -280,7 +260,7 @@ fun AddPersonScreen(
                     OutlinedTextField(
                         value = inAppSearchQuery,
                         onValueChange = { inAppSearchQuery = it },
-                        placeholder = { Text("Search name or phone number...") },
+                        placeholder = { Text("Search (e.g. 'ah mo' for Ahmed Mohamed)...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (inAppSearchQuery.isNotEmpty()) {
@@ -392,20 +372,14 @@ fun AddPersonScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = {
                             inAppContactsList = null
-                            launchExternalContactPicker()
-                        }) {
-                            Text("Use System App", fontSize = 12.sp)
-                        }
-                        TextButton(onClick = {
-                            inAppContactsList = null
                             inAppSearchQuery = ""
                         }) {
-                            Text("Cancel")
+                            Text("Close")
                         }
                     }
                 }
@@ -417,36 +391,41 @@ fun AddPersonScreen(
         AlertDialog(
             onDismissRequest = { showPermissionExplanationDialog = false },
             icon = { Icon(Icons.Default.ContactPhone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Contacts Permission", fontWeight = FontWeight.Bold) },
+            title = { Text("Contacts Permission Needed", fontWeight = FontWeight.Bold) },
             text = {
-                Text("To display and choose contacts directly inside IOU, please grant Contacts permission. You can also enter the contact details manually without permission.")
+                Text(
+                    "To display your contacts list directly inside the app, IOU requires Contacts permission.\n\n" +
+                    "If your device didn't display the permission prompt, you can enable it instantly in App Settings."
+                )
             },
             confirmButton = {
                 Button(onClick = {
                     showPermissionExplanationDialog = false
-                    permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                    try {
+                        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", context.packageName, null)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                    }
                 }) {
-                    Text("Grant Permission")
+                    Text("Open App Settings")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPermissionExplanationDialog = false }) {
-                    Text("Enter Manually")
-                }
-            }
-        )
-    }
-
-    if (showNoContactsAppDialog) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showNoContactsAppDialog = false },
-            title = { Text("No Contacts App Found", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("No contacts app or address book records were found on this system/device. You can enter the contact's name and phone number directly into the form fields.")
-            },
-            confirmButton = {
-                Button(onClick = { showNoContactsAppDialog = false }) {
-                    Text("Enter Manually")
+                Row {
+                    TextButton(onClick = {
+                        showPermissionExplanationDialog = false
+                        permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
+                    }) {
+                        Text("Try Prompt")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    TextButton(onClick = { showPermissionExplanationDialog = false }) {
+                        Text("Enter Manually")
+                    }
                 }
             }
         )

@@ -372,6 +372,13 @@ class DebtRepository(
     fun queryAllDeviceContacts(): List<Pair<String, String>> {
         val list = mutableListOf<Pair<String, String>>()
         try {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_CONTACTS
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                return list
+            }
             val resolver = context.contentResolver
             resolver.query(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -390,7 +397,7 @@ class DebtRepository(
                     val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: "" else ""
                     val num = if (numIdx >= 0) cursor.getString(numIdx) ?: "" else ""
                     if (name.isNotBlank()) {
-                        val key = "$name::$num"
+                        val key = "${name.trim().lowercase()}::${num.trim()}"
                         if (!seen.contains(key)) {
                             seen.add(key)
                             list.add(Pair(name.trim(), num.trim()))
@@ -398,7 +405,7 @@ class DebtRepository(
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             e.printStackTrace()
         }
         return list

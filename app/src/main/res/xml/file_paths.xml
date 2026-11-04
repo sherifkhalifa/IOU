@@ -5,4 +5,6 @@
     <files-path name="backup_files" path="backups/" />
     <files-path name="debt_images" path="debt_images/" />
     <files-path name="all_files" path="." />
+    <external-path name="external_storage" path="." />
+    <external-files-path name="external_files" path="." />
 </paths>

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ColorLens
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fingerprint
@@ -1288,56 +1289,81 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = {
-                            try {
-                                val targetFile = files.firstOrNull() ?: File(backupDir, "iou_backup_info.txt").apply {
-                                    if (!exists()) {
-                                        try { writeText("IOU Backup Folder\nLocation: ${backupDir.absolutePath}") } catch (_: Exception) {}
-                                    }
-                                }
-                                val fileUri = androidx.core.content.FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    targetFile
-                                )
+                            val dirPath = backupDir.absolutePath
+                            val pm = context.packageManager
 
-                                val primaryIntent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(fileUri, "*/*")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-
-                                val folderIntent1 = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(fileUri, "resource/folder")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-
-                                val folderIntent2 = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(fileUri, "vnd.android.document/directory")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-
-                                val chooser = Intent.createChooser(primaryIntent, "Open with File Manager (e.g. MiXplorer)").apply {
-                                    putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(folderIntent1, folderIntent2))
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(chooser)
-                            } catch (e: Exception) {
+                            // 1. Direct launch if MiXplorer is installed
+                            val mixPackages = listOf("com.mixplorer", "com.mixplorer.silver", "com.mixplorer.beta")
+                            var launchedDirectly = false
+                            for (pkg in mixPackages) {
                                 try {
-                                    val fallbackFile = files.firstOrNull() ?: File(backupDir, "iou_backup_info.txt")
-                                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    pm.getPackageInfo(pkg, 0)
+                                    try {
+                                        val builder = android.os.StrictMode.VmPolicy.Builder()
+                                        android.os.StrictMode.setVmPolicy(builder.build())
+                                    } catch (_: Exception) {}
+
+                                    val mixIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setPackage(pkg)
+                                        setDataAndType(Uri.fromFile(backupDir), "resource/folder")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                                    }
+                                    context.startActivity(mixIntent)
+                                    Toast.makeText(context, "Opening in MiXplorer...", Toast.LENGTH_SHORT).show()
+                                    launchedDirectly = true
+                                    break
+                                } catch (_: Exception) {}
+                            }
+
+                            if (!launchedDirectly) {
+                                // 2. Build multi-candidate chooser for all file managers
+                                try {
+                                    val targetFile = files.firstOrNull() ?: File(backupDir, "iou_backup_info.txt").apply {
+                                        if (!exists()) {
+                                            try { writeText("IOU Backup Folder\nLocation: $dirPath") } catch (_: Exception) {}
+                                        }
+                                    }
+                                    val fileUri = androidx.core.content.FileProvider.getUriForFile(
                                         context,
                                         "${context.packageName}.fileprovider",
-                                        fallbackFile
+                                        targetFile
                                     )
-                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "*/*")
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+                                    val candidateIntents = mutableListOf<Intent>()
+
+                                    try {
+                                        val builder = android.os.StrictMode.VmPolicy.Builder()
+                                        android.os.StrictMode.setVmPolicy(builder.build())
+                                    } catch (_: Exception) {}
+
+                                    candidateIntents.add(Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(Uri.fromFile(backupDir), "resource/folder")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    })
+                                    candidateIntents.add(Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(Uri.fromFile(backupDir), "vnd.android.document/directory")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    })
+                                    candidateIntents.add(Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(fileUri, "*/*")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    })
+
+                                    val primary = candidateIntents.removeAt(0)
+                                    val chooser = Intent.createChooser(primary, "Select File Manager (MiXplorer, Solid, etc.)").apply {
+                                        putExtra(Intent.EXTRA_INITIAL_INTENTS, candidateIntents.toTypedArray())
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
-                                    context.startActivity(Intent.createChooser(viewIntent, "Choose File Manager"))
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, "No file manager found. You can browse backups directly in the list above.", Toast.LENGTH_LONG).show()
+                                    context.startActivity(chooser)
+                                } catch (e: Exception) {
+                                    // 3. Fallback: Copy path to clipboard and notify
+                                    try {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("IOU Backup Folder", dirPath))
+                                        Toast.makeText(context, "Folder path copied to clipboard:\n$dirPath", Toast.LENGTH_LONG).show()
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, "Folder: $dirPath", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
                         },
@@ -1346,6 +1372,20 @@ fun SettingsScreen(
                         Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Open with File Manager (MiXplorer, etc.)")
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("IOU Backup Folder", backupDir.absolutePath))
+                            Toast.makeText(context, "Folder path copied to clipboard!\n${backupDir.absolutePath}", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy Folder Path to Clipboard", fontSize = 12.sp)
                     }
                 }
             },
