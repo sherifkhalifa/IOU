@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -69,6 +71,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -115,9 +119,20 @@ fun AddPersonScreen(
     val coroutineScope = rememberCoroutineScope()
     var isLoadingContact by remember { mutableStateOf(false) }
 
-    var inAppContactsList by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var showContactPickerDialog by remember { mutableStateOf(false) }
+    var inAppContactsList by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var inAppSearchQuery by remember { mutableStateOf("") }
     var showPermissionExplanationDialog by remember { mutableStateOf(false) }
+    var hasLaunchedPermissionFlow by remember { mutableStateOf(false) }
+
+    fun normalizeForSearch(text: String): String {
+        return text.lowercase(Locale.ROOT)
+            .replace("[\\p{M}]".toRegex(), "") // remove Arabic accents / harakat
+            .replace("[إأآٱ]".toRegex(), "ا")  // normalize all forms of Arabic Alef
+            .replace("ة", "ه")                 // normalize taa marbuta
+            .replace("ى", "ي")                 // normalize alif maqsura
+            .trim()
+    }
 
     fun loadInAppContacts() {
         isLoadingContact = true
@@ -126,11 +141,9 @@ fun AddPersonScreen(
                 val list = withContext(Dispatchers.IO) {
                     viewModel.queryAllDeviceContacts()
                 }
+                inAppContactsList = list
                 if (list.isEmpty()) {
                     Toast.makeText(context, "No contacts found on device. You can enter details manually.", Toast.LENGTH_LONG).show()
-                } else {
-                    inAppContactsList = list
-                    inAppSearchQuery = ""
                 }
             } catch (e: Throwable) {
                 Toast.makeText(context, "Could not load contacts: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -144,6 +157,9 @@ fun AddPersonScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
+            hasLaunchedPermissionFlow = false
+            inAppSearchQuery = ""
+            showContactPickerDialog = true
             loadInAppContacts()
         } else {
             showPermissionExplanationDialog = true
@@ -152,24 +168,26 @@ fun AddPersonScreen(
 
     fun onImportContactsClicked() {
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            inAppSearchQuery = ""
+            showContactPickerDialog = true
             loadInAppContacts()
         } else {
+            hasLaunchedPermissionFlow = true
             permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
         }
     }
 
-    // Observe app resume: if user just enabled contacts permission in Settings, load contacts automatically
+    // Only observe app resume if the user specifically clicked import contacts and was sent to Settings
     androidx.compose.runtime.DisposableEffect(context) {
         val lifecycleOwner = context as? androidx.lifecycle.LifecycleOwner
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
-                    if (showPermissionExplanationDialog) {
-                        showPermissionExplanationDialog = false
-                    }
-                    if (inAppContactsList == null) {
-                        loadInAppContacts()
-                    }
+                if (hasLaunchedPermissionFlow && ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+                    hasLaunchedPermissionFlow = false
+                    showPermissionExplanationDialog = false
+                    inAppSearchQuery = ""
+                    showContactPickerDialog = true
+                    loadInAppContacts()
                 }
             }
         }
@@ -179,43 +197,44 @@ fun AddPersonScreen(
         }
     }
 
-    // Direct in-app contact selection dialog with smart multi-word search
-    if (inAppContactsList != null) {
-        val contacts = inAppContactsList!!
+    // Direct in-app contact selection dialog (ONLY opens when user clicks "Import from phonebook")
+    if (showContactPickerDialog) {
+        val contacts = inAppContactsList
         val filtered = remember(contacts, inAppSearchQuery) {
-            val query = inAppSearchQuery.trim()
-            if (query.isEmpty()) {
+            val q = normalizeForSearch(inAppSearchQuery)
+            if (q.isEmpty()) {
                 contacts
             } else {
-                val tokens = query.split("\\s+".toRegex()).filter { it.isNotEmpty() }
+                val tokens = q.split("\\s+".toRegex()).filter { it.isNotEmpty() }
                 contacts.filter { contact ->
-                    val name = contact.first.trim()
-                    val phone = contact.second.trim()
-                    val nameWords = name.split("[\\s_\\-.,/]+".toRegex()).filter { it.isNotEmpty() }
-                    val phoneDigits = phone.replace("[^0-9+]".toRegex(), "")
+                    val normName = normalizeForSearch(contact.first)
+                    val normPhone = contact.second.filter { it.isDigit() || it == '+' }
+                    val nameWords = normName.split("[\\s_\\-.,/]+".toRegex()).filter { it.isNotEmpty() }
 
                     tokens.all { token ->
                         // 1. Prefix match on any word (e.g. "ah" matches "Ahmed", "mo" matches "Mohamed")
-                        nameWords.any { word -> word.startsWith(token, ignoreCase = true) } ||
+                        nameWords.any { word -> word.startsWith(token) } ||
                         // 2. Substring match on full name
-                        name.contains(token, ignoreCase = true) ||
-                        // 3. Substring match on phone
-                        phone.contains(token, ignoreCase = true) ||
-                        // 4. Digits match on phone
-                        (phoneDigits.isNotEmpty() && phoneDigits.contains(token.filter { it.isDigit() }))
+                        normName.contains(token) ||
+                        // 3. Match on phone
+                        normPhone.contains(token) ||
+                        contact.second.contains(token, ignoreCase = true)
                     }
                 }
             }
         }
         Dialog(
             onDismissRequest = {
-                inAppContactsList = null
+                showContactPickerDialog = false
                 inAppSearchQuery = ""
-            }
+            },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false
+            )
         ) {
             Surface(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxWidth(0.92f)
                     .heightIn(min = 360.dp, max = 560.dp),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -240,14 +259,14 @@ fun AddPersonScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Device Contacts (${filtered.size})",
+                                text = "${str("Contacts", "جهات الاتصال", "Contacts", "Contactos", "Kontakte")} (${filtered.size})",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp
                             )
                         }
                         IconButton(
                             onClick = {
-                                inAppContactsList = null
+                                showContactPickerDialog = false
                                 inAppSearchQuery = ""
                             },
                             modifier = Modifier.size(32.dp)
@@ -260,7 +279,7 @@ fun AddPersonScreen(
                     OutlinedTextField(
                         value = inAppSearchQuery,
                         onValueChange = { inAppSearchQuery = it },
-                        placeholder = { Text("Search (e.g. 'ah mo' for Ahmed Mohamed)...") },
+                        placeholder = { Text(str("Search contacts...", "بحث في جهات الاتصال...", "Rechercher...", "Buscar...", "Suchen...")) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
                             if (inAppSearchQuery.isNotEmpty()) {
@@ -276,7 +295,16 @@ fun AddPersonScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
-                    if (filtered.isEmpty()) {
+                    if (isLoadingContact && contacts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 2.5.dp)
+                        }
+                    } else if (filtered.isEmpty()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -285,14 +313,14 @@ fun AddPersonScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = if (inAppSearchQuery.isNotBlank()) "No contacts matching \"$inAppSearchQuery\"" else "No contacts found on device",
+                                    text = if (inAppSearchQuery.isNotBlank()) str("No contacts found", "لا توجد نتائج مطابقة", "Aucun contact trouvé", "No se encontraron contactos", "Keine Kontakte gefunden") else str("No contacts on device", "لا توجد جهات اتصال على الجهاز", "Aucun contact", "Sin contactos", "Keine Kontakte"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 14.sp
                                 )
                                 if (inAppSearchQuery.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     TextButton(onClick = { inAppSearchQuery = "" }) {
-                                        Text("Clear search")
+                                        Text(str("Clear search", "مسح البحث", "Effacer la recherche", "Borrar búsqueda", "Suche löschen"))
                                     }
                                 }
                             }
@@ -303,8 +331,7 @@ fun AddPersonScreen(
                                 .fillMaxWidth()
                                 .weight(1f)
                         ) {
-                            items(filtered.size) { idx ->
-                                val item = filtered[idx]
+                            items(items = filtered, key = { "${it.first}_${it.second}" }) { item ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -312,9 +339,9 @@ fun AddPersonScreen(
                                             name = item.first
                                             phone = item.second
                                             errorMessage = null
-                                            inAppContactsList = null
+                                            showContactPickerDialog = false
                                             inAppSearchQuery = ""
-                                            Toast.makeText(context, "Selected ${item.first}", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, item.first, Toast.LENGTH_SHORT).show()
                                         }
                                         .padding(vertical = 10.dp, horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -322,7 +349,7 @@ fun AddPersonScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(38.dp)
-                                            .background(AvatarColors.getColor(idx), CircleShape),
+                                            .background(AvatarColors.getColor(item.first.hashCode()), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
@@ -360,12 +387,10 @@ fun AddPersonScreen(
                                         )
                                     }
                                 }
-                                if (idx < filtered.lastIndex) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                                        modifier = Modifier.padding(start = 50.dp)
-                                    )
-                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(start = 50.dp)
+                                )
                             }
                         }
                     }
@@ -376,10 +401,10 @@ fun AddPersonScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = {
-                            inAppContactsList = null
+                            showContactPickerDialog = false
                             inAppSearchQuery = ""
                         }) {
-                            Text("Close")
+                            Text(str("Close", "إغلاق", "Fermer", "Cerrar", "Schließen"))
                         }
                     }
                 }
@@ -391,11 +416,16 @@ fun AddPersonScreen(
         AlertDialog(
             onDismissRequest = { showPermissionExplanationDialog = false },
             icon = { Icon(Icons.Default.ContactPhone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Contacts Permission Needed", fontWeight = FontWeight.Bold) },
+            title = { Text(str("Contacts Permission Needed", "إذن جهات الاتصال مطلوب", "Permission contacts requise", "Permiso de contactos requerido", "Kontaktberechtigung erforderlich"), fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "To display your contacts list directly inside the app, IOU requires Contacts permission.\n\n" +
-                    "If your device didn't display the permission prompt, you can enable it instantly in App Settings."
+                    str(
+                        "To display your contacts list directly inside the app, IOU requires Contacts permission.\n\nPlease tap 'Open App Settings' to enable it in app permissions.",
+                        "لعرض جهات الاتصال مباشرة داخل التطبيق، يحتاج التطبيق لإذن جهات الاتصال.\n\nيرجى الضغط على 'فتح إعدادات التطبيق' لتفعيل الإذن.",
+                        "Pour afficher vos contacts directement dans l'application, l'accès aux contacts est requis.\n\nVeuillez appuyer sur 'Ouvrir les paramètres' pour l'activer.",
+                        "Para mostrar sus contactos directamente en la aplicación, se requiere permiso de contactos.\n\nToque 'Abrir ajustes' para habilitarlo.",
+                        "Um Ihre Kontakte direkt in der App anzuzeigen, ist die Kontaktberechtigung erforderlich.\n\nBitte tippen Sie auf 'App-Einstellungen öffnen'."
+                    )
                 )
             },
             confirmButton = {
@@ -411,7 +441,7 @@ fun AddPersonScreen(
                         permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
                     }
                 }) {
-                    Text("Open App Settings")
+                    Text(str("Open App Settings", "فتح إعدادات التطبيق", "Ouvrir les paramètres", "Abrir ajustes", "App-Einstellungen öffnen"))
                 }
             },
             dismissButton = {
@@ -420,11 +450,11 @@ fun AddPersonScreen(
                         showPermissionExplanationDialog = false
                         permissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
                     }) {
-                        Text("Try Prompt")
+                        Text(str("Try Prompt", "محاولة مجدداً", "Réessayer", "Reintentar", "Erneut versuchen"))
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                     TextButton(onClick = { showPermissionExplanationDialog = false }) {
-                        Text("Enter Manually")
+                        Text(str("Enter Manually", "إدخال يدوي", "Saisir manuellement", "Ingresar manualmente", "Manuell eingeben"))
                     }
                 }
             }
