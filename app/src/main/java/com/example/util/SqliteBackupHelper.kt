@@ -292,45 +292,131 @@ object SqliteBackupHelper {
 
         var deletedCount = 0
 
-        if (allBackupFiles.size > max) {
-            val sorted = allBackupFiles.sortedByDescending {
+        // Step 1: Immediately purge all 0-byte zombie / truncated files across all target backup directories
+        for (f in allBackupFiles) {
+            if (f.exists() && f.length() == 0L) {
+                if (forceDeleteFile(context, f)) {
+                    deletedCount++
+                }
+            }
+        }
+
+        // Step 2: Prune valid non-zero backups past retention limit
+        val validBackups = allBackupFiles.filter { it.exists() && it.length() > 0L }
+        if (validBackups.size > max) {
+            val sorted = validBackups.sortedByDescending {
                 maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
             }
             for (i in max until sorted.size) {
                 val f = sorted[i]
-                var deleted = false
-                try {
-                    f.setWritable(true)
-                    deleted = f.delete()
-                } catch (_: Exception) {}
-
-                if (!deleted && f.exists()) {
-                    try {
-                        FileOutputStream(f).use { } // truncate to 0 bytes
-                        deleted = f.delete()
-                    } catch (_: Exception) {}
-                }
-
-                if (!deleted && f.exists()) {
-                    try {
-                        val uri = android.provider.MediaStore.Files.getContentUri("external")
-                        val rows = context.contentResolver.delete(
-                            uri,
-                            "${android.provider.MediaStore.MediaColumns.DATA} = ?",
-                            arrayOf(f.absolutePath)
-                        )
-                        if (rows > 0 || !f.exists()) {
-                            deleted = true
-                        }
-                    } catch (_: Exception) {}
-                }
-
-                if (deleted || !f.exists()) {
+                if (forceDeleteFile(context, f)) {
                     deletedCount++
                 }
             }
         }
         return deletedCount
+    }
+
+    fun forceDeleteFile(context: Context, f: File): Boolean {
+        if (!f.exists()) return true
+
+        // 1. Direct standard file delete
+        try {
+            f.setWritable(true, false)
+            if (f.delete()) return true
+        } catch (_: Exception) {}
+
+        // 2. Query MediaStore.Files by DISPLAY_NAME and delete by specific ContentUri
+        try {
+            val resolver = context.contentResolver
+            val filesUri = android.provider.MediaStore.Files.getContentUri("external")
+            val cursor = resolver.query(
+                filesUri,
+                arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                arrayOf(f.name),
+                null
+            )
+            var deleted = false
+            cursor?.use { c ->
+                val idCol = c.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns._ID)
+                while (c.moveToNext()) {
+                    val id = c.getLong(idCol)
+                    val itemUri = android.content.ContentUris.withAppendedId(filesUri, id)
+                    try {
+                        val count = resolver.delete(itemUri, null, null)
+                        if (count > 0) deleted = true
+                    } catch (_: Exception) {}
+                }
+            }
+            if (deleted || !f.exists()) return true
+        } catch (_: Exception) {}
+
+        // 3. Query MediaStore.Downloads by DISPLAY_NAME on Android 10+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            try {
+                val resolver = context.contentResolver
+                val downUri = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val cursor = resolver.query(
+                    downUri,
+                    arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                    "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    arrayOf(f.name),
+                    null
+                )
+                var deleted = false
+                cursor?.use { c ->
+                    val idCol = c.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns._ID)
+                    while (c.moveToNext()) {
+                        val id = c.getLong(idCol)
+                        val itemUri = android.content.ContentUris.withAppendedId(downUri, id)
+                        try {
+                            val count = resolver.delete(itemUri, null, null)
+                            if (count > 0) deleted = true
+                        } catch (_: Exception) {}
+                    }
+                }
+                if (deleted || !f.exists()) return true
+            } catch (_: Exception) {}
+        }
+
+        // 4. Try Linux rm -f shell command
+        try {
+            val process = Runtime.getRuntime().exec(arrayOf("rm", "-f", f.absolutePath))
+            process.waitFor()
+            if (!f.exists()) return true
+        } catch (_: Exception) {}
+
+        return !f.exists()
+    }
+
+    fun getMediaStoreUrisForFiles(context: Context, files: List<File>): List<android.net.Uri> {
+        val uris = mutableListOf<android.net.Uri>()
+        val resolver = context.contentResolver
+        val filesUri = android.provider.MediaStore.Files.getContentUri("external")
+        for (f in files) {
+            try {
+                resolver.query(
+                    filesUri,
+                    arrayOf(android.provider.MediaStore.MediaColumns._ID),
+                    "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                    arrayOf(f.name),
+                    null
+                )?.use { c ->
+                    val idCol = c.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns._ID)
+                    while (c.moveToNext()) {
+                        val id = c.getLong(idCol)
+                        uris.add(android.content.ContentUris.withAppendedId(filesUri, id))
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+        return uris
+    }
+
+    fun getZeroByteFiles(context: Context): List<File> {
+        val backupDir = getBackupDirectory(context)
+        return backupDir.listFiles { f -> f.isFile && f.length() == 0L }?.toList() ?: emptyList()
     }
 
     private fun extractTimestampFromFilename(name: String): Long {
@@ -350,12 +436,12 @@ object SqliteBackupHelper {
         val max = ThemeHelper.getMaxRetainedBackups(context)
         val backupDir = getBackupDirectory(context)
         val files = backupDir.listFiles { f ->
-            f.isFile && (
+            f.isFile && f.length() > 0L && (
                 f.name.endsWith(".sqlite", ignoreCase = true) ||
                 f.name.endsWith(".db", ignoreCase = true) ||
                 f.name.endsWith(".json", ignoreCase = true) ||
                 f.name.endsWith(".bak", ignoreCase = true) ||
-                f.name.contains("iou_backup_", ignoreCase = true)
+                f.name.contains("iou_backup", ignoreCase = true)
             )
         } ?: return emptyList()
         val sorted = files.sortedByDescending { it.lastModified() }

@@ -1251,7 +1251,7 @@ fun SettingsScreen(
             val isIouFolder = backupDir.name.equals("IOU_Backups", ignoreCase = true) || backupDir.name.equals("Backups", ignoreCase = true)
             backupDir.listFiles()
                 ?.filter {
-                    it.isFile && it.name != ".nomedia" && (
+                    it.isFile && it.name != ".nomedia" && it.length() > 0L && (
                         it.name.endsWith(".db", ignoreCase = true) ||
                         it.name.endsWith(".sqlite", ignoreCase = true) ||
                         it.name.endsWith(".json", ignoreCase = true) ||
@@ -1263,6 +1263,10 @@ fun SettingsScreen(
                 }
                 ?.sortedByDescending { it.lastModified() }
                 ?: emptyList()
+        }
+
+        val zeroByteCount = remember(showBackupFileManagerDialog, refreshTrigger) {
+            SqliteBackupHelper.getZeroByteFiles(context).size
         }
 
         AlertDialog(
@@ -1280,13 +1284,63 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
                 ) {
+                    if (zeroByteCount > 0) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Found $zeroByteCount empty (0-byte) file(s)",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        text = "Remnant empty files from earlier runs.",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Button(
+                                    onClick = {
+                                        val zFiles = SqliteBackupHelper.getZeroByteFiles(context)
+                                        var cleaned = 0
+                                        for (zf in zFiles) {
+                                            if (SqliteBackupHelper.forceDeleteFile(context, zf)) cleaned++
+                                        }
+                                        refreshTrigger++
+                                        viewModel.refreshBackups()
+                                        Toast.makeText(context, "Deleted $cleaned 0-byte file(s)", Toast.LENGTH_SHORT).show()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) {
+                                    Text("Purge", fontSize = 11.sp, color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Backups: ${files.size} (Limit: ${if (maxRetained > 0) maxRetained else "All"})",
+                            text = "Valid Backups: ${files.size} (Limit: ${if (maxRetained > 0) maxRetained else "All"})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
@@ -1345,27 +1399,14 @@ fun SettingsScreen(
                                     ) {
                                         IconButton(
                                             onClick = {
-                                                var deleted = false
-                                                try { deleted = file.delete() } catch (_: Exception) {}
-                                                if (!deleted && file.exists()) {
-                                                    try {
-                                                        java.io.FileOutputStream(file).use { }
-                                                        deleted = file.delete()
-                                                    } catch (_: Exception) {}
-                                                }
-                                                if (!deleted && file.exists()) {
-                                                    try {
-                                                        val uri = android.provider.MediaStore.Files.getContentUri("external")
-                                                        context.contentResolver.delete(
-                                                            uri,
-                                                            "${android.provider.MediaStore.MediaColumns.DATA} = ?",
-                                                            arrayOf(file.absolutePath)
-                                                        )
-                                                    } catch (_: Exception) {}
-                                                }
+                                                val deleted = SqliteBackupHelper.forceDeleteFile(context, file)
                                                 refreshTrigger++
                                                 viewModel.refreshBackups()
-                                                Toast.makeText(context, "Deleted backup", Toast.LENGTH_SHORT).show()
+                                                if (deleted) {
+                                                    Toast.makeText(context, "Deleted ${file.name}", Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, "Could not delete ${file.name}", Toast.LENGTH_SHORT).show()
+                                                }
                                             },
                                             modifier = Modifier.size(36.dp)
                                         ) {
