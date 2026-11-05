@@ -330,11 +330,19 @@ object WebDavSyncHelper {
                 val rawHref = m.groupValues[1].trim()
                 if (rawHref.isBlank() || rawHref.endsWith("/")) continue
 
-                val filename = rawHref.substringAfterLast('/')
+                val decodedHref = try {
+                    java.net.URLDecoder.decode(rawHref, "UTF-8")
+                } catch (_: Exception) {
+                    rawHref
+                }
+
+                val filename = decodedHref.substringAfterLast('/')
                 val isBackupFile = filename.endsWith(".sqlite", ignoreCase = true) ||
                         filename.endsWith(".db", ignoreCase = true) ||
                         filename.endsWith(".json", ignoreCase = true) ||
-                        filename.startsWith("iou_backup_", ignoreCase = true)
+                        filename.endsWith(".bak", ignoreCase = true) ||
+                        filename.contains("iou_backup", ignoreCase = true) ||
+                        filename.contains("backup", ignoreCase = true)
 
                 if (!isBackupFile) continue
 

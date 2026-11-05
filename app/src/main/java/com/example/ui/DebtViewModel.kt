@@ -312,9 +312,30 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val localPruned = SqliteBackupHelper.pruneOldBackups(getApplication())
+            val webDavPruned = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            } else 0
+            refreshBackups()
+        }
         refreshBackups()
         viewModelScope.launch {
             repository.purgeExpiredRecycleBinItems()
+        }
+    }
+
+    fun pruneBackupsRetroactive(onComplete: ((localCount: Int, remoteCount: Int) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val localPruned = SqliteBackupHelper.pruneOldBackups(getApplication())
+            val remotePruned = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            } else 0
+            refreshBackups()
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                snackbarMessage.value = "Retroactive cleanup: Deleted $localPruned local, $remotePruned WebDAV backup(s)"
+                onComplete?.invoke(localPruned, remotePruned)
+            }
         }
     }
 

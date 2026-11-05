@@ -261,17 +261,25 @@ object SqliteBackupHelper {
             if (ext != null && ext.exists() && !targetDirs.contains(ext)) targetDirs.add(ext)
         } catch (_: Exception) {}
 
+        try {
+            val intBackups = File(context.filesDir, "backups")
+            if (intBackups.exists() && !targetDirs.contains(intBackups)) targetDirs.add(intBackups)
+        } catch (_: Exception) {}
+
         val allBackupFiles = mutableListOf<File>()
         val seenPaths = mutableSetOf<String>()
 
         for (dir in targetDirs) {
+            val isIouFolder = dir.name.equals("IOU_Backups", ignoreCase = true) || dir.name.equals("Backups", ignoreCase = true)
             val list = dir.listFiles { f ->
-                f.isFile && (
+                f.isFile && f.name != ".nomedia" && (
                     f.name.endsWith(".sqlite", ignoreCase = true) ||
                     f.name.endsWith(".db", ignoreCase = true) ||
                     f.name.endsWith(".json", ignoreCase = true) ||
                     f.name.endsWith(".bak", ignoreCase = true) ||
-                    f.name.contains("iou_backup_", ignoreCase = true)
+                    f.name.contains("iou_backup", ignoreCase = true) ||
+                    f.name.contains("backup", ignoreCase = true) ||
+                    isIouFolder
                 )
             } ?: continue
 
@@ -283,12 +291,16 @@ object SqliteBackupHelper {
         }
 
         var deletedCount = 0
+
         if (allBackupFiles.size > max) {
-            val sorted = allBackupFiles.sortedByDescending { it.lastModified() }
+            val sorted = allBackupFiles.sortedByDescending {
+                maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
+            }
             for (i in max until sorted.size) {
                 val f = sorted[i]
                 var deleted = false
                 try {
+                    f.setWritable(true)
                     deleted = f.delete()
                 } catch (_: Exception) {}
 
@@ -319,6 +331,19 @@ object SqliteBackupHelper {
             }
         }
         return deletedCount
+    }
+
+    private fun extractTimestampFromFilename(name: String): Long {
+        return try {
+            val regex = Regex("iou_backup_(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
+            val match = regex.find(name)
+            if (match != null) {
+                val dateStr = match.groupValues[1]
+                dateFormat.parse(dateStr)?.time ?: 0L
+            } else 0L
+        } catch (_: Exception) {
+            0L
+        }
     }
 
     fun getLocalBackups(context: Context): List<BackupFileInfo> {

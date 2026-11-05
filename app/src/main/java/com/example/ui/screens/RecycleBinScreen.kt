@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteForever
@@ -269,11 +271,21 @@ fun RecycleBinScreen(
                                         )
                                         Text("$daysLeft days left", color = Color(0xFFD97706), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                    Text(
-                                        text = item.note ?: (if (item.isDebt == 1) "Debt" else "Payment"),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                                    val isTheyOwe = (item.isDebt == 1 && item.amount > 0) || (item.isDebt == 0 && item.amount < 0)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A))
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = item.note?.ifBlank { null } ?: (if (!isTheyOwe) "Debt Record" else "Payment"),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
                                     Text(
                                         text = "Deleted on ${dateFormat.format(Date(item.deletedTimestamp))}",
                                         fontSize = 11.sp,

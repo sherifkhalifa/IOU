@@ -974,8 +974,16 @@ fun ContactDetailScreen(
                                                     }
                                                     Spacer(modifier = Modifier.width(8.dp))
                                                 }
+                                                // Small colored dot prefix: red for my debt (I owe), green for payment (they owe)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A))
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = item.note ?: (if (item.isDebt == 1) "Debt Record" else "Payment"),
+                                                    text = item.note?.ifBlank { null } ?: (if (!isTheyOwe) "Debt Record" else "Payment"),
                                                     fontSize = 16.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurface,

@@ -1564,7 +1564,20 @@ fun HomeScreen(
                                                                 }
                                                             }
                                                         }
-                                                        Text(debt.note ?: (if (debt.isDebt == 1) "Debt" else "Payment"), fontSize = 12.sp)
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(7.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A))
+                                                            )
+                                                            Spacer(modifier = Modifier.width(5.dp))
+                                                            Text(
+                                                                text = debt.note?.ifBlank { null } ?: (if (!isTheyOwe) "Debt Record" else "Payment"),
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Medium
+                                                            )
+                                                        }
                                                         Text(IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(debt.date))), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                 }

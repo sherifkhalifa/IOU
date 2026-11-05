@@ -797,6 +797,33 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                            var isPruningRetrograde by remember { mutableStateOf(false) }
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isPruningRetrograde) {
+                                        isPruningRetrograde = true
+                                        viewModel.pruneBackupsRetroactive { localCount, remoteCount ->
+                                            isPruningRetrograde = false
+                                            Toast.makeText(context, "Retroactive cleanup complete: Deleted $localCount local, $remoteCount WebDAV old backup(s)", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(36.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp), tint = Color(0xFF2563EB))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isPruningRetrograde) "Cleaning old backups..." else "Clean Old Backups Retroactively (Local & Cloud)",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFF2563EB)
+                                )
+                            }
                         }
                     }
                 }
@@ -1221,14 +1248,17 @@ fun SettingsScreen(
         }
 
         val files: List<File> = remember(showBackupFileManagerDialog, refreshTrigger) {
+            val isIouFolder = backupDir.name.equals("IOU_Backups", ignoreCase = true) || backupDir.name.equals("Backups", ignoreCase = true)
             backupDir.listFiles()
                 ?.filter {
-                    it.isFile && (
+                    it.isFile && it.name != ".nomedia" && (
                         it.name.endsWith(".db", ignoreCase = true) ||
                         it.name.endsWith(".sqlite", ignoreCase = true) ||
                         it.name.endsWith(".json", ignoreCase = true) ||
                         it.name.endsWith(".bak", ignoreCase = true) ||
-                        it.name.startsWith("iou_backup_", ignoreCase = true)
+                        it.name.contains("iou_backup", ignoreCase = true) ||
+                        it.name.contains("backup", ignoreCase = true) ||
+                        isIouFolder
                     )
                 }
                 ?.sortedByDescending { it.lastModified() }
