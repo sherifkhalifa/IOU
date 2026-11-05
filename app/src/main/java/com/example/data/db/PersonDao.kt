@@ -69,11 +69,20 @@ interface PersonDao {
     @Query("UPDATE person SET is_deleted = 0, deleted_timestamp = 0 WHERE id = :id")
     suspend fun restoreFromRecycleBin(id: Long)
 
+    @Query("UPDATE person SET is_deleted = 0, deleted_timestamp = 0 WHERE id IN (:ids)")
+    suspend fun restoreMultipleFromRecycleBin(ids: List<Long>)
+
+    @Query("UPDATE person SET is_deleted = 0, deleted_timestamp = 0 WHERE is_deleted = 1")
+    suspend fun restoreAll()
+
     @Query("SELECT * FROM person WHERE is_deleted = 1 ORDER BY deleted_timestamp DESC")
     fun getRecycleBinPersonsFlow(): Flow<List<PersonEntity>>
 
     @Query("DELETE FROM person WHERE id = :id")
     suspend fun deletePermanently(id: Long)
+
+    @Query("DELETE FROM person WHERE id IN (:ids)")
+    suspend fun deletePermanentlyByIds(ids: List<Long>)
 
     @Query("DELETE FROM person WHERE is_deleted = 1")
     suspend fun emptyRecycleBin()

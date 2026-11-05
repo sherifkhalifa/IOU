@@ -45,8 +45,26 @@ interface DebtPaybackDao {
     @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE id IN (:ids)")
     suspend fun moveMultipleToRecycleBin(ids: List<Long>, timestamp: Long = System.currentTimeMillis())
 
+    @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE person_id = :personId")
+    suspend fun moveByPersonIdToRecycleBin(personId: Long, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE person_id IN (:personIds)")
+    suspend fun moveMultipleByPersonIdsToRecycleBin(personIds: List<Long>, timestamp: Long = System.currentTimeMillis())
+
     @Query("UPDATE debt_payback SET is_deleted = 0, deleted_timestamp = 0 WHERE id = :id")
     suspend fun restoreFromRecycleBin(id: Long)
+
+    @Query("UPDATE debt_payback SET is_deleted = 0, deleted_timestamp = 0 WHERE id IN (:ids)")
+    suspend fun restoreMultipleFromRecycleBin(ids: List<Long>)
+
+    @Query("UPDATE debt_payback SET is_deleted = 0, deleted_timestamp = 0 WHERE person_id = :personId")
+    suspend fun restoreByPersonIdFromRecycleBin(personId: Long)
+
+    @Query("UPDATE debt_payback SET is_deleted = 0, deleted_timestamp = 0 WHERE person_id IN (:personIds)")
+    suspend fun restoreMultipleByPersonIdsFromRecycleBin(personIds: List<Long>)
+
+    @Query("UPDATE debt_payback SET is_deleted = 0, deleted_timestamp = 0 WHERE is_deleted = 1")
+    suspend fun restoreAll()
 
     @Query("SELECT * FROM debt_payback WHERE is_deleted = 1 ORDER BY deleted_timestamp DESC")
     fun getRecycleBinDebtsFlow(): Flow<List<DebtPaybackEntity>>
@@ -54,11 +72,26 @@ interface DebtPaybackDao {
     @Query("DELETE FROM debt_payback WHERE id = :id")
     suspend fun deletePermanently(id: Long)
 
+    @Query("DELETE FROM debt_payback WHERE id IN (:ids)")
+    suspend fun deletePermanentlyByIds(ids: List<Long>)
+
+    @Query("DELETE FROM debt_payback WHERE person_id = :personId")
+    suspend fun deletePermanentlyByPersonId(personId: Long)
+
+    @Query("DELETE FROM debt_payback WHERE person_id IN (:personIds)")
+    suspend fun deletePermanentlyByPersonIds(personIds: List<Long>)
+
     @Query("DELETE FROM debt_payback WHERE is_deleted = 1")
     suspend fun emptyRecycleBin()
 
     @Query("DELETE FROM debt_payback WHERE is_deleted = 1 AND deleted_timestamp < :cutoffTimestamp")
     suspend fun purgeOldDeleted(cutoffTimestamp: Long)
+
+    @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE is_deleted = 0 AND person_id IN (SELECT id FROM person WHERE is_deleted = 1)")
+    suspend fun syncDeletedPersonDebts(timestamp: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM debt_payback WHERE person_id NOT IN (SELECT id FROM person)")
+    suspend fun deleteOrphanedDebts()
 
     @Delete
     suspend fun delete(item: DebtPaybackEntity)

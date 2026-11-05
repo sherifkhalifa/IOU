@@ -114,9 +114,10 @@ class DebtRepository(
         folderDao.setPinned(id, isPinned)
     }
 
-    // Soft delete to Recycle Bin
+    // Soft delete to Recycle Bin (cascades person's debts to recycle bin)
     suspend fun moveToRecycleBin(personId: Long) = withContext(Dispatchers.IO) {
         personDao.moveToRecycleBin(personId)
+        debtPaybackDao.moveByPersonIdToRecycleBin(personId)
         triggerAutoBackup()
     }
 
@@ -132,12 +133,20 @@ class DebtRepository(
 
     suspend fun moveMultiplePersonsToRecycleBin(ids: List<Long>) = withContext(Dispatchers.IO) {
         personDao.moveMultipleToRecycleBin(ids)
+        debtPaybackDao.moveMultipleByPersonIdsToRecycleBin(ids)
         triggerAutoBackup()
     }
 
     // Restore from Recycle Bin
     suspend fun restorePersonFromRecycleBin(personId: Long) = withContext(Dispatchers.IO) {
         personDao.restoreFromRecycleBin(personId)
+        debtPaybackDao.restoreByPersonIdFromRecycleBin(personId)
+        triggerAutoBackup()
+    }
+
+    suspend fun restoreMultiplePersonsFromRecycleBin(personIds: List<Long>) = withContext(Dispatchers.IO) {
+        personDao.restoreMultipleFromRecycleBin(personIds)
+        debtPaybackDao.restoreMultipleByPersonIdsFromRecycleBin(personIds)
         triggerAutoBackup()
     }
 
@@ -146,14 +155,37 @@ class DebtRepository(
         triggerAutoBackup()
     }
 
+    suspend fun restoreMultipleDebtsFromRecycleBin(debtIds: List<Long>) = withContext(Dispatchers.IO) {
+        debtPaybackDao.restoreMultipleFromRecycleBin(debtIds)
+        triggerAutoBackup()
+    }
+
+    suspend fun restoreAllFromRecycleBin() = withContext(Dispatchers.IO) {
+        personDao.restoreAll()
+        debtPaybackDao.restoreAll()
+        triggerAutoBackup()
+    }
+
     // Permanent delete
     suspend fun deletePersonPermanently(id: Long) = withContext(Dispatchers.IO) {
         personDao.deletePermanently(id)
+        debtPaybackDao.deletePermanentlyByPersonId(id)
+        triggerAutoBackup()
+    }
+
+    suspend fun deleteMultiplePersonsPermanently(ids: List<Long>) = withContext(Dispatchers.IO) {
+        personDao.deletePermanentlyByIds(ids)
+        debtPaybackDao.deletePermanentlyByPersonIds(ids)
         triggerAutoBackup()
     }
 
     suspend fun deleteDebtPermanently(id: Long) = withContext(Dispatchers.IO) {
         debtPaybackDao.deletePermanently(id)
+        triggerAutoBackup()
+    }
+
+    suspend fun deleteMultipleDebtsPermanently(ids: List<Long>) = withContext(Dispatchers.IO) {
+        debtPaybackDao.deletePermanentlyByIds(ids)
         triggerAutoBackup()
     }
 
@@ -167,6 +199,15 @@ class DebtRepository(
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000L)
         personDao.purgeOldDeleted(thirtyDaysAgo)
         debtPaybackDao.purgeOldDeleted(thirtyDaysAgo)
+    }
+
+    suspend fun cleanupOrphanedDebts() = withContext(Dispatchers.IO) {
+        try {
+            debtPaybackDao.syncDeletedPersonDebts()
+            debtPaybackDao.deleteOrphanedDebts()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     // Legacy delete methods

@@ -278,7 +278,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val personMap = summaries.associate { it.person.id to it.person }
         val q = query.trim().lowercase()
 
-        var list = items.filter { !it.isDeleted }
+        var list = items.filter { !it.isDeleted && personMap.containsKey(it.personId) }
 
         // Sub filter
         list = when (subFilter) {
@@ -313,6 +313,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
+            repository.cleanupOrphanedDebts()
             val localPruned = SqliteBackupHelper.pruneOldBackups(getApplication())
             val webDavPruned = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
                 WebDavSyncHelper.pruneRemoteBackups(getApplication())
@@ -1075,6 +1076,45 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.emptyRecycleBin()
             snackbarMessage.value = "Recycle bin emptied"
+        }
+    }
+
+    fun restoreAllFromRecycleBin() {
+        viewModelScope.launch {
+            repository.restoreAllFromRecycleBin()
+            snackbarMessage.value = "All items restored"
+        }
+    }
+
+    fun restoreMultiplePersonsFromRecycleBin(personIds: List<Long>) {
+        if (personIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.restoreMultiplePersonsFromRecycleBin(personIds)
+            snackbarMessage.value = "${personIds.size} contact(s) restored"
+        }
+    }
+
+    fun restoreMultipleDebtsFromRecycleBin(debtIds: List<Long>) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.restoreMultipleDebtsFromRecycleBin(debtIds)
+            snackbarMessage.value = "${debtIds.size} entry/entries restored"
+        }
+    }
+
+    fun deleteMultiplePersonsPermanently(personIds: List<Long>) {
+        if (personIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteMultiplePersonsPermanently(personIds)
+            snackbarMessage.value = "${personIds.size} contact(s) permanently deleted"
+        }
+    }
+
+    fun deleteMultipleDebtsPermanently(debtIds: List<Long>) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteMultipleDebtsPermanently(debtIds)
+            snackbarMessage.value = "${debtIds.size} entry/entries permanently deleted"
         }
     }
 
