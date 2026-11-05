@@ -129,6 +129,87 @@ private fun getFileNameFromUri(context: Context, uri: Uri): String {
     return result?.ifBlank { null } ?: "Selected Backup File"
 }
 
+private fun openBackupFolderWithFileManager(context: Context) {
+    try {
+        val backupDir = SqliteBackupHelper.getBackupDirectory(context)
+        if (!backupDir.exists()) backupDir.mkdirs()
+
+        // Relax StrictMode to allow external file managers (e.g. MiXplorer) to open file:// paths
+        val builder = android.os.StrictMode.VmPolicy.Builder()
+        android.os.StrictMode.setVmPolicy(builder.build())
+
+        val fileUri = Uri.fromFile(backupDir)
+        val pm = context.packageManager
+
+        // Known third-party file manager packages to check directly
+        val knownPackages = listOf(
+            "com.mixplorer",
+            "com.mixplorer.silver",
+            "com.mixplorer.beta",
+            "pl.solidexplorer2",
+            "com.ghisler.android.TotalCommander",
+            "nextapp.fx",
+            "com.cxinventor.file.explorer",
+            "com.google.android.apps.nbu.files",
+            "com.sec.android.app.myfiles",
+            "com.mi.android.globalFileexplorer",
+            "com.coloros.filemanager"
+        )
+
+        // Check if user has one of the known file managers installed (e.g. MiXplorer)
+        for (pkg in knownPackages) {
+            try {
+                pm.getPackageInfo(pkg, 0)
+                val directIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(fileUri, "resource/folder")
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(directIntent)
+                return
+            } catch (_: Exception) {}
+        }
+
+        // Generic intent with resource/folder to let the user pick ANY installed file manager
+        val folderIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(fileUri, "resource/folder")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val resolveList = pm.queryIntentActivities(folderIntent, 0)
+        if (resolveList.isNotEmpty()) {
+            val chooser = Intent.createChooser(folderIntent, "Open Backup Folder")
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+            return
+        }
+
+        // Try inode/directory
+        val inodeIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(fileUri, "inode/directory")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (pm.queryIntentActivities(inodeIntent, 0).isNotEmpty()) {
+            val chooser = Intent.createChooser(inodeIntent, "Open Backup Folder")
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+            return
+        }
+
+        // Fallback: Documents provider / SAF intent
+        val relativeSubPath = if (backupDir.absolutePath.contains("Download")) "Download%2FIOU_Backups" else "Documents%2FIOU_Backups"
+        val contentUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3A$relativeSubPath")
+        val contentIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, "*/*")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(contentIntent, "Open Backup Folder")
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
+    } catch (e: Exception) {
+        Toast.makeText(context, "Cannot open file manager: ${e.message}", Toast.LENGTH_SHORT).show()
+    }
+}
+
 @Composable
 private fun SettingsSectionHeader(
     icon: ImageVector,
@@ -307,7 +388,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(2.dp))
 
             // ==========================================
-            // 1. BACKUP & RESTORE (LOCAL STORAGE - PRIMARY)
+            // 1. LOCAL STORAGE BACKUP (PRIMARY)
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -339,12 +420,12 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // PRIMARY ACTIONS: BACKUP NOW + BROWSE & RESTORE
+                    // PRIMARY ACTIONS: BACKUP NOW + BROWSE & RESTORE (CLEAN & COMPLETE LABELS)
                     Button(
                         onClick = {
                             if (!isBackingUpNow) {
                                 isBackingUpNow = true
-                                val startingMsg = IouStrings.get(appLanguage, "Creating local backup snapshot...", "جارٍ إنشاء النسخة الاحتياطية...", "Création de la sauvegarde...", "Creando copia...", "Sicherung wird erstellt...")
+                                val startingMsg = IouStrings.get(appLanguage, "Creating local backup...", "جارٍ إنشاء النسخة الاحتياطية...", "Création de la sauvegarde...", "Creando copia...", "Sicherung wird erstellt...")
                                 Toast.makeText(context, startingMsg, Toast.LENGTH_SHORT).show()
                                 viewModel.createLocalBackupNow { res ->
                                     isBackingUpNow = false
@@ -368,11 +449,11 @@ fun SettingsScreen(
                         if (isBackingUpNow) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(str("Creating Backup...", "جارٍ الحفظ...", "Création...", "Creando copia...", "Erstellen..."), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                            Text(str("Creating Backup...", "جارٍ الحفظ...", "Création...", "Creando copia...", "Erstellen..."), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         } else {
-                            Icon(imageVector = Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(imageVector = Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(str("Backup Now (Save Database Snapshot)", "نسخ احتياطي الآن (حفظ نسخة كاملة)", "Sauvegarder maintenant (Base SQLite)", "Hacer copia ahora (Base SQLite)", "Jetzt sichern (SQLite-Snapshot)"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                            Text(str("Backup Now", "نسخ احتياطي الآن", "Sauvegarder maintenant", "Hacer copia ahora", "Jetzt sichern"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -386,11 +467,11 @@ fun SettingsScreen(
                         shape = buttonCornerShape,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                     ) {
-                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             str("Browse File to Restore", "استعراض ملف واسترجاعه", "Parcourir un fichier à restaurer", "Buscar archivo para restaurar", "Datei zum Wiederherstellen durchsuchen"),
-                            fontSize = 13.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -403,44 +484,45 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
+                        Column(modifier = Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(str("Current Backup Folder", "مجلد النسخ الحالي", "Dossier actuel", "Carpeta actual", "Aktueller Ordner"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(currentBackupFolderDisplay, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, maxLines = 1)
+                                    Text(currentBackupFolderDisplay, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = { showChangeFolderDialog = true },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(40.dp),
+                                        .height(42.dp),
                                     shape = buttonCornerShape
                                 ) {
-                                    Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(IouStrings.changeFolder(), fontSize = 12.sp, maxLines = 1)
+                                    Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(str("Change Folder", "تغيير المجلد", "Changer dossier", "Cambiar carpeta", "Ordner ändern"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
 
-                                OutlinedButton(
-                                    onClick = { showBackupFileManagerDialog = true },
+                                Button(
+                                    onClick = { openBackupFolderWithFileManager(context) },
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(40.dp),
-                                    shape = buttonCornerShape
+                                        .weight(1.2f)
+                                        .height(42.dp),
+                                    shape = buttonCornerShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                                 ) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(str("Manage Files", "إدارة الملفات", "Gérer fichiers", "Gestionar", "Dateien verwalten"), fontSize = 12.sp, maxLines = 1)
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(str("Open Backup Folder", "فتح مجلد النسخ", "Ouvrir dossier", "Abrir carpeta", "Ordner öffnen"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -581,10 +663,10 @@ fun SettingsScreen(
                         )
                         if (localBackups.isNotEmpty()) {
                             TextButton(
-                                onClick = { showBackupFileManagerDialog = true },
+                                onClick = { openBackupFolderWithFileManager(context) },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                             ) {
-                                Text(str("View All", "عرض الكل", "Voir tout", "Ver todo", "Alle anzeigen"), fontSize = 12.sp)
+                                Text(str("Open Folder", "فتح المجلد", "Ouvrir dossier", "Abrir carpeta", "Ordner öffnen"), fontSize = 12.sp)
                             }
                         }
                     }
@@ -664,7 +746,236 @@ fun SettingsScreen(
             }
 
             // ==========================================
-            // 2. THEMES & APPEARANCE
+            // 2. CLOUD BACKUP (WEBDAV SYNC - OPTIONAL)
+            // (Arranged right after local backup per request)
+            // ==========================================
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = cardCornerShape,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    SettingsSectionHeader(
+                        icon = Icons.Default.CloudUpload,
+                        iconTint = Color(0xFF2563EB),
+                        title = str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Cloud-Sync"),
+                        badgeText = str("Optional", "اختياري", "Facultatif", "Opcional", "Optional"),
+                        badgeColor = Color(0xFF2563EB),
+                        trailingContent = {
+                            Switch(
+                                checked = webDavEnabled,
+                                onCheckedChange = { enabled ->
+                                    webDavEnabled = enabled
+                                    WebDavSyncHelper.setWebDavEnabled(context, enabled)
+                                    if (enabled) {
+                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser)
+                                        WebDavSyncHelper.setPassword(context, webDavPass)
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
+                                    }
+                                    val msg = if (enabled) {
+                                        IouStrings.get(appLanguage, "WebDAV sync enabled", "تم تفعيل مزامنة WebDAV", "Synchronisation WebDAV activée", "Sincronización WebDAV activada", "WebDAV-Sync aktiviert")
+                                    } else {
+                                        IouStrings.get(appLanguage, "WebDAV sync disabled", "تم تعطيل مزامنة WebDAV", "Synchronisation WebDAV désactivée", "Sincronización WebDAV desactivada", "WebDAV-Sync deaktiviert")
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = str(
+                            "Sync backups to Nextcloud, ownCloud, or any WebDAV server. Primary backup remains local and offline.",
+                            "مزامنة النسخ مع Nextcloud أو ownCloud أو أي خادم WebDAV. المزامنة الأساسية تظل محلية وآمنة على جهازك.",
+                            "Synchronisez les sauvegardes vers Nextcloud, ownCloud ou un hôte WebDAV. Désactivé par défaut.",
+                            "Sincroniza copias con Nextcloud, ownCloud o WebDAV. Desactivado por defecto.",
+                            "Backups mit Nextcloud, ownCloud oder WebDAV synchronisieren. Standardmäßig deaktiviert."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    AnimatedVisibility(visible = webDavEnabled) {
+                        Column(modifier = Modifier.padding(top = 14.dp)) {
+                            OutlinedTextField(
+                                value = webDavUrl,
+                                onValueChange = {
+                                    webDavUrl = it
+                                    WebDavSyncHelper.setServerUrl(context, it)
+                                },
+                                label = { Text(str("Server URL (Nextcloud / WebDAV)", "رابط الخادم (Nextcloud / WebDAV)", "URL du serveur", "URL del servidor", "Server-URL")) },
+                                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/") },
+                                singleLine = true,
+                                shape = buttonCornerShape,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            OutlinedTextField(
+                                value = webDavUser,
+                                onValueChange = {
+                                    webDavUser = it
+                                    WebDavSyncHelper.setUsername(context, it)
+                                },
+                                label = { Text(str("Username", "اسم المستخدم", "Nom d'utilisateur", "Usuario", "Benutzername")) },
+                                singleLine = true,
+                                shape = buttonCornerShape,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            OutlinedTextField(
+                                value = webDavPass,
+                                onValueChange = {
+                                    webDavPass = it
+                                    WebDavSyncHelper.setPassword(context, it)
+                                },
+                                label = { Text(str("App Password / Token", "كلمة سر التطبيق / الرمز", "Mot de passe d'application", "Contraseña / Token", "App-Passwort / Token")) },
+                                singleLine = true,
+                                shape = buttonCornerShape,
+                                visualTransformation = if (webDavPassVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { webDavPassVisible = !webDavPassVisible }) {
+                                        Icon(
+                                            imageVector = if (webDavPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = "Toggle password visibility"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            OutlinedTextField(
+                                value = webDavFolder,
+                                onValueChange = {
+                                    webDavFolder = it
+                                    WebDavSyncHelper.setRemoteFolder(context, it)
+                                },
+                                label = { Text(str("Remote Folder", "المجلد على الخادم", "Dossier distant", "Carpeta remota", "Remote-Ordner")) },
+                                placeholder = { Text("IOU_Backups") },
+                                singleLine = true,
+                                shape = buttonCornerShape,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
+                                        webDavUrl = cleanUrl
+                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
+                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
+                                        isTestingWebDav = true
+                                        scope.launch {
+                                            val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass.trim(), webDavFolder.trim())
+                                            isTestingWebDav = false
+                                            res.onSuccess { msg ->
+                                                WebDavSyncHelper.setWebDavEnabled(context, true)
+                                                webDavEnabled = true
+                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp),
+                                    shape = buttonCornerShape,
+                                    enabled = !isTestingWebDav
+                                ) {
+                                    Text(
+                                        if (isTestingWebDav) str("Testing...", "جارٍ الاختبار...", "Test...", "Probando...", "Testen...") else str("Test Connection", "اختبار الاتصال", "Tester connexion", "Probar conexión", "Testen"),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
+                                        webDavUrl = cleanUrl
+                                        WebDavSyncHelper.setWebDavEnabled(context, true)
+                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
+                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
+                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
+                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
+                                        webDavEnabled = true
+                                        Toast.makeText(context, IouStrings.get(appLanguage, "Syncing to WebDAV...", "جارٍ المزامنة مع WebDAV...", "Synchronisation avec WebDAV...", "Sincronizando con WebDAV...", "Synchronisiere mit WebDAV..."), Toast.LENGTH_SHORT).show()
+                                        viewModel.syncWebDavNow { res ->
+                                            res.onSuccess { msg ->
+                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
+                                            }.onFailure { err ->
+                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp),
+                                    shape = buttonCornerShape,
+                                    enabled = !isSyncing,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                                ) {
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(str("Syncing...", "جارٍ المزامنة...", "Synchronisation...", "Sincronizando...", "Synchronisieren..."), fontSize = 12.sp)
+                                    } else {
+                                        Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(str("Sync Now", "مزامنة الآن", "Synchroniser", "Sincronizar", "Jetzt synchronisieren"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            var isPruningRetrograde by remember { mutableStateOf(false) }
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isPruningRetrograde) {
+                                        isPruningRetrograde = true
+                                        viewModel.pruneBackupsRetroactive { localCount, remoteCount ->
+                                            isPruningRetrograde = false
+                                            Toast.makeText(context, "Retroactive cleanup complete: Deleted $localCount local, $remoteCount WebDAV old backup(s)", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(42.dp),
+                                shape = buttonCornerShape
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF2563EB))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isPruningRetrograde) "Cleaning old backups..." else "Clean Old Backups Retroactively",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF2563EB)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ==========================================
+            // 3. THEMES & APPEARANCE
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -883,7 +1194,7 @@ fun SettingsScreen(
             }
 
             // ==========================================
-            // 3. LANGUAGE & REGIONAL
+            // 4. LANGUAGE & REGIONAL
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -973,7 +1284,7 @@ fun SettingsScreen(
             }
 
             // ==========================================
-            // 4. SECURITY & APP LOCK
+            // 5. SECURITY & APP LOCK
             // ==========================================
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1055,235 +1366,6 @@ fun SettingsScreen(
                                         isBiometricEnabled = enabled
                                         ThemeHelper.setBiometricEnabled(context, enabled)
                                     }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ==========================================
-            // 5. CLOUD SYNC (WEBDAV - OPTIONAL)
-            // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    SettingsSectionHeader(
-                        icon = Icons.Default.CloudUpload,
-                        iconTint = Color(0xFF2563EB),
-                        title = str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Cloud-Sync"),
-                        badgeText = str("Optional", "اختياري", "Facultatif", "Opcional", "Optional"),
-                        badgeColor = Color(0xFF2563EB),
-                        trailingContent = {
-                            Switch(
-                                checked = webDavEnabled,
-                                onCheckedChange = { enabled ->
-                                    webDavEnabled = enabled
-                                    WebDavSyncHelper.setWebDavEnabled(context, enabled)
-                                    if (enabled) {
-                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser)
-                                        WebDavSyncHelper.setPassword(context, webDavPass)
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
-                                    }
-                                    val msg = if (enabled) {
-                                        IouStrings.get(appLanguage, "WebDAV sync enabled", "تم تفعيل مزامنة WebDAV", "Synchronisation WebDAV activée", "Sincronización WebDAV activada", "WebDAV-Sync aktiviert")
-                                    } else {
-                                        IouStrings.get(appLanguage, "WebDAV sync disabled", "تم تعطيل مزامنة WebDAV", "Synchronisation WebDAV désactivée", "Sincronización WebDAV desactivada", "WebDAV-Sync deaktiviert")
-                                    }
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = str(
-                            "Sync backups to Nextcloud, ownCloud, or any WebDAV server. Primary backup remains local and offline.",
-                            "مزامنة النسخ مع Nextcloud أو ownCloud أو أي خادم WebDAV. المزامنة الأساسية تظل محلية وآمنة على جهازك.",
-                            "Synchronisez les sauvegardes vers Nextcloud, ownCloud ou un hôte WebDAV. Désactivé par défaut.",
-                            "Sincroniza copias con Nextcloud, ownCloud o WebDAV. Desactivado por defecto.",
-                            "Backups mit Nextcloud, ownCloud oder WebDAV synchronisieren. Standardmäßig deaktiviert."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    AnimatedVisibility(visible = webDavEnabled) {
-                        Column(modifier = Modifier.padding(top = 14.dp)) {
-                            OutlinedTextField(
-                                value = webDavUrl,
-                                onValueChange = {
-                                    webDavUrl = it
-                                    WebDavSyncHelper.setServerUrl(context, it)
-                                },
-                                label = { Text(str("Server URL (Nextcloud / WebDAV)", "رابط الخادم (Nextcloud / WebDAV)", "URL du serveur", "URL del servidor", "Server-URL")) },
-                                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/") },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = webDavUser,
-                                onValueChange = {
-                                    webDavUser = it
-                                    WebDavSyncHelper.setUsername(context, it)
-                                },
-                                label = { Text(str("Username", "اسم المستخدم", "Nom d'utilisateur", "Usuario", "Benutzername")) },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = webDavPass,
-                                onValueChange = {
-                                    webDavPass = it
-                                    WebDavSyncHelper.setPassword(context, it)
-                                },
-                                label = { Text(str("App Password / Token", "كلمة سر التطبيق / الرمز", "Mot de passe d'application", "Contraseña / Token", "App-Passwort / Token")) },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                visualTransformation = if (webDavPassVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { webDavPassVisible = !webDavPassVisible }) {
-                                        Icon(
-                                            imageVector = if (webDavPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                            contentDescription = "Toggle password visibility"
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = webDavFolder,
-                                onValueChange = {
-                                    webDavFolder = it
-                                    WebDavSyncHelper.setRemoteFolder(context, it)
-                                },
-                                label = { Text(str("Remote Folder", "المجلد على الخادم", "Dossier distant", "Carpeta remota", "Remote-Ordner")) },
-                                placeholder = { Text("IOU_Backups") },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
-                                        webDavUrl = cleanUrl
-                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
-                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
-                                        isTestingWebDav = true
-                                        scope.launch {
-                                            val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass.trim(), webDavFolder.trim())
-                                            isTestingWebDav = false
-                                            res.onSuccess { msg ->
-                                                WebDavSyncHelper.setWebDavEnabled(context, true)
-                                                webDavEnabled = true
-                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
-                                            }.onFailure { err ->
-                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp),
-                                    shape = buttonCornerShape,
-                                    enabled = !isTestingWebDav
-                                ) {
-                                    Text(
-                                        if (isTestingWebDav) str("Testing...", "جارٍ الاختبار...", "Test en cours...", "Probando...", "Testen...") else IouStrings.testConnection(),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
-                                    )
-                                }
-
-                                Button(
-                                    onClick = {
-                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
-                                        webDavUrl = cleanUrl
-                                        WebDavSyncHelper.setWebDavEnabled(context, true)
-                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
-                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
-                                        webDavEnabled = true
-                                        Toast.makeText(context, IouStrings.get(appLanguage, "Syncing to WebDAV...", "جارٍ المزامنة مع WebDAV...", "Synchronisation avec WebDAV...", "Sincronizando con WebDAV...", "Synchronisiere mit WebDAV..."), Toast.LENGTH_SHORT).show()
-                                        viewModel.syncWebDavNow { res ->
-                                            res.onSuccess { msg ->
-                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
-                                            }.onFailure { err ->
-                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp),
-                                    shape = buttonCornerShape,
-                                    enabled = !isSyncing,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                                ) {
-                                    if (isSyncing) {
-                                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(str("Syncing...", "جارٍ المزامنة...", "Synchronisation...", "Sincronizando...", "Synchronisieren..."), fontSize = 12.sp)
-                                    } else {
-                                        Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(str("Sync WebDAV", "مزامنة WebDAV", "Sync WebDAV", "Sync WebDAV", "Sync WebDAV"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            var isPruningRetrograde by remember { mutableStateOf(false) }
-                            OutlinedButton(
-                                onClick = {
-                                    if (!isPruningRetrograde) {
-                                        isPruningRetrograde = true
-                                        viewModel.pruneBackupsRetroactive { localCount, remoteCount ->
-                                            isPruningRetrograde = false
-                                            Toast.makeText(context, "Retroactive cleanup complete: Deleted $localCount local, $remoteCount WebDAV old backup(s)", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp),
-                                shape = buttonCornerShape
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF2563EB))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isPruningRetrograde) "Cleaning old backups..." else "Clean Old Backups Retroactively (Local & Cloud)",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF2563EB)
                                 )
                             }
                         }
@@ -1483,241 +1565,6 @@ fun SettingsScreen(
                     modifier = Modifier.height(42.dp)
                 ) {
                     Text("Cancel")
-                }
-            }
-        )
-    }
-
-    // ==========================================
-    // DIALOG: IN-APP BACKUP FILE MANAGER
-    // ==========================================
-    if (showBackupFileManagerDialog) {
-        val backupDir = SqliteBackupHelper.getBackupDirectory(context)
-        var refreshTrigger by remember { mutableStateOf(0) }
-        val maxRetained = ThemeHelper.getMaxRetainedBackups(context)
-
-        // Automatically prune old backups whenever dialog opens
-        LaunchedEffect(showBackupFileManagerDialog) {
-            SqliteBackupHelper.pruneOldBackups(context)
-            refreshTrigger++
-            viewModel.refreshBackups()
-        }
-
-        val files: List<File> = remember(showBackupFileManagerDialog, refreshTrigger) {
-            val isIouFolder = backupDir.name.equals("IOU_Backups", ignoreCase = true) || backupDir.name.equals("Backups", ignoreCase = true)
-            backupDir.listFiles()
-                ?.filter {
-                    it.isFile && it.name != ".nomedia" && it.length() > 0L && (
-                        it.name.endsWith(".db", ignoreCase = true) ||
-                        it.name.endsWith(".sqlite", ignoreCase = true) ||
-                        it.name.endsWith(".json", ignoreCase = true) ||
-                        it.name.endsWith(".bak", ignoreCase = true) ||
-                        it.name.contains("iou_backup", ignoreCase = true) ||
-                        it.name.contains("backup", ignoreCase = true) ||
-                        isIouFolder
-                    )
-                }
-                ?.sortedByDescending { it.lastModified() }
-                ?: emptyList()
-        }
-
-        val zeroByteCount = remember(showBackupFileManagerDialog, refreshTrigger) {
-            SqliteBackupHelper.getZeroByteFiles(context).size
-        }
-
-        AlertDialog(
-            onDismissRequest = { showBackupFileManagerDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Manage Backup Files", fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    // Option to Browse External Files Right Here!
-                    Button(
-                        onClick = {
-                            showBackupFileManagerDialog = false
-                            launchFilePicker()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp),
-                        shape = buttonCornerShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                    ) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(str("Browse Other Files on Device...", "استعراض ملفات أخرى على الجهاز...", "Parcourir d'autres fichiers...", "Buscar otros archivos...", "Andere Dateien durchsuchen..."), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (zeroByteCount > 0) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 10.dp),
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Found $zeroByteCount empty (0-byte) file(s)",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    Text(
-                                        text = "Remnant empty files from earlier runs.",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Button(
-                                    onClick = {
-                                        val zFiles = SqliteBackupHelper.getZeroByteFiles(context)
-                                        var cleaned = 0
-                                        for (zf in zFiles) {
-                                            if (SqliteBackupHelper.forceDeleteFile(context, zf)) cleaned++
-                                        }
-                                        refreshTrigger++
-                                        viewModel.refreshBackups()
-                                        Toast.makeText(context, "Deleted $cleaned 0-byte file(s)", Toast.LENGTH_SHORT).show()
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(32.dp),
-                                    shape = buttonCornerShape
-                                ) {
-                                    Text("Purge", fontSize = 11.sp, color = Color.White)
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Directory Backups: ${files.size} (Limit: ${if (maxRetained > 0) maxRetained else "All"})",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (files.size > maxRetained && maxRetained > 0) {
-                            TextButton(
-                                onClick = {
-                                    val deleted = SqliteBackupHelper.pruneOldBackups(context)
-                                    refreshTrigger++
-                                    viewModel.refreshBackups()
-                                    Toast.makeText(context, "Cleaned $deleted old backup(s)", Toast.LENGTH_SHORT).show()
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Trim to $maxRetained", fontSize = 11.sp)
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Path: ${backupDir.absolutePath}",
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (files.isEmpty()) {
-                        Text(
-                            text = "No backup files found in directory.\nTap 'Backup Now' to create one.",
-                            fontSize = 12.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        files.forEach { file ->
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Text(file.name, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                                    Text(
-                                        text = "${file.length() / 1024} KB • ${SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(file.lastModified()))}",
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        IconButton(
-                                            onClick = {
-                                                val deleted = SqliteBackupHelper.forceDeleteFile(context, file)
-                                                refreshTrigger++
-                                                viewModel.refreshBackups()
-                                                if (deleted) {
-                                                    Toast.makeText(context, "Deleted ${file.name}", Toast.LENGTH_SHORT).show()
-                                                } else {
-                                                    Toast.makeText(context, "Could not delete ${file.name}", Toast.LENGTH_SHORT).show()
-                                                }
-                                            },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                                        }
-                                        TextButton(onClick = {
-                                            SqliteBackupHelper.shareBackupFile(context, file)
-                                        }) {
-                                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Share", fontSize = 11.sp)
-                                        }
-                                        TextButton(onClick = {
-                                            showBackupFileManagerDialog = false
-                                            pendingRestoreFile = file
-                                        }) {
-                                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Restore", fontSize = 11.sp)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { showBackupFileManagerDialog = false },
-                    shape = buttonCornerShape,
-                    modifier = Modifier.height(40.dp)
-                ) {
-                    Text("Close")
                 }
             }
         )
