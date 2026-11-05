@@ -245,6 +245,7 @@ fun SettingsScreen(
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreCloudItem by remember { mutableStateOf<CloudBackupItem?>(null) }
+    var isBackingUpNow by remember { mutableStateOf(false) }
 
     // System File Pickers
     val restoreAnyFileLauncher = rememberLauncherForActivityResult(
@@ -252,6 +253,26 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             pendingRestoreUri = uri
+        }
+    }
+
+    val getContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+        }
+    }
+
+    fun launchFilePicker() {
+        try {
+            restoreAnyFileLauncher.launch(arrayOf("*/*"))
+        } catch (e: Exception) {
+            try {
+                getContentLauncher.launch("*/*")
+            } catch (e2: Exception) {
+                Toast.makeText(context, "Cannot open file picker: ${e2.message}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -318,47 +339,60 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // PRIMARY ACTIONS: BACKUP NOW + BROWSE & RESTORE (UNIFIED PROMINENT BUTTONS)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { viewModel.createLocalBackupNow() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = buttonCornerShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488))
-                        ) {
-                            Icon(imageVector = Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(IouStrings.backupNow(), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-
-                        Button(
-                            onClick = {
-                                try {
-                                    restoreAnyFileLauncher.launch(arrayOf("*/*"))
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Cannot open file picker: ${e.message}", Toast.LENGTH_SHORT).show()
+                    // PRIMARY ACTIONS: BACKUP NOW + BROWSE & RESTORE
+                    Button(
+                        onClick = {
+                            if (!isBackingUpNow) {
+                                isBackingUpNow = true
+                                val startingMsg = IouStrings.get(appLanguage, "Creating local backup snapshot...", "جارٍ إنشاء النسخة الاحتياطية...", "Création de la sauvegarde...", "Creando copia...", "Sicherung wird erstellt...")
+                                Toast.makeText(context, startingMsg, Toast.LENGTH_SHORT).show()
+                                viewModel.createLocalBackupNow { res ->
+                                    isBackingUpNow = false
+                                    res.onSuccess { file ->
+                                        val successPrefix = IouStrings.get(appLanguage, "Backup created", "تم إنشاء النسخة بنجاح", "Sauvegarde créée", "Copia creada", "Sicherung erstellt")
+                                        Toast.makeText(context, "✓ $successPrefix: ${file.name} (${file.length() / 1024} KB)", Toast.LENGTH_LONG).show()
+                                    }.onFailure { err ->
+                                        val failPrefix = IouStrings.get(appLanguage, "Backup failed", "فشل النسخ الاحتياطي", "Échec de sauvegarde", "Error al crear copia", "Fehler")
+                                        Toast.makeText(context, "✗ $failPrefix: ${err.message}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
-                            },
-                            modifier = Modifier
-                                .weight(1.15f)
-                                .height(46.dp),
-                            shape = buttonCornerShape,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                        ) {
-                            Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                str("Browse & Restore", "استعراض واسترجاع", "Parcourir & Restaurer", "Buscar y Restaurar", "Durchsuchen & Restore"),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
+                            }
+                        },
+                        enabled = !isBackingUpNow,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = buttonCornerShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488))
+                    ) {
+                        if (isBackingUpNow) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(str("Creating Backup...", "جارٍ الحفظ...", "Création...", "Creando copia...", "Erstellen..."), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(imageVector = Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(str("Backup Now (Save Database Snapshot)", "نسخ احتياطي الآن (حفظ نسخة كاملة)", "Sauvegarder maintenant (Base SQLite)", "Hacer copia ahora (Base SQLite)", "Jetzt sichern (SQLite-Snapshot)"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Button(
+                        onClick = { launchFilePicker() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = buttonCornerShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                    ) {
+                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            str("Browse File to Restore", "استعراض ملف واسترجاعه", "Parcourir un fichier à restaurer", "Buscar archivo para restaurar", "Datei zum Wiederherstellen durchsuchen"),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -1221,7 +1255,7 @@ fun SettingsScreen(
                                     } else {
                                         Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(IouStrings.syncWebDav(), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(str("Sync WebDAV", "مزامنة WebDAV", "Sync WebDAV", "Sync WebDAV", "Sync WebDAV"), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -1510,11 +1544,7 @@ fun SettingsScreen(
                     Button(
                         onClick = {
                             showBackupFileManagerDialog = false
-                            try {
-                                restoreAnyFileLauncher.launch(arrayOf("*/*"))
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Cannot open file picker: ${e.message}", Toast.LENGTH_SHORT).show()
-                            }
+                            launchFilePicker()
                         },
                         modifier = Modifier
                             .fillMaxWidth()

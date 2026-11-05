@@ -1613,14 +1613,16 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         syncGoogleDriveNow()
     }
 
-    fun createLocalBackupNow() {
+    fun createLocalBackupNow(onComplete: ((Result<File>) -> Unit)? = null) {
         viewModelScope.launch {
             try {
                 val file = SqliteBackupHelper.createBackup(getApplication())
                 refreshBackups()
                 snackbarMessage.value = "Backup created: ${file.name}"
+                onComplete?.invoke(Result.success(file))
             } catch (e: Exception) {
                 snackbarMessage.value = "Backup error: ${e.message}"
+                onComplete?.invoke(Result.failure(e))
             }
         }
     }

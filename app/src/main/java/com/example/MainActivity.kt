@@ -1,7 +1,7 @@
 package com.example
 
 import android.os.Bundle
-import androidx.fragment.app.FragmentActivity
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -47,7 +47,7 @@ sealed interface Screen {
     data object ArchivedItems : Screen
 }
 
-class MainActivity : FragmentActivity() {
+class MainActivity : ComponentActivity() {
     private val viewModel: DebtViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
