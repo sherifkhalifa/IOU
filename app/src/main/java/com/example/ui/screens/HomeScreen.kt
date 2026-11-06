@@ -1467,7 +1467,7 @@ fun HomeScreen(
                                     itemsIndexed(displayedAllDebts, key = { _, item -> item.first.id }) { _, pair ->
                                         val debt = pair.first
                                         val person = pair.second
-                                        val isTheyOwe = (debt.isDebt == 1 && debt.amount > 0) || (debt.isDebt == 0 && debt.amount < 0)
+                                        val isTheyOwe = (debt.isDebt == 0 && debt.amount >= 0) || (debt.amount > 0 && debt.isDebt != 1)
                                         val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                                         val isSelected = tab2SelectedDebts.contains(debt.id)
 
@@ -1569,11 +1569,11 @@ fun HomeScreen(
                                                                 modifier = Modifier
                                                                     .size(7.dp)
                                                                     .clip(CircleShape)
-                                                                    .background(if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A))
+                                                                    .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
                                                             )
                                                             Spacer(modifier = Modifier.width(5.dp))
                                                             Text(
-                                                                text = debt.note?.ifBlank { null } ?: (if (!isTheyOwe) "Debt Record" else "Payment"),
+                                                                text = debt.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
                                                                 fontSize = 12.sp,
                                                                 fontWeight = FontWeight.Medium
                                                             )
@@ -1584,10 +1584,10 @@ fun HomeScreen(
 
                                                 Column(horizontalAlignment = Alignment.End) {
                                                     Text(
-                                                        text = "${if (debt.amount < 0) "-" else "+"}${CurrencyHelper.formatAmount(abs(debt.amount), itemCurr)}",
+                                                        text = "${if (!isTheyOwe) "-" else "+"}${CurrencyHelper.formatAmount(abs(debt.amount), itemCurr)}",
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 15.sp,
-                                                        color = if (debt.amount < 0) Color(0xFFDC2626) else Color(0xFF16A34A)
+                                                        color = if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A)
                                                     )
                                                     Text(
                                                         text = if (isTheyOwe) "they owe you" else "you owe them",

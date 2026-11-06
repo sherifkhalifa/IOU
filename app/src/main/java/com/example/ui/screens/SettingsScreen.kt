@@ -373,10 +373,11 @@ fun SettingsScreen(
     var showSecurityDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showWebDavDialog by remember { mutableStateOf(false) }
-    var showInvertDebtsDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showChangeFolderDialog by remember { mutableStateOf(false) }
     var isBackingUpNow by remember { mutableStateOf(false) }
+    var isRestoringNow by remember { mutableStateOf(false) }
+    var restoreResultDialogMessage by remember { mutableStateOf<String?>(null) }
 
     // Restore state
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
@@ -575,14 +576,6 @@ fun SettingsScreen(
                         Toast.makeText(context, "Open Recycle Bin from menu", Toast.LENGTH_SHORT).show()
                     }
                 }
-            )
-
-            SettingsItemRow(
-                icon = Icons.Default.SwapVert,
-                iconTint = Color(0xFF7C3AED),
-                title = str("Invert Debts & Payments", "عكس الديون والمدفوعات", "Inverser dettes et paiements", "Invertir deudas y pagos", "Schulden & Zahlungen umkehren"),
-                subtitle = str("Fix reversed records from imported external backups", "تصحيح المعاملات المعكوسة عند الاستيراد من تطبيقات أخرى", "Corriger les sauvegardes externes inversées", "Corregir registros invertidos de copias externas", "Umgekehrte Datensätze aus Backups korrigieren"),
-                onClick = { showInvertDebtsDialog = true }
             )
 
             // ==========================================
@@ -1593,71 +1586,6 @@ fun SettingsScreen(
         )
     }
 
-    // 11. Invert Debts & Payments Tool Dialog
-    if (showInvertDebtsDialog) {
-        AlertDialog(
-            onDismissRequest = { showInvertDebtsDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = Color(0xFF7C3AED))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(str("Invert Debts & Payments", "عكس الديون والمدفوعات", "Inverser dettes et paiements", "Invertir deudas y pagos", "Schulden & Zahlungen umkehren"), fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column {
-                    Text(
-                        text = str(
-                            "Did an imported backup have debts and payments reversed, or 'They Owe' and 'I Owe' swapped? You can invert them across your current database in one click:",
-                            "هل ظهرت الديون والمدفوعات مقلوبة بعد استيراد نسخة احتياطية من تطبيق آخر؟ يمكنك عكسها وتصحيحها الآن بضغطة زر واحدة:",
-                            "Vos dettes et paiements ont-ils été inversés lors d'une importation ? Vous pouvez les échanger en un clic:",
-                            "¿Se invirtieron las deudas y los pagos al importar una copia? Puedes intercambiarlos con un solo toque:",
-                            "Wurden Schulden und Zahlungen bei einem Import vertauscht? Sie können sie mit einem Fingertipp umkehren:"
-                        ),
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = {
-                            viewModel.invertAllDebtsAndPayments {
-                                showInvertDebtsDialog = false
-                                Toast.makeText(context, "Debts and payments swapped successfully!", Toast.LENGTH_LONG).show()
-                            }
-                        },
-                        shape = buttonCornerShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
-                        modifier = Modifier.fillMaxWidth().height(44.dp)
-                    ) {
-                        Text(str("Swap Debt ↔ Payment (0 ↔ 1)", "تبديل دين ↔ سداد (0 ↔ 1)", "Inverser dette ↔ paiement", "Cambiar deuda ↔ pago", "Schuld ↔ Zahlung tauschen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.swapTheyOweAndIOwe {
-                                showInvertDebtsDialog = false
-                                Toast.makeText(context, "Direction swapped: They Owe ↔ I Owe!", Toast.LENGTH_LONG).show()
-                            }
-                        },
-                        shape = buttonCornerShape,
-                        modifier = Modifier.fillMaxWidth().height(44.dp)
-                    ) {
-                        Text(str("Swap Direction (They Owe ↔ I Owe)", "تبديل الاتجاه (لي ↔ عليّ)", "Inverser sens (Me doit ↔ Je dois)", "Cambiar sentido (Me debe ↔ Debo)", "Richtung tauschen (Schuldet mir ↔ Ich schulde)"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { showInvertDebtsDialog = false }) {
-                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
-                }
-            }
-        )
-    }
 
     // 12. About App Dialog
     if (showAboutDialog) {
@@ -1693,7 +1621,7 @@ fun SettingsScreen(
         )
     }
 
-    // 13. Restore Confirmation Dialog with Inversion Checkboxes
+    // 13. Restore Confirmation Dialog
     val restoreFile = pendingRestoreFile
     val restoreUri = pendingRestoreUri
     val restoreCloud = pendingRestoreCloudItem
@@ -1706,14 +1634,14 @@ fun SettingsScreen(
             else -> "Selected Backup File"
         }
         var selectedMode by remember { mutableStateOf("REPLACE") } // "REPLACE" or "MERGE"
-        var invertDebtPaymentChecked by remember { mutableStateOf(false) }
-        var swapDirectionChecked by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = {
-                pendingRestoreFile = null
-                pendingRestoreUri = null
-                pendingRestoreCloudItem = null
+                if (!isRestoringNow) {
+                    pendingRestoreFile = null
+                    pendingRestoreUri = null
+                    pendingRestoreCloudItem = null
+                }
             },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1779,76 +1707,40 @@ fun SettingsScreen(
                             }
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(str("Compatibility options for external backups:", "خيارات التوافق مع النسخ من تطبيقات أخرى:", "Options de compatibilité:", "Opciones de compatibilidad:", "Kompatibilitätsoptionen:"), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Invert Debt / Payment Checkbox
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { invertDebtPaymentChecked = !invertDebtPaymentChecked },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = invertDebtPaymentChecked,
-                            onCheckedChange = { invertDebtPaymentChecked = it }
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column {
-                            Text(str("🔄 Invert Debts & Payments (Swap 0 ↔ 1)", "🔄 عكس الديون والمدفوعات (تبديل 0 ↔ 1)", "🔄 Inverser dettes & paiements", "🔄 Invertir deudas y pagos", "🔄 Schulden & Zahlungen umkehren"), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                            Text(str("Check this if debts appear as payments or vice-versa.", "حدد هذا إذا ظهرت الديون كمدفوعات أو العكس.", "Cochez si inversé.", "Marcar si está invertido.", "Aktivieren, wenn vertauscht."), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    // Swap Direction Checkbox
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { swapDirectionChecked = !swapDirectionChecked },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = swapDirectionChecked,
-                            onCheckedChange = { swapDirectionChecked = it }
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column {
-                            Text(str("↔️ Swap Direction (They Owe ↔ I Owe)", "↔️ تبديل الاتجاه (لي ↔ عليّ)", "↔️ Inverser sens (Me doit ↔ Je dois)", "↔️ Cambiar sentido (Me debe ↔ Debo)", "↔️ Richtung umkehren"), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                            Text(str("Swaps negative and positive signs.", "يعكس الإشارات الموجبة والسالبة.", "Inverse les signes.", "Invierte signos.", "Kehrt Vorzeichen um."), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         val isMerge = selectedMode == "MERGE"
-                        if (restoreFile != null) {
-                            viewModel.restoreFromFile(
-                                file = restoreFile,
-                                merge = isMerge,
-                                invertDebtPayment = invertDebtPaymentChecked,
-                                swapDirection = swapDirectionChecked
-                            )
-                        } else if (restoreUri != null) {
-                            viewModel.restoreFromUri(
-                                uri = restoreUri,
-                                merge = isMerge,
-                                invertDebtPayment = invertDebtPaymentChecked,
-                                swapDirection = swapDirectionChecked
-                            )
-                        } else if (restoreCloud != null) {
-                            viewModel.restoreFromGoogleDriveDirect(
-                                item = restoreCloud,
-                                merge = isMerge,
-                                invertDebtPayment = invertDebtPaymentChecked,
-                                swapDirection = swapDirectionChecked
-                            )
+                        isRestoringNow = true
+                        val onDone: (Result<Boolean>) -> Unit = { res ->
+                            isRestoringNow = false
+                            pendingRestoreFile = null
+                            pendingRestoreUri = null
+                            pendingRestoreCloudItem = null
+                            res.onSuccess {
+                                val msg = if (isMerge) {
+                                    IouStrings.get(appLanguage, "✓ Database merged successfully! New contacts and records added.", "✓ تم دمج قاعدة البيانات بنجاح! تم إضافة السجلات الجديدة.", "✓ Base de données fusionnée avec succès!", "✓ ¡Base de datos fusionada con éxito!", "✓ Datenbank erfolgreich zusammengeführt!")
+                                } else {
+                                    IouStrings.get(appLanguage, "✓ Database restored successfully! All contacts and debts reloaded.", "✓ تم استرجاع قاعدة البيانات بنجاح! تم استعادة جميع جهات الاتصال والمعاملات.", "✓ Base de données restaurée avec succès!", "✓ ¡Copia de seguridad restaurada con éxito!", "✓ Datenbank erfolgreich wiederhergestellt!")
+                                }
+                                restoreResultDialogMessage = msg
+                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                val failMsg = IouStrings.get(appLanguage, "✗ Restore failed: ${err.message ?: "Unknown error"}", "✗ فشل الاسترجاع: ${err.message ?: "خطأ غير معروف"}", "✗ Échec de restauration: ${err.message}", "✗ Error al restaurar: ${err.message}", "✗ Fehler beim Wiederherstellen: ${err.message}")
+                                restoreResultDialogMessage = failMsg
+                                Toast.makeText(context, failMsg, Toast.LENGTH_LONG).show()
+                            }
                         }
-                        pendingRestoreFile = null
-                        pendingRestoreUri = null
-                        pendingRestoreCloudItem = null
+
+                        if (restoreFile != null) {
+                            viewModel.restoreFromFile(file = restoreFile, merge = isMerge, onComplete = onDone)
+                        } else if (restoreUri != null) {
+                            viewModel.restoreFromUri(uri = restoreUri, merge = isMerge, onComplete = onDone)
+                        } else if (restoreCloud != null) {
+                            viewModel.restoreFromGoogleDriveDirect(item = restoreCloud, merge = isMerge, onComplete = onDone)
+                        }
                     },
                     shape = buttonCornerShape,
                     modifier = Modifier.height(42.dp)
@@ -1867,6 +1759,62 @@ fun SettingsScreen(
                     modifier = Modifier.height(42.dp)
                 ) {
                     Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // Restore Progress Loading Dialog
+    if (isRestoringNow) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp, color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(str("Restoring Database...", "جارٍ استرجاع قاعدة البيانات...", "Restauration...", "Restaurando...", "Wiederherstellung..."), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+            },
+            text = {
+                Text(
+                    str("Please wait while database records are being verified, imported, and synchronized.",
+                        "يرجى الانتظار، جارٍ قراءة السجلات واستعادتها وتحديث الحسابات بأمان.",
+                        "Veuillez patienter pendant l'importation.",
+                        "Por favor, espera mientras se importan los datos.",
+                        "Bitte warten, während die Daten importiert werden."),
+                    fontSize = 13.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {}
+        )
+    }
+
+    // Restore Result Completion Dialog
+    restoreResultDialogMessage?.let { resultMsg ->
+        AlertDialog(
+            onDismissRequest = { restoreResultDialogMessage = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val isSuccess = resultMsg.startsWith("✓")
+                    Icon(
+                        imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = if (isSuccess) Color(0xFF16A34A) else MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (isSuccess) str("Restore Finished", "اكتمل الاسترجاع", "Restauration terminée", "Restauración finalizada", "Wiederherstellung abgeschlossen") else str("Restore Result", "نتيجة الاسترجاع", "Résultat", "Resultado", "Ergebnis"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Text(resultMsg, fontSize = 14.sp)
+            },
+            confirmButton = {
+                Button(
+                    onClick = { restoreResultDialogMessage = null },
+                    shape = buttonCornerShape
+                ) {
+                    Text(str("OK", "حسناً", "OK", "Aceptar", "OK"), fontWeight = FontWeight.Bold)
                 }
             }
         )

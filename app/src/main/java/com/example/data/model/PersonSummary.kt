@@ -35,9 +35,9 @@ data class PersonSummary(
     val totalSentByCurrency: Map<String, Double>
         get() {
             val map = mutableMapOf<String, Double>()
-            activeItems.filter { it.isDebt == 1 && it.amount > 0 }.forEach { item ->
+            activeItems.filter { it.isDebt == 1 || it.amount < 0 }.forEach { item ->
                 val code = item.currencyCode?.ifBlank { null } ?: "DEFAULT"
-                map[code] = (map[code] ?: 0.0) + item.amount
+                map[code] = (map[code] ?: 0.0) + kotlin.math.abs(item.amount)
             }
             return map
         }
@@ -45,13 +45,9 @@ data class PersonSummary(
     val totalReceivedByCurrency: Map<String, Double>
         get() {
             val map = mutableMapOf<String, Double>()
-            activeItems.forEach { item ->
+            activeItems.filter { (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1) }.forEach { item ->
                 val code = item.currencyCode?.ifBlank { null } ?: "DEFAULT"
-                if (item.isDebt == 0) {
-                    map[code] = (map[code] ?: 0.0) + kotlin.math.abs(item.amount)
-                } else if (item.amount < 0) {
-                    map[code] = (map[code] ?: 0.0) + kotlin.math.abs(item.amount)
-                }
+                map[code] = (map[code] ?: 0.0) + kotlin.math.abs(item.amount)
             }
             return map
         }
@@ -88,19 +84,14 @@ data class PersonSummary(
     private fun calculateNet(list: List<DebtPaybackEntity>): Double {
         var net = 0.0
         list.forEach { item ->
-            if (item.isDebt == 1) {
-                net += item.amount
+            val signed = if (item.amount < 0) {
+                item.amount
+            } else if (item.isDebt == 1) {
+                -kotlin.math.abs(item.amount)
             } else {
-                if (item.amount > 0 && net > 0) {
-                    net -= item.amount
-                } else if (item.amount > 0 && net < 0) {
-                    net += item.amount
-                } else if (item.amount < 0) {
-                    net += item.amount
-                } else {
-                    net -= item.amount
-                }
+                kotlin.math.abs(item.amount)
             }
+            net += signed
         }
         return net
     }

@@ -283,8 +283,8 @@ fun ContactDetailScreen(
 
         list = when (contactFilter) {
             FilterOption.ALL -> list
-            FilterOption.THEY_OWE -> list.filter { (it.isDebt == 1 && it.amount > 0) || (it.isDebt == 0 && it.amount < 0) }
-            FilterOption.I_OWE -> list.filter { (it.isDebt == 1 && it.amount < 0) || (it.isDebt == 0 && it.amount > 0) }
+            FilterOption.THEY_OWE -> list.filter { (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1) }
+            FilterOption.I_OWE -> list.filter { it.isDebt == 1 || it.amount < 0 }
             FilterOption.WITH_PAYMENTS -> list.filter { (paymentsByParentDebt[it.id]?.size ?: 0) > 0 }
             FilterOption.SETTLED -> list.filter { item ->
                 val payments = paymentsByParentDebt[item.id] ?: emptyList()
@@ -916,7 +916,7 @@ fun ContactDetailScreen(
                         val netRemaining = maxOf(0.0, origAmount - totalPaid)
 
                         val itemCurr = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
-                        val isTheyOwe = (item.isDebt == 1 && item.amount > 0) || (item.isDebt == 0 && item.amount < 0)
+                        val isTheyOwe = (item.isDebt == 0 && item.amount >= 0) || (item.amount > 0 && item.isDebt != 1)
 
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { value ->
@@ -1050,11 +1050,11 @@ fun ContactDetailScreen(
                                                     modifier = Modifier
                                                         .size(8.dp)
                                                         .clip(CircleShape)
-                                                        .background(if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A))
+                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text(
-                                                    text = item.note?.ifBlank { null } ?: (if (!isTheyOwe) "Debt Record" else "Payment"),
+                                                    text = item.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
                                                     fontSize = 16.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurface,

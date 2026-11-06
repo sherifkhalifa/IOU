@@ -168,8 +168,8 @@ fun AdvancedSearchScreen(
             val matchesQuery = q.isEmpty() || pName.contains(q) || note.contains(q) || amtStr.contains(q)
 
             val matchesType = when (typeFilter) {
-                "THEY_OWE" -> (debt.isDebt == 1 && debt.amount > 0) || (debt.isDebt == 0 && debt.amount < 0)
-                "I_OWE" -> (debt.isDebt == 1 && debt.amount < 0) || (debt.isDebt == 0 && debt.amount > 0)
+                "THEY_OWE" -> (debt.isDebt == 0 && debt.amount >= 0) || (debt.amount > 0 && debt.isDebt != 1)
+                "I_OWE" -> debt.isDebt == 1 || debt.amount < 0
                 else -> true
             }
 
@@ -447,7 +447,7 @@ fun AdvancedSearchScreen(
                     }
                     items(matchingDebts, key = { "debt_${it.id}" }) { debt ->
                         val p = personMap[debt.personId]
-                        val isTheyOwe = (debt.isDebt == 1 && debt.amount > 0) || (debt.isDebt == 0 && debt.amount < 0)
+                        val isTheyOwe = (debt.isDebt == 0 && debt.amount >= 0) || (debt.amount > 0 && debt.isDebt != 1)
                         val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                         Card(
                             modifier = Modifier

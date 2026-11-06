@@ -181,9 +181,10 @@ object SqliteBackupHelper {
                     val stmt = outDb.compileStatement("INSERT INTO debt_payback (id, person_id, amount, date, is_debt, note) VALUES (?, ?, ?, ?, ?, ?)")
                     stmt.bindLong(1, d.id)
                     stmt.bindLong(2, d.personId)
-                    stmt.bindDouble(3, d.amount)
+                    stmt.bindDouble(3, kotlin.math.abs(d.amount))
                     stmt.bindLong(4, d.date)
-                    stmt.bindLong(5, d.isDebt.toLong())
+                    val dbIsDebt = if (d.amount < 0 || d.isDebt == 1) 1 else 0
+                    stmt.bindLong(5, dbIsDebt.toLong())
                     if (d.note != null) stmt.bindString(6, d.note) else stmt.bindNull(6)
                     stmt.executeInsert()
                 }
@@ -460,9 +461,7 @@ object SqliteBackupHelper {
         context: Context,
         sqliteFile: File,
         merge: Boolean = false,
-        restoreSettings: Boolean = true,
-        invertDebtPayment: Boolean = false,
-        swapDirection: Boolean = false
+        restoreSettings: Boolean = true
     ): Boolean = withContext(Dispatchers.IO) {
         val inDb = SQLiteDatabase.openDatabase(sqliteFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
         val personList = mutableListOf<PersonEntity>()
@@ -504,21 +503,23 @@ object SqliteBackupHelper {
             }
 
             // Read debt_payback table
+            // In the external SQLite database:
+            // is_debt == 1 means "I Owe" (Debt record, negative net balance)
+            // is_debt == 0 means "They Owe" (Payment / credit, positive net balance)
             inDb.rawQuery("SELECT id, person_id, amount, date, is_debt, note FROM debt_payback", null).use { cursor ->
                 while (cursor.moveToNext()) {
                     val rawAmount = cursor.getDouble(2)
                     val rawIsDebt = cursor.getInt(4)
 
-                    val processedIsDebt = if (invertDebtPayment) (if (rawIsDebt == 1) 0 else 1) else rawIsDebt
-                    val processedAmount = if (swapDirection) -rawAmount else rawAmount
+                    val signedAmount = if (rawIsDebt == 1) -kotlin.math.abs(rawAmount) else kotlin.math.abs(rawAmount)
 
                     debtList.add(
                         DebtPaybackEntity(
                             id = cursor.getLong(0),
                             personId = cursor.getLong(1),
-                            amount = processedAmount,
+                            amount = signedAmount,
                             date = cursor.getLong(3),
-                            isDebt = processedIsDebt,
+                            isDebt = rawIsDebt,
                             note = if (cursor.isNull(5)) null else cursor.getString(5)
                         )
                     )
@@ -649,9 +650,7 @@ object SqliteBackupHelper {
                 context = context,
                 sqliteFile = tempFile,
                 merge = merge,
-                restoreSettings = restoreSettings,
-                invertDebtPayment = invertDebtPayment,
-                swapDirection = swapDirection
+                restoreSettings = restoreSettings
             )
             tempFile.delete()
             success
@@ -666,16 +665,12 @@ object SqliteBackupHelper {
         context: Context,
         uri: Uri,
         merge: Boolean = false,
-        restoreSettings: Boolean = true,
-        invertDebtPayment: Boolean = false,
-        swapDirection: Boolean = false
+        restoreSettings: Boolean = true
     ): Boolean = restoreFromAnyUri(
         context = context,
         uri = uri,
         merge = merge,
-        restoreSettings = restoreSettings,
-        invertDebtPayment = invertDebtPayment,
-        swapDirection = swapDirection
+        restoreSettings = restoreSettings
     )
 
     // JSON export for Google Drive cloud sync representation

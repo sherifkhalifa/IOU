@@ -234,7 +234,7 @@ class DebtRepository(
             personId = personId,
             amount = signedAmount,
             date = date,
-            isDebt = 1,
+            isDebt = if (isIOwe) 1 else 0,
             note = note,
             currencyCode = currencyCode,
             isRecurring = isRecurring,

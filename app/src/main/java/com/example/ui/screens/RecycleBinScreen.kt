@@ -496,7 +496,7 @@ fun RecycleBinScreen(
                             val daysLeft = calculateDaysLeft(item.deletedTimestamp)
                             val itemCurr = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                             val isSelected = selectedDebtIds.contains(item.id)
-                            val isTheyOwe = (item.isDebt == 1 && item.amount > 0) || (item.isDebt == 0 && item.amount < 0)
+                            val isTheyOwe = (item.isDebt == 0 && item.amount >= 0) || (item.amount > 0 && item.isDebt != 1)
 
                             Card(
                                 modifier = Modifier
@@ -538,10 +538,10 @@ fun RecycleBinScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
-                                                    text = "${if (item.amount < 0) "-" else "+"}${CurrencyHelper.formatAmount(abs(item.amount), itemCurr)}",
+                                                    text = "${if (!isTheyOwe) "-" else "+"}${CurrencyHelper.formatAmount(abs(item.amount), itemCurr)}",
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 16.sp,
-                                                    color = if (item.amount < 0) Color(0xFFDC2626) else Color(0xFF16A34A)
+                                                    color = if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A)
                                                 )
                                                 Text("$daysLeft days left", color = Color(0xFFD97706), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             }
@@ -550,11 +550,11 @@ fun RecycleBinScreen(
                                                     modifier = Modifier
                                                         .size(7.dp)
                                                         .clip(CircleShape)
-                                                        .background(if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A))
+                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
                                                 )
                                                 Spacer(modifier = Modifier.width(5.dp))
                                                 Text(
-                                                    text = item.note?.ifBlank { null } ?: (if (!isTheyOwe) "Debt Record" else "Payment"),
+                                                    text = item.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.Medium
                                                 )

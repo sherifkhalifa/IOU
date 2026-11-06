@@ -283,8 +283,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         // Sub filter
         list = when (subFilter) {
             DebtSubFilter.ALL -> list
-            DebtSubFilter.THEY_OWE -> list.filter { (it.isDebt == 1 && it.amount > 0) || (it.isDebt == 0 && it.amount < 0) }
-            DebtSubFilter.I_OWE -> list.filter { (it.isDebt == 1 && it.amount < 0) || (it.isDebt == 0 && it.amount > 0) }
+            DebtSubFilter.THEY_OWE -> list.filter { (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1) }
+            DebtSubFilter.I_OWE -> list.filter { it.isDebt == 1 || it.amount < 0 }
             DebtSubFilter.RECURRING -> list.filter { it.isRecurring }
         }
 
@@ -1580,26 +1580,27 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromFile(
         file: File,
         merge: Boolean = false,
-        invertDebtPayment: Boolean = false,
-        swapDirection: Boolean = false
+        onComplete: ((Result<Boolean>) -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
                 val success = SqliteBackupHelper.restoreFromSqliteFile(
                     context = getApplication(),
                     sqliteFile = file,
-                    merge = merge,
-                    invertDebtPayment = invertDebtPayment,
-                    swapDirection = swapDirection
+                    merge = merge
                 )
                 if (success) {
                     refreshBackups()
-                    snackbarMessage.value = if (merge) "Merged database successfully" else "Restored database successfully"
+                    val msg = if (merge) "Merged database successfully" else "Restored database successfully"
+                    snackbarMessage.value = msg
+                    onComplete?.invoke(Result.success(true))
                 } else {
                     snackbarMessage.value = "Failed to restore backup"
+                    onComplete?.invoke(Result.failure(Exception("Failed to restore backup")))
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Error restoring backup: ${e.message}"
+                onComplete?.invoke(Result.failure(e))
             }
         }
     }
@@ -1607,52 +1608,27 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromUri(
         uri: Uri,
         merge: Boolean = false,
-        invertDebtPayment: Boolean = false,
-        swapDirection: Boolean = false
+        onComplete: ((Result<Boolean>) -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
                 val success = SqliteBackupHelper.restoreFromUri(
                     context = getApplication(),
                     uri = uri,
-                    merge = merge,
-                    invertDebtPayment = invertDebtPayment,
-                    swapDirection = swapDirection
+                    merge = merge
                 )
                 if (success) {
                     refreshBackups()
-                    snackbarMessage.value = if (merge) "Merged database successfully" else "Restored database successfully"
+                    val msg = if (merge) "Merged database successfully" else "Restored database successfully"
+                    snackbarMessage.value = msg
+                    onComplete?.invoke(Result.success(true))
                 } else {
                     snackbarMessage.value = "Failed to restore backup"
+                    onComplete?.invoke(Result.failure(Exception("Failed to restore backup")))
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Error restoring from file: ${e.message}"
-            }
-        }
-    }
-
-    fun invertAllDebtsAndPayments(onComplete: (() -> Unit)? = null) {
-        viewModelScope.launch {
-            try {
-                repository.invertAllDebtsAndPayments()
-                refreshBackups()
-                snackbarMessage.value = "Debts and payments swapped successfully"
-                onComplete?.invoke()
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error swapping debts/payments: ${e.message}"
-            }
-        }
-    }
-
-    fun swapTheyOweAndIOwe(onComplete: (() -> Unit)? = null) {
-        viewModelScope.launch {
-            try {
-                repository.swapTheyOweAndIOwe()
-                refreshBackups()
-                snackbarMessage.value = "Direction swapped (They Owe ↔ I Owe)"
-                onComplete?.invoke()
-            } catch (e: Exception) {
-                snackbarMessage.value = "Error swapping directions: ${e.message}"
+                onComplete?.invoke(Result.failure(e))
             }
         }
     }
@@ -1678,8 +1654,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromGoogleDriveDirect(
         item: CloudBackupItem,
         merge: Boolean = false,
-        invertDebtPayment: Boolean = false,
-        swapDirection: Boolean = false
+        onComplete: ((Result<Boolean>) -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
@@ -1688,21 +1663,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     val success = SqliteBackupHelper.restoreFromSqliteFile(
                         context = getApplication(),
                         sqliteFile = backupFile,
-                        merge = merge,
-                        invertDebtPayment = invertDebtPayment,
-                        swapDirection = swapDirection
+                        merge = merge
                     )
                     if (success) {
                         refreshBackups()
-                        snackbarMessage.value = if (merge) "Merged cloud backup successfully" else "Restored cloud backup successfully"
+                        val msg = if (merge) "Merged cloud backup successfully" else "Restored cloud backup successfully"
+                        snackbarMessage.value = msg
+                        onComplete?.invoke(Result.success(true))
                     } else {
                         snackbarMessage.value = "Failed to restore backup"
+                        onComplete?.invoke(Result.failure(Exception("Failed to restore backup")))
                     }
                 } else {
                     snackbarMessage.value = "Backup file not found"
+                    onComplete?.invoke(Result.failure(Exception("Backup file not found")))
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Error restoring from Drive: ${e.message}"
+                onComplete?.invoke(Result.failure(e))
             }
         }
     }
