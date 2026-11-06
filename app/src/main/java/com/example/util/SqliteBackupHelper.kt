@@ -460,7 +460,9 @@ object SqliteBackupHelper {
         context: Context,
         sqliteFile: File,
         merge: Boolean = false,
-        restoreSettings: Boolean = true
+        restoreSettings: Boolean = true,
+        invertDebtPayment: Boolean = false,
+        swapDirection: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         val inDb = SQLiteDatabase.openDatabase(sqliteFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
         val personList = mutableListOf<PersonEntity>()
@@ -504,13 +506,19 @@ object SqliteBackupHelper {
             // Read debt_payback table
             inDb.rawQuery("SELECT id, person_id, amount, date, is_debt, note FROM debt_payback", null).use { cursor ->
                 while (cursor.moveToNext()) {
+                    val rawAmount = cursor.getDouble(2)
+                    val rawIsDebt = cursor.getInt(4)
+
+                    val processedIsDebt = if (invertDebtPayment) (if (rawIsDebt == 1) 0 else 1) else rawIsDebt
+                    val processedAmount = if (swapDirection) -rawAmount else rawAmount
+
                     debtList.add(
                         DebtPaybackEntity(
                             id = cursor.getLong(0),
                             personId = cursor.getLong(1),
-                            amount = cursor.getDouble(2),
+                            amount = processedAmount,
                             date = cursor.getLong(3),
-                            isDebt = cursor.getInt(4),
+                            isDebt = processedIsDebt,
                             note = if (cursor.isNull(5)) null else cursor.getString(5)
                         )
                     )
@@ -625,7 +633,9 @@ object SqliteBackupHelper {
         context: Context,
         uri: Uri,
         merge: Boolean = false,
-        restoreSettings: Boolean = true
+        restoreSettings: Boolean = true,
+        invertDebtPayment: Boolean = false,
+        swapDirection: Boolean = false
     ): Boolean = withContext(Dispatchers.IO) {
         val tempFile = File(context.cacheDir, "temp_restore_${System.currentTimeMillis()}.sqlite")
         try {
@@ -635,7 +645,14 @@ object SqliteBackupHelper {
                 }
             } ?: return@withContext false
 
-            val success = restoreFromSqliteFile(context, tempFile, merge = merge, restoreSettings = restoreSettings)
+            val success = restoreFromSqliteFile(
+                context = context,
+                sqliteFile = tempFile,
+                merge = merge,
+                restoreSettings = restoreSettings,
+                invertDebtPayment = invertDebtPayment,
+                swapDirection = swapDirection
+            )
             tempFile.delete()
             success
         } catch (e: Exception) {
@@ -649,8 +666,17 @@ object SqliteBackupHelper {
         context: Context,
         uri: Uri,
         merge: Boolean = false,
-        restoreSettings: Boolean = true
-    ): Boolean = restoreFromAnyUri(context, uri, merge, restoreSettings)
+        restoreSettings: Boolean = true,
+        invertDebtPayment: Boolean = false,
+        swapDirection: Boolean = false
+    ): Boolean = restoreFromAnyUri(
+        context = context,
+        uri = uri,
+        merge = merge,
+        restoreSettings = restoreSettings,
+        invertDebtPayment = invertDebtPayment,
+        swapDirection = swapDirection
+    )
 
     // JSON export for Google Drive cloud sync representation
     suspend fun exportToJsonString(context: Context): String = withContext(Dispatchers.IO) {

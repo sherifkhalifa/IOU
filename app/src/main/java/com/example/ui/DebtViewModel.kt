@@ -1577,10 +1577,21 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun restoreFromFile(file: File, merge: Boolean = false) {
+    fun restoreFromFile(
+        file: File,
+        merge: Boolean = false,
+        invertDebtPayment: Boolean = false,
+        swapDirection: Boolean = false
+    ) {
         viewModelScope.launch {
             try {
-                val success = SqliteBackupHelper.restoreFromSqliteFile(getApplication(), file, merge = merge)
+                val success = SqliteBackupHelper.restoreFromSqliteFile(
+                    context = getApplication(),
+                    sqliteFile = file,
+                    merge = merge,
+                    invertDebtPayment = invertDebtPayment,
+                    swapDirection = swapDirection
+                )
                 if (success) {
                     refreshBackups()
                     snackbarMessage.value = if (merge) "Merged database successfully" else "Restored database successfully"
@@ -1593,10 +1604,21 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun restoreFromUri(uri: Uri, merge: Boolean = false) {
+    fun restoreFromUri(
+        uri: Uri,
+        merge: Boolean = false,
+        invertDebtPayment: Boolean = false,
+        swapDirection: Boolean = false
+    ) {
         viewModelScope.launch {
             try {
-                val success = SqliteBackupHelper.restoreFromUri(getApplication(), uri, merge = merge)
+                val success = SqliteBackupHelper.restoreFromUri(
+                    context = getApplication(),
+                    uri = uri,
+                    merge = merge,
+                    invertDebtPayment = invertDebtPayment,
+                    swapDirection = swapDirection
+                )
                 if (success) {
                     refreshBackups()
                     snackbarMessage.value = if (merge) "Merged database successfully" else "Restored database successfully"
@@ -1605,6 +1627,32 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Error restoring from file: ${e.message}"
+            }
+        }
+    }
+
+    fun invertAllDebtsAndPayments(onComplete: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            try {
+                repository.invertAllDebtsAndPayments()
+                refreshBackups()
+                snackbarMessage.value = "Debts and payments swapped successfully"
+                onComplete?.invoke()
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error swapping debts/payments: ${e.message}"
+            }
+        }
+    }
+
+    fun swapTheyOweAndIOwe(onComplete: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            try {
+                repository.swapTheyOweAndIOwe()
+                refreshBackups()
+                snackbarMessage.value = "Direction swapped (They Owe ↔ I Owe)"
+                onComplete?.invoke()
+            } catch (e: Exception) {
+                snackbarMessage.value = "Error swapping directions: ${e.message}"
             }
         }
     }
@@ -1627,12 +1675,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun restoreFromGoogleDriveDirect(item: CloudBackupItem, merge: Boolean = false) {
+    fun restoreFromGoogleDriveDirect(
+        item: CloudBackupItem,
+        merge: Boolean = false,
+        invertDebtPayment: Boolean = false,
+        swapDirection: Boolean = false
+    ) {
         viewModelScope.launch {
             try {
                 val backupFile = File(SqliteBackupHelper.getBackupDirectory(getApplication()), item.id)
                 if (backupFile.exists()) {
-                    val success = SqliteBackupHelper.restoreFromSqliteFile(getApplication(), backupFile, merge = merge)
+                    val success = SqliteBackupHelper.restoreFromSqliteFile(
+                        context = getApplication(),
+                        sqliteFile = backupFile,
+                        merge = merge,
+                        invertDebtPayment = invertDebtPayment,
+                        swapDirection = swapDirection
+                    )
                     if (success) {
                         refreshBackups()
                         snackbarMessage.value = if (merge) "Merged cloud backup successfully" else "Restored cloud backup successfully"

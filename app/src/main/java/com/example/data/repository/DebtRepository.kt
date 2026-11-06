@@ -305,6 +305,20 @@ class DebtRepository(
         triggerAutoBackup()
     }
 
+    suspend fun invertAllDebtsAndPayments() = withContext(Dispatchers.IO) {
+        val all = debtPaybackDao.getAllItems()
+        val inverted = all.map { it.copy(isDebt = if (it.isDebt == 1) 0 else 1) }
+        debtPaybackDao.updateAll(inverted)
+        triggerAutoBackup()
+    }
+
+    suspend fun swapTheyOweAndIOwe() = withContext(Dispatchers.IO) {
+        val all = debtPaybackDao.getAllItems()
+        val inverted = all.map { it.copy(amount = -it.amount) }
+        debtPaybackDao.updateAll(inverted)
+        triggerAutoBackup()
+    }
+
     suspend fun getDebtById(id: Long): DebtPaybackEntity? = withContext(Dispatchers.IO) {
         debtPaybackDao.getItemById(id)
     }

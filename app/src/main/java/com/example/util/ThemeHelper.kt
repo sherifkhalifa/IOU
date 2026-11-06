@@ -338,5 +338,36 @@ object ThemeHelper {
         }
         editor.apply()
     }
+
+    // --- Late Customer Days (e.g. 30 days) ---
+    private const val KEY_LATE_CUSTOMER_DAYS = "late_customer_days"
+
+    fun getLateCustomerDays(context: Context): Int {
+        return getPrefs(context).getInt(KEY_LATE_CUSTOMER_DAYS, 30)
+    }
+
+    fun setLateCustomerDays(context: Context, days: Int) {
+        getPrefs(context).edit().putInt(KEY_LATE_CUSTOMER_DAYS, days).apply()
+    }
+
+    // --- PDF Format Settings ---
+    private const val KEY_PDF_INCLUDE_BALANCE = "pdf_include_balance"
+    private const val KEY_PDF_INCLUDE_HEADER_FOOTER = "pdf_include_header_footer"
+
+    fun isPdfIncludeBalance(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_PDF_INCLUDE_BALANCE, true)
+    }
+
+    fun setPdfIncludeBalance(context: Context, include: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_PDF_INCLUDE_BALANCE, include).apply()
+    }
+
+    fun isPdfIncludeHeaderFooter(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_PDF_INCLUDE_HEADER_FOOTER, true)
+    }
+
+    fun setPdfIncludeHeaderFooter(context: Context, include: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_PDF_INCLUDE_HEADER_FOOTER, include).apply()
+    }
 }
 

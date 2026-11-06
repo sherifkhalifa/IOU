@@ -35,6 +35,9 @@ interface DebtPaybackDao {
     @Update
     suspend fun update(item: DebtPaybackEntity)
 
+    @Update
+    suspend fun updateAll(items: List<DebtPaybackEntity>)
+
     @Query("UPDATE debt_payback SET is_pinned = :isPinned WHERE id = :id")
     suspend fun setPinned(id: Long, isPinned: Boolean)
 

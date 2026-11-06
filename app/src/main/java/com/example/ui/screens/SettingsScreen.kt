@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
@@ -41,18 +43,25 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tab
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -107,9 +116,7 @@ import com.example.util.WebDavSyncHelper
 import com.example.util.str
 import kotlinx.coroutines.launch
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 private fun getFileNameFromUri(context: Context, uri: Uri): String {
     var result: String? = null
@@ -156,7 +163,6 @@ private fun openBackupFolderWithFileManager(context: Context) {
             "com.coloros.filemanager"
         )
 
-        // Check if user has one of the known file managers installed (e.g. MiXplorer)
         for (pkg in knownPackages) {
             try {
                 pm.getPackageInfo(pkg, 0)
@@ -170,7 +176,7 @@ private fun openBackupFolderWithFileManager(context: Context) {
             } catch (_: Exception) {}
         }
 
-        // Generic intent with resource/folder to let the user pick ANY installed file manager
+        // Generic intent with resource/folder
         val folderIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(fileUri, "resource/folder")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -195,44 +201,75 @@ private fun openBackupFolderWithFileManager(context: Context) {
             return
         }
 
-        // Fallback: Documents provider / SAF intent
+        // Fallback: Documents provider SAF intent
         val relativeSubPath = if (backupDir.absolutePath.contains("Download")) "Download%2FIOU_Backups" else "Documents%2FIOU_Backups"
         val contentUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3A$relativeSubPath")
-        val contentIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(contentUri, "*/*")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val safIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(contentUri, "vnd.android.document/directory")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(contentIntent, "Open Backup Folder")
-        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(safIntent)
+    } catch (_: Exception) {
+        Toast.makeText(context, "Backup folder: Documents/IOU_Backups", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun shareApp(context: Context) {
+    try {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "IOU Ledger")
+            putExtra(Intent.EXTRA_TEXT, "Manage debts, receivables, and loans offline with secure backups using IOU Ledger.")
+        }
+        val chooser = Intent.createChooser(sendIntent, "Share IOU Ledger")
         context.startActivity(chooser)
-    } catch (e: Exception) {
-        Toast.makeText(context, "Cannot open file manager: ${e.message}", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {}
+}
+
+@Composable
+fun SettingsCategoryHeader(title: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp, bottom = 4.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 15.sp
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), thickness = 1.dp)
     }
 }
 
 @Composable
-private fun SettingsSectionHeader(
+fun SettingsItemRow(
     icon: ImageVector,
-    iconTint: Color,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     title: String,
-    badgeText: String? = null,
-    badgeColor: Color? = null,
-    badgeTextColor: Color? = null,
-    trailingContent: (@Composable () -> Unit)? = null
+    subtitle: String,
+    trailingContent: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit
 ) {
-    Row(
+    Surface(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        color = Color.Transparent,
+        shape = RoundedCornerShape(10.dp)
     ) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(iconTint.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -243,33 +280,35 @@ private fun SettingsSectionHeader(
                     modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                if (badgeText != null && badgeColor != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = badgeColor.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeTextColor ?: badgeColor
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 16.sp
+                )
             }
-        }
-        if (trailingContent != null) {
-            trailingContent()
+            Spacer(modifier = Modifier.width(8.dp))
+            if (trailingContent != null) {
+                trailingContent()
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }
@@ -278,7 +317,8 @@ private fun SettingsSectionHeader(
 @Composable
 fun SettingsScreen(
     viewModel: DebtViewModel,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onNavigateToRecycleBin: (() -> Unit)? = null
 ) {
     BackHandler { onNavigateBack() }
 
@@ -293,21 +333,22 @@ fun SettingsScreen(
     val currentBackupFolderDisplay by viewModel.currentBackupFolderDisplay.collectAsState()
     val maxRetainedBackups by viewModel.maxRetainedBackups.collectAsState()
     val showBalanceSummary by viewModel.showBalanceSummary.collectAsState()
+    val swipeActionsEnabled by viewModel.swipeActionsEnabled.collectAsState()
     val currentThemeOption by viewModel.themeOption.collectAsState()
     val currentViewMode by viewModel.viewMode.collectAsState()
     val appLanguage by viewModel.appLanguage.collectAsState()
     val currentDateFormat by viewModel.dateFormat.collectAsState()
-    val isSyncOver24Hours by viewModel.isSyncOver24Hours.collectAsState()
-    val swipeActionsEnabled by viewModel.swipeActionsEnabled.collectAsState()
+    val defaultStartTab by viewModel.defaultStartTab.collectAsState()
+    val currentFolderPosition by viewModel.folderPosition.collectAsState()
 
-    // State toggles
+    var lateCustomerDays by remember { mutableStateOf(ThemeHelper.getLateCustomerDays(context)) }
+    var pdfIncludeBalance by remember { mutableStateOf(ThemeHelper.isPdfIncludeBalance(context)) }
+    var pdfIncludeHeaderFooter by remember { mutableStateOf(ThemeHelper.isPdfIncludeHeaderFooter(context)) }
+
     var darkModeSetting by remember { mutableStateOf(ThemeHelper.getDarkMode(context)) }
     var isAppLockEnabled by remember { mutableStateOf(ThemeHelper.isAppLockEnabled(context)) }
     var isBiometricEnabled by remember { mutableStateOf(ThemeHelper.isBiometricEnabled(context)) }
-    var syncFrequency by remember { mutableStateOf(ThemeHelper.getSyncFrequency(context)) }
-    var includeSettingsInBackup by remember { mutableStateOf(ThemeHelper.isIncludeSettingsInBackup(context)) }
 
-    // WebDAV State
     var webDavEnabled by remember { mutableStateOf(WebDavSyncHelper.isWebDavEnabled(context)) }
     var webDavUrl by remember { mutableStateOf(WebDavSyncHelper.getServerUrl(context)) }
     var webDavUser by remember { mutableStateOf(WebDavSyncHelper.getUsername(context)) }
@@ -316,19 +357,32 @@ fun SettingsScreen(
     var webDavPassVisible by remember { mutableStateOf(false) }
     var isTestingWebDav by remember { mutableStateOf(false) }
 
-    // Dialog states
-    var showCurrencyDialog by remember { mutableStateOf(false) }
-    var showDateFormatDialog by remember { mutableStateOf(false) }
-    var showPinSetupDialog by remember { mutableStateOf(false) }
-    var showBackupFileManagerDialog by remember { mutableStateOf(false) }
-    var showChangeFolderDialog by remember { mutableStateOf(false) }
+    var syncFrequency by remember { mutableStateOf(ThemeHelper.getSyncFrequency(context)) }
+    var includeSettingsInBackup by remember { mutableStateOf(ThemeHelper.isIncludeSettingsInBackup(context)) }
 
+    // Dialog Visibility States
+    var showPdfFormatDialog by remember { mutableStateOf(false) }
+    var showCurrencyDialog by remember { mutableStateOf(false) }
+    var showLateCustomerDialog by remember { mutableStateOf(false) }
+    var showBackupRestoreDialog by remember { mutableStateOf(false) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showContactViewDialog by remember { mutableStateOf(false) }
+    var showDefaultStartTabDialog by remember { mutableStateOf(false) }
+    var showDisplayGesturesDialog by remember { mutableStateOf(false) }
+    var showSecurityDialog by remember { mutableStateOf(false) }
+    var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showWebDavDialog by remember { mutableStateOf(false) }
+    var showInvertDebtsDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showChangeFolderDialog by remember { mutableStateOf(false) }
+    var isBackingUpNow by remember { mutableStateOf(false) }
+
+    // Restore state
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreCloudItem by remember { mutableStateOf<CloudBackupItem?>(null) }
-    var isBackingUpNow by remember { mutableStateOf(false) }
 
-    // System File Pickers
     val restoreAnyFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -348,7 +402,7 @@ fun SettingsScreen(
     fun launchFilePicker() {
         try {
             restoreAnyFileLauncher.launch(arrayOf("*/*"))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             try {
                 getContentLauncher.launch("*/*")
             } catch (e2: Exception) {
@@ -358,7 +412,6 @@ fun SettingsScreen(
     }
 
     val buttonCornerShape = RoundedCornerShape(12.dp)
-    val cardCornerShape = RoundedCornerShape(18.dp)
 
     Scaffold(
         topBar = {
@@ -382,37 +435,328 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // ==========================================
-            // 1. LOCAL STORAGE BACKUP (PRIMARY)
+            // 1. GENERAL SETTINGS
             // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    SettingsSectionHeader(
-                        icon = Icons.Default.Backup,
-                        iconTint = Color(0xFF0D9488),
-                        title = str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"),
-                        badgeText = str("Local Primary", "محلي أساسي", "Primaire local", "Primario local", "Primär lokal"),
-                        badgeColor = Color(0xFF0D9488)
+            SettingsCategoryHeader(title = str("General Settings", "الإعدادات العامة", "Paramètres généraux", "Ajustes generales", "Allgemeine Einstellungen"))
+
+            SettingsItemRow(
+                icon = Icons.Default.Description,
+                iconTint = Color(0xFF0284C7),
+                title = str("PDF Format", "تنسيق PDF", "Format PDF", "Formato PDF", "PDF-Format"),
+                subtitle = str("Customize PDF header & footer, include balance in PDF", "تخصيص ترويسة وتذييل ملف PDF وتضمين الرصيد", "Personnaliser en-tête et pied de page PDF", "Personalizar encabezado y pie de PDF", "PDF-Kopf- und Fußzeile anpassen"),
+                onClick = { showPdfFormatDialog = true }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.Payments,
+                iconTint = Color(0xFF0D9488),
+                title = IouStrings.defaultCurrency(),
+                subtitle = "Currency - ${currency.code} (${currency.symbol})",
+                onClick = { showCurrencyDialog = true }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.AccessTime,
+                iconTint = Color(0xFFEA580C),
+                title = str("Late customer after", "العميل المتأخر بعد", "Client en retard après", "Cliente moroso tras", "Überfällig nach"),
+                subtitle = if (lateCustomerDays > 0) "$lateCustomerDays days" else "Disabled",
+                onClick = { showLateCustomerDialog = true }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.CloudDone,
+                iconTint = Color(0xFF16A34A),
+                title = str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"),
+                subtitle = str("Local & Cloud Backup", "نسخ احتياطي محلي وسحابي", "Sauvegarde locale et cloud", "Copia local y nube", "Lokales & Cloud-Backup"),
+                onClick = { showBackupRestoreDialog = true }
+            )
+
+            // ==========================================
+            // 2. DISPLAY
+            // ==========================================
+            SettingsCategoryHeader(title = str("Display", "العرض والمظهر", "Affichage", "Pantalla", "Anzeige"))
+
+            SettingsItemRow(
+                icon = Icons.Default.Palette,
+                iconTint = currentThemeOption.primaryColor,
+                title = str("Theme", "المظهر واللون", "Thème", "Tema", "Design"),
+                subtitle = "${currentThemeOption.name} • ${if (darkModeSetting == "DARK") "Dark" else if (darkModeSetting == "SYSTEM") "System" else "Light"}",
+                onClick = { showThemeDialog = true }
+            )
+
+            val currentLangObj = IouStrings.SUPPORTED_LANGUAGES.find { it.code == appLanguage }
+            SettingsItemRow(
+                icon = Icons.Default.Language,
+                iconTint = Color(0xFF6366F1),
+                title = IouStrings.languageAndDirection(),
+                subtitle = currentLangObj?.displayName ?: "English",
+                onClick = { showLanguageDialog = true }
+            )
+
+            val viewModeLabel = when (currentViewMode) {
+                ThemeHelper.VIEW_MODE_LIST -> "List View"
+                ThemeHelper.VIEW_MODE_SQUARE -> "Square Grid"
+                else -> "Dialer Modern"
+            }
+            SettingsItemRow(
+                icon = Icons.Default.ViewList,
+                iconTint = Color(0xFF8B5CF6),
+                title = str("Default Contact View", "طريقة العرض الافتراضية", "Vue des contacts par défaut", "Vista de contactos", "Kontaktansicht"),
+                subtitle = viewModeLabel,
+                onClick = { showContactViewDialog = true }
+            )
+
+            val startTabLabel = when (defaultStartTab) {
+                1 -> IouStrings.favoritesTab()
+                2 -> IouStrings.debtsTab()
+                else -> "People"
+            }
+            SettingsItemRow(
+                icon = Icons.Default.Tab,
+                iconTint = Color(0xFFEC4899),
+                title = IouStrings.defaultStartTabLabel(),
+                subtitle = startTabLabel,
+                onClick = { showDefaultStartTabDialog = true }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.Tune,
+                iconTint = Color(0xFF14B8A6),
+                title = str("Display & Gestures", "التفضيلات والحركات", "Affichage & Gestes", "Visualización y Gestos", "Anzeige & Gesten"),
+                subtitle = str("Swipe actions, balance card, folder order", "السحب السريع، بطاقة الرصيد، ترتيب المجلدات", "Glisser, solde, ordre des dossiers", "Deslizar, saldo, orden carpetas", "Wischaktionen, Saldo, Ordner"),
+                onClick = { showDisplayGesturesDialog = true }
+            )
+
+            // ==========================================
+            // 3. SECURITY & APP LOCK
+            // ==========================================
+            SettingsCategoryHeader(title = str("Security & App Lock", "الأمان وقفل التطبيق", "Sécurité & Verrouillage", "Seguridad y Bloqueo", "Sicherheit & Sperre"))
+
+            SettingsItemRow(
+                icon = Icons.Default.Security,
+                iconTint = Color(0xFF0284C7),
+                title = str("App Lock & PIN", "قفل التطبيق برمز PIN", "Code PIN de l'application", "Bloqueo por PIN", "App-Sperre & PIN"),
+                subtitle = if (isAppLockEnabled) str("PIN Protected • Biometric active", "محمي برمز PIN • البصمة مفعلة", "Protégé par code PIN", "Protegido por PIN", "PIN-geschützt") else str("Disabled", "معطل", "Désactivé", "Desactivado", "Deaktiviert"),
+                onClick = { showSecurityDialog = true }
+            )
+
+            // ==========================================
+            // 4. CLOUD SYNC (NO "OPTIONAL" BADGE)
+            // ==========================================
+            SettingsCategoryHeader(title = str("Cloud Sync", "المزامنة السحابية", "Synchronisation Cloud", "Sincronización Nube", "Cloud-Synchronisation"))
+
+            SettingsItemRow(
+                icon = Icons.Default.CloudUpload,
+                iconTint = Color(0xFF2563EB),
+                title = str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Sync"),
+                subtitle = if (webDavEnabled) "Enabled • ${if (webDavUrl.isNotBlank()) webDavUrl else "Configured"}" else str("Sync database with remote Nextcloud/WebDAV", "مزامنة قاعدة البيانات مع خادم سحابي", "Synchroniser avec un serveur distant", "Sincronizar con servidor remoto", "Mit Remoteserver synchronisieren"),
+                onClick = { showWebDavDialog = true }
+            )
+
+            // ==========================================
+            // 5. DATA MANAGEMENT & TOOLS
+            // ==========================================
+            SettingsCategoryHeader(title = str("Data Management & Tools", "إدارة البيانات والأدوات", "Gestion des données & Outils", "Gestión de datos y Herramientas", "Datenverwaltung & Werkzeuge"))
+
+            SettingsItemRow(
+                icon = Icons.Default.Delete,
+                iconTint = Color(0xFFDC2626),
+                title = str("Recycle Bin", "سلة المحذوفات", "Corbeille", "Papelera de reciclaje", "Papierkorb"),
+                subtitle = str("View and restore deleted contacts or debts", "استعراض واسترجاع جهات الاتصال أو المعاملات المحذوفة", "Voir et restaurer les éléments supprimés", "Ver y restaurar elementos eliminados", "Gelöschte Einträge wiederherstellen"),
+                onClick = {
+                    if (onNavigateToRecycleBin != null) {
+                        onNavigateToRecycleBin()
+                    } else {
+                        Toast.makeText(context, "Open Recycle Bin from menu", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.SwapVert,
+                iconTint = Color(0xFF7C3AED),
+                title = str("Invert Debts & Payments", "عكس الديون والمدفوعات", "Inverser dettes et paiements", "Invertir deudas y pagos", "Schulden & Zahlungen umkehren"),
+                subtitle = str("Fix reversed records from imported external backups", "تصحيح المعاملات المعكوسة عند الاستيراد من تطبيقات أخرى", "Corriger les sauvegardes externes inversées", "Corregir registros invertidos de copias externas", "Umgekehrte Datensätze aus Backups korrigieren"),
+                onClick = { showInvertDebtsDialog = true }
+            )
+
+            // ==========================================
+            // 6. SUPPORT US
+            // ==========================================
+            SettingsCategoryHeader(title = str("Support Us", "الدعم والمعلومات", "Soutien & Infos", "Soporte e Información", "Unterstützung & Info"))
+
+            SettingsItemRow(
+                icon = Icons.Default.Share,
+                iconTint = Color(0xFF0D9488),
+                title = str("Share App", "مشاركة التطبيق", "Partager l'application", "Compartir aplicación", "App teilen"),
+                subtitle = str("Share this app with friends", "شارك هذا التطبيق مع الأصدقاء والمعارف", "Partagez cette application avec vos proches", "Comparte esta app con amigos", "Teilen Sie diese App mit Freunden"),
+                onClick = { shareApp(context) }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.Info,
+                iconTint = currentThemeOption.primaryColor,
+                title = str("About IOU Ledger", "حول تطبيق دفتر الحسابات", "À propos d'IOU Ledger", "Acerca de IOU Ledger", "Über IOU Ledger"),
+                subtitle = "v1.0 • Native Android • Safe Backups",
+                onClick = { showAboutDialog = true }
+            )
+
+            Spacer(modifier = Modifier.height(28.dp))
+        }
+    }
+
+    // =========================================================================
+    // DIALOGS & PANELS (RETAINING 100% OF EXISTING CAPABILITIES & LOGIC)
+    // =========================================================================
+
+    // 1. PDF Format Dialog
+    if (showPdfFormatDialog) {
+        AlertDialog(
+            onDismissRequest = { showPdfFormatDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color(0xFF0284C7))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("PDF Statement Format", "تنسيق كشف الحساب PDF", "Format d'état PDF", "Formato PDF", "PDF-Format"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = str("Customize statements exported as PDF files:", "تخصيص شكل ومحتوى كشوف الحسابات المصدرة بصيغة PDF:", "Personnalisez les relevés PDF:", "Personaliza los extractos PDF:", "Passen Sie PDF-Kontoauszüge an:"),
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str("Include Balance Summary", "تضمين ملخص الرصيد في الأعلى", "Inclure le solde", "Incluir saldo", "Saldo einschließen"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                            Text(str("Shows total debt, paid, and net balance box", "إظهار مربع إجمالي المطلوب والمدفوع والصافي", "Affiche le récapitulatif du solde", "Muestra resumen de saldo", "Zeigt Saldobox an"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = pdfIncludeBalance,
+                            onCheckedChange = {
+                                pdfIncludeBalance = it
+                                ThemeHelper.setPdfIncludeBalance(context, it)
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str("Include Header & Footer", "تضمين الترويسة والتذييل", "Inclure en-tête et pied de page", "Incluir encabezado y pie", "Kopf- & Fußzeile"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                            Text(str("Shows statement date, contact phone, and page numbers", "إظهار تاريخ الاستخراج ورقم الهاتف والترقيم", "Affiche date et numéro", "Muestra fecha y teléfono", "Zeigt Datum & Telefon"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = pdfIncludeHeaderFooter,
+                            onCheckedChange = {
+                                pdfIncludeHeaderFooter = it
+                                ThemeHelper.setPdfIncludeHeaderFooter(context, it)
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showPdfFormatDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Done", "تم", "Terminé", "Listo", "Fertig"))
+                }
+            }
+        )
+    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+    // 2. Late Customer Dialog
+    if (showLateCustomerDialog) {
+        val daysOptions = listOf(15, 30, 45, 60, 90, 0)
+        AlertDialog(
+            onDismissRequest = { showLateCustomerDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.AccessTime, contentDescription = null, tint = Color(0xFFEA580C))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Late customer after", "العميل المتأخر بعد", "Client en retard après", "Cliente moroso tras", "Überfällig nach"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = str("Highlight unpaid transactions after the specified duration:", "تمييز المعاملات غير المسددة بعلامة تنبيه بعد مرور هذه الفترة:", "Alerter après cette durée d'impayé:", "Alertar tras este tiempo impagado:", "Warnung nach dieser Frist:"),
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    daysOptions.forEach { days ->
+                        val isSelected = lateCustomerDays == days
+                        val label = if (days > 0) "$days days" else str("Never (Disabled)", "تعطيل التنبيه", "Désactivé", "Desactivado", "Deaktiviert")
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(buttonCornerShape)
+                                .clickable {
+                                    lateCustomerDays = days
+                                    ThemeHelper.setLateCustomerDays(context, days)
+                                    showLateCustomerDialog = false
+                                },
+                            shape = buttonCornerShape,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = isSelected, onClick = {
+                                    lateCustomerDays = days
+                                    ThemeHelper.setLateCustomerDays(context, days)
+                                    showLateCustomerDialog = false
+                                })
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showLateCustomerDialog = false }) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // 3. Backup & Restore Dialog
+    if (showBackupRestoreDialog) {
+        AlertDialog(
+            onDismissRequest = { showBackupRestoreDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF0D9488))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Text(
                         text = str(
                             "Full SQLite database snapshots saved on your device. Easily create new backups, or browse and restore existing files anytime.",
                             "نسخ كاملة من قاعدة البيانات تحفظ بأمان على جهازك. يمكنك أخذ نسخة الآن أو استعراض واسترجاع أي ملف احتياطي في أي وقت.",
-                            "Sauvegardes complètes SQLite enregistrées sur votre appareil. Créez, parcourez et restaurez vos fichiers facilement.",
-                            "Copias SQLite completas guardadas en tu dispositivo. Crea, busca y restaura archivos cuando quieras.",
-                            "Vollständige SQLite-Backups auf Ihrem Gerät. Backups erstellen, durchsuchen und jederzeit wiederherstellen."
+                            "Sauvegardes complètes SQLite enregistrées sur votre appareil.",
+                            "Copias SQLite completas guardadas en tu dispositivo.",
+                            "Vollständige SQLite-Backups auf Ihrem Gerät."
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -420,7 +764,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // PRIMARY ACTIONS: BACKUP NOW + BROWSE & RESTORE (CLEAN & COMPLETE LABELS)
+                    // ACTION 1: BACKUP NOW
                     Button(
                         onClick = {
                             if (!isBackingUpNow) {
@@ -459,6 +803,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    // ACTION 2: BROWSE FILE TO RESTORE
                     Button(
                         onClick = { launchFilePicker() },
                         modifier = Modifier
@@ -470,7 +815,7 @@ fun SettingsScreen(
                         Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            str("Browse File to Restore", "استعراض ملف واسترجاعه", "Parcourir un fichier à restaurer", "Buscar archivo para restaurar", "Datei zum Wiederherstellen durchsuchen"),
+                            str("Browse File to Restore", "استعراض ملف واسترجاعه", "Parcourir un fichier à restaurer", "Buscar archivo para restaurar", "Datei durchsuchen"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -478,13 +823,13 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Location & Folder Management Card
+                    // Current Folder Box
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -494,35 +839,31 @@ fun SettingsScreen(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = { showChangeFolderDialog = true },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
                                     shape = buttonCornerShape
                                 ) {
-                                    Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(str("Change Folder", "تغيير المجلد", "Changer dossier", "Cambiar carpeta", "Ordner ändern"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(str("Change", "تغيير", "Changer", "Cambiar", "Ändern"), fontSize = 12.sp)
                                 }
 
                                 Button(
                                     onClick = { openBackupFolderWithFileManager(context) },
-                                    modifier = Modifier
-                                        .weight(1.2f)
-                                        .height(42.dp),
+                                    modifier = Modifier.weight(1.2f).height(40.dp),
                                     shape = buttonCornerShape,
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                                 ) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(str("Open Backup Folder", "فتح مجلد النسخ", "Ouvrir dossier", "Abrir carpeta", "Ordner öffnen"), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(str("Open Folder", "فتح المجلد", "Ouvrir", "Abrir", "Öffnen"), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -530,44 +871,7 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Backup Status Bar
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Backup, contentDescription = null, tint = Color(0xFF0D9488), modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "${str("Last Local", "آخر نسخ محلي", "Dernière locale", "Última local", "Letztes lokales")}: $lastLocalBackupTime",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.CloudDone, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "${str("Cloud", "سحابي", "Cloud", "Nube", "Cloud")}: $lastWebDavSyncTime",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Retention Limit: Maximum Backups
+                    // Retention Limit
                     Text(IouStrings.maxRetainedBackups(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
                     FlowRow(
@@ -622,120 +926,65 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Include Settings in Backup
-                    Surface(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = includeSettingsInBackup,
-                                onCheckedChange = { checked ->
-                                    includeSettingsInBackup = checked
-                                    ThemeHelper.setIncludeSettingsInBackup(context, checked)
-                                }
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column {
-                                Text(str("Include App Settings in Backup", "تضمين إعدادات التطبيق في النسخ", "Inclure les paramètres dans la sauvegarde", "Incluir ajustes en la copia", "App-Einstellungen in Sicherung einschließen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text(str("Backs up themes, currency, view styles & preferences alongside debts.", "يحفظ المظهر، العملة، شكل القوائم والتفضيلات مع المعاملات.", "Sauvegarde les thèmes, devises, styles d'affichage et préférences.", "Guarda temas, moneda, estilos de vista y preferencias.", "Sichert Designs, Währung, Ansichten und Einstellungen."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Checkbox(
+                            checked = includeSettingsInBackup,
+                            onCheckedChange = { checked ->
+                                includeSettingsInBackup = checked
+                                ThemeHelper.setIncludeSettingsInBackup(context, checked)
                             }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(str("Include App Settings in Backup", "تضمين إعدادات التطبيق في النسخ", "Inclure les paramètres", "Incluir ajustes", "App-Einstellungen einschließen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(str("Backs up themes, currency, view styles & preferences.", "يحفظ المظهر، العملة، شكل القوائم والتفضيلات مع المعاملات.", "Sauvegarde les préférences.", "Guarda temas y preferencias.", "Sichert Designs und Einstellungen."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Retained Local Backups List Header
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${str("Recent Backups", "أحدث النسخ المحفوظة", "Sauvegardes récentes", "Copias recientes", "Aktuelle Sicherungen")} (${localBackups.size}/${if (maxRetainedBackups > 0) maxRetainedBackups.toString() else "∞"}):",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (localBackups.isNotEmpty()) {
-                            TextButton(
-                                onClick = { openBackupFolderWithFileManager(context) },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(str("Open Folder", "فتح المجلد", "Ouvrir dossier", "Abrir carpeta", "Ordner öffnen"), fontSize = 12.sp)
-                            }
-                        }
-                    }
-
+                    // Recent Backups List
+                    Text(
+                        text = "${str("Recent Backups", "أحدث النسخ المحفوظة", "Sauvegardes récentes", "Copias recientes", "Aktuelle Sicherungen")} (${localBackups.size}/${if (maxRetainedBackups > 0) maxRetainedBackups.toString() else "∞"}):",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
 
                     if (localBackups.isEmpty()) {
-                        Text(
-                            text = str("No local backup files created yet. Tap 'Backup Now' above.", "لم يتم إنشاء أي نسخ احتياطية محلية بعد. اضغط 'نسخ احتياطي الآن' أعلاه.", "Aucune sauvegarde locale créée. Appuyez sur 'Sauvegarder'.", "No se han creado copias de seguridad. Pulsa 'Hacer copia'.", "Noch keine Backups erstellt. Tippen Sie oben auf 'Jetzt sichern'."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(str("No local backups created yet.", "لم يتم إنشاء نسخ بعد.", "Aucune sauvegarde.", "Sin copias.", "Keine Backups."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         localBackups.take(4).forEach { backup ->
                             Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                             ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = backup.formattedDate,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp
-                                        )
-                                        Text(
-                                            text = "${backup.sizeBytes / 1024} KB • ${backup.name}",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Text(backup.formattedDate, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                        Text("${backup.sizeBytes / 1024} KB • ${backup.name}", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        IconButton(
-                                            onClick = {
-                                                SqliteBackupHelper.shareBackupFile(context, backup.file)
-                                            },
-                                            modifier = Modifier.size(36.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Share,
-                                                contentDescription = "Share Backup",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = { SqliteBackupHelper.shareBackupFile(context, backup.file) }, modifier = Modifier.size(34.dp)) {
+                                            Icon(Icons.Default.Share, contentDescription = "Share", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                         }
-
                                         OutlinedButton(
                                             onClick = { pendingRestoreFile = backup.file },
                                             shape = buttonCornerShape,
-                                            modifier = Modifier.height(34.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                            modifier = Modifier.height(32.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                         ) {
-                                            Icon(imageVector = Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(str("Restore", "استرجاع", "Restaurer", "Restaurar", "Restore"), fontSize = 11.5.sp)
+                                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(13.dp))
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text(str("Restore", "استرجاع", "Restaurer", "Restaurar", "Restore"), fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -743,262 +992,33 @@ fun SettingsScreen(
                         }
                     }
                 }
-            }
-
-            // ==========================================
-            // 2. CLOUD BACKUP (WEBDAV SYNC - OPTIONAL)
-            // (Arranged right after local backup per request)
-            // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    SettingsSectionHeader(
-                        icon = Icons.Default.CloudUpload,
-                        iconTint = Color(0xFF2563EB),
-                        title = str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Cloud-Sync"),
-                        badgeText = str("Optional", "اختياري", "Facultatif", "Opcional", "Optional"),
-                        badgeColor = Color(0xFF2563EB),
-                        trailingContent = {
-                            Switch(
-                                checked = webDavEnabled,
-                                onCheckedChange = { enabled ->
-                                    webDavEnabled = enabled
-                                    WebDavSyncHelper.setWebDavEnabled(context, enabled)
-                                    if (enabled) {
-                                        WebDavSyncHelper.setServerUrl(context, webDavUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser)
-                                        WebDavSyncHelper.setPassword(context, webDavPass)
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
-                                    }
-                                    val msg = if (enabled) {
-                                        IouStrings.get(appLanguage, "WebDAV sync enabled", "تم تفعيل مزامنة WebDAV", "Synchronisation WebDAV activée", "Sincronización WebDAV activada", "WebDAV-Sync aktiviert")
-                                    } else {
-                                        IouStrings.get(appLanguage, "WebDAV sync disabled", "تم تعطيل مزامنة WebDAV", "Synchronisation WebDAV désactivée", "Sincronización WebDAV desactivada", "WebDAV-Sync deaktiviert")
-                                    }
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = str(
-                            "Sync backups to Nextcloud, ownCloud, or any WebDAV server. Primary backup remains local and offline.",
-                            "مزامنة النسخ مع Nextcloud أو ownCloud أو أي خادم WebDAV. المزامنة الأساسية تظل محلية وآمنة على جهازك.",
-                            "Synchronisez les sauvegardes vers Nextcloud, ownCloud ou un hôte WebDAV. Désactivé par défaut.",
-                            "Sincroniza copias con Nextcloud, ownCloud o WebDAV. Desactivado por defecto.",
-                            "Backups mit Nextcloud, ownCloud oder WebDAV synchronisieren. Standardmäßig deaktiviert."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    AnimatedVisibility(visible = webDavEnabled) {
-                        Column(modifier = Modifier.padding(top = 14.dp)) {
-                            OutlinedTextField(
-                                value = webDavUrl,
-                                onValueChange = {
-                                    webDavUrl = it
-                                    WebDavSyncHelper.setServerUrl(context, it)
-                                },
-                                label = { Text(str("Server URL (Nextcloud / WebDAV)", "رابط الخادم (Nextcloud / WebDAV)", "URL du serveur", "URL del servidor", "Server-URL")) },
-                                placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/") },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = webDavUser,
-                                onValueChange = {
-                                    webDavUser = it
-                                    WebDavSyncHelper.setUsername(context, it)
-                                },
-                                label = { Text(str("Username", "اسم المستخدم", "Nom d'utilisateur", "Usuario", "Benutzername")) },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = webDavPass,
-                                onValueChange = {
-                                    webDavPass = it
-                                    WebDavSyncHelper.setPassword(context, it)
-                                },
-                                label = { Text(str("App Password / Token", "كلمة سر التطبيق / الرمز", "Mot de passe d'application", "Contraseña / Token", "App-Passwort / Token")) },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                visualTransformation = if (webDavPassVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                trailingIcon = {
-                                    IconButton(onClick = { webDavPassVisible = !webDavPassVisible }) {
-                                        Icon(
-                                            imageVector = if (webDavPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                            contentDescription = "Toggle password visibility"
-                                        )
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = webDavFolder,
-                                onValueChange = {
-                                    webDavFolder = it
-                                    WebDavSyncHelper.setRemoteFolder(context, it)
-                                },
-                                label = { Text(str("Remote Folder", "المجلد على الخادم", "Dossier distant", "Carpeta remota", "Remote-Ordner")) },
-                                placeholder = { Text("IOU_Backups") },
-                                singleLine = true,
-                                shape = buttonCornerShape,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Spacer(modifier = Modifier.height(14.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
-                                        webDavUrl = cleanUrl
-                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
-                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
-                                        isTestingWebDav = true
-                                        scope.launch {
-                                            val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass.trim(), webDavFolder.trim())
-                                            isTestingWebDav = false
-                                            res.onSuccess { msg ->
-                                                WebDavSyncHelper.setWebDavEnabled(context, true)
-                                                webDavEnabled = true
-                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
-                                            }.onFailure { err ->
-                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp),
-                                    shape = buttonCornerShape,
-                                    enabled = !isTestingWebDav
-                                ) {
-                                    Text(
-                                        if (isTestingWebDav) str("Testing...", "جارٍ الاختبار...", "Test...", "Probando...", "Testen...") else str("Test Connection", "اختبار الاتصال", "Tester connexion", "Probar conexión", "Testen"),
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                Button(
-                                    onClick = {
-                                        val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
-                                        webDavUrl = cleanUrl
-                                        WebDavSyncHelper.setWebDavEnabled(context, true)
-                                        WebDavSyncHelper.setServerUrl(context, cleanUrl)
-                                        WebDavSyncHelper.setUsername(context, webDavUser.trim())
-                                        WebDavSyncHelper.setPassword(context, webDavPass.trim())
-                                        WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
-                                        webDavEnabled = true
-                                        Toast.makeText(context, IouStrings.get(appLanguage, "Syncing to WebDAV...", "جارٍ المزامنة مع WebDAV...", "Synchronisation avec WebDAV...", "Sincronizando con WebDAV...", "Synchronisiere mit WebDAV..."), Toast.LENGTH_SHORT).show()
-                                        viewModel.syncWebDavNow { res ->
-                                            res.onSuccess { msg ->
-                                                Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
-                                            }.onFailure { err ->
-                                                Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp),
-                                    shape = buttonCornerShape,
-                                    enabled = !isSyncing,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                                ) {
-                                    if (isSyncing) {
-                                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(str("Syncing...", "جارٍ المزامنة...", "Synchronisation...", "Sincronizando...", "Synchronisieren..."), fontSize = 12.sp)
-                                    } else {
-                                        Icon(imageVector = Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(str("Sync Now", "مزامنة الآن", "Synchroniser", "Sincronizar", "Jetzt synchronisieren"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            var isPruningRetrograde by remember { mutableStateOf(false) }
-                            OutlinedButton(
-                                onClick = {
-                                    if (!isPruningRetrograde) {
-                                        isPruningRetrograde = true
-                                        viewModel.pruneBackupsRetroactive { localCount, remoteCount ->
-                                            isPruningRetrograde = false
-                                            Toast.makeText(context, "Retroactive cleanup complete: Deleted $localCount local, $remoteCount WebDAV old backup(s)", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp),
-                                shape = buttonCornerShape
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF2563EB))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isPruningRetrograde) "Cleaning old backups..." else "Clean Old Backups Retroactively",
-                                    fontSize = 12.sp,
-                                    color = Color(0xFF2563EB)
-                                )
-                            }
-                        }
-                    }
+            },
+            confirmButton = {
+                Button(onClick = { showBackupRestoreDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Close", "إغلاق", "Fermer", "Cerrar", "Schließen"))
                 }
             }
+        )
+    }
 
-            // ==========================================
-            // 3. THEMES & APPEARANCE
-            // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    SettingsSectionHeader(
-                        icon = Icons.Default.Palette,
-                        iconTint = currentThemeOption.primaryColor,
-                        title = str("Themes & Appearance", "المظهر والألوان", "Thèmes & Apparence", "Temas y Apariencia", "Designs & Erscheinungsbild")
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
+    // 4. Theme & Appearance Dialog
+    if (showThemeDialog) {
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Palette, contentDescription = null, tint = currentThemeOption.primaryColor)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Theme & Colors", "المظهر والألوان", "Thème & Couleurs", "Tema y Colores", "Design & Farben"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Text(IouStrings.appThemeColor(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Theme Color Swatches
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ThemeHelper.ALL_THEMES.forEach { theme ->
@@ -1022,32 +1042,20 @@ fun SettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = "Selected",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(20.dp))
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = theme.name.split(" ").first(),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
+                                Text(theme.name.split(" ").first(), fontSize = 11.sp, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal)
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     Text(str("Dark Mode", "الوضع الليلي", "Mode sombre", "Modo oscuro", "Dunkelmodus"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             "LIGHT" to str("Light", "فاتح", "Clair", "Claro", "Hell"),
                             "DARK" to str("Dark", "داكن", "Sombre", "Oscuro", "Dunkel"),
@@ -1064,172 +1072,203 @@ fun SettingsScreen(
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(str("Default Contact View", "طريقة العرض الافتراضية", "Vue par défaut", "Vista predeterminada", "Standard-Kontaktansicht"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = currentViewMode == ThemeHelper.VIEW_MODE_DIALER,
-                            onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_DIALER) },
-                            label = { Text(str("Dialer Modern", "حديث (هاتف)", "Moderne", "Moderno", "Modern"), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                        FilterChip(
-                            selected = currentViewMode == ThemeHelper.VIEW_MODE_LIST,
-                            onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_LIST) },
-                            label = { Text(str("List View", "قائمة", "Liste", "Lista", "Liste"), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                        FilterChip(
-                            selected = currentViewMode == ThemeHelper.VIEW_MODE_SQUARE,
-                            onClick = { viewModel.setViewMode(ThemeHelper.VIEW_MODE_SQUARE) },
-                            label = { Text(str("Square Grid", "شبكة مربعة", "Grille carrée", "Cuadrícula", "Gitter"), fontSize = 12.sp, maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                            shape = buttonCornerShape
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(IouStrings.defaultStartTabLabel(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    val defaultStartTab by viewModel.defaultStartTab.collectAsState()
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = defaultStartTab == 0,
-                            onClick = { viewModel.setDefaultStartTab(0) },
-                            label = { Text(str("People (Default)", "الناس (افتراضي)", "Personnes (Défaut)", "Personas (Por defecto)", "Personen (Standard)"), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                        FilterChip(
-                            selected = defaultStartTab == 1,
-                            onClick = { viewModel.setDefaultStartTab(1) },
-                            label = { Text(IouStrings.favoritesTab(), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                        FilterChip(
-                            selected = defaultStartTab == 2,
-                            onClick = { viewModel.setDefaultStartTab(2) },
-                            label = { Text(IouStrings.debtsTab(), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(str("Folder Position in List", "موضع المجلدات في القائمة", "Position des dossiers", "Posición de carpetas", "Ordnerposition"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    val currentFolderPosition by viewModel.folderPosition.collectAsState()
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = currentFolderPosition == ThemeHelper.FOLDER_POS_AFTER_PINNED,
-                            onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_AFTER_PINNED) },
-                            label = { Text(str("After Pinned", "بعد المثبت", "Après épinglés", "Tras fijados", "Nach Angehefteten"), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                        FilterChip(
-                            selected = currentFolderPosition == ThemeHelper.FOLDER_POS_VERY_TOP,
-                            onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_VERY_TOP) },
-                            label = { Text(str("At Very Top", "في أعلى القائمة", "Tout en haut", "En la parte superior", "Ganz oben"), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                        FilterChip(
-                            selected = currentFolderPosition == ThemeHelper.FOLDER_POS_MIXED,
-                            onClick = { viewModel.setFolderPosition(ThemeHelper.FOLDER_POS_MIXED) },
-                            label = { Text(str("Mixed", "مدمجة أبجدياً", "Mixte", "Mezclado", "Gemischt"), fontSize = 12.sp, maxLines = 1) },
-                            shape = buttonCornerShape
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(str("Show Balance Summary Card", "إظهار بطاقة ملخص الحساب في الرئيسية", "Afficher la carte de solde", "Mostrar tarjeta de saldo", "Saldokarte anzeigen"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(str("Displays total debts, receivables, and net balance on home screen.", "عرض إجمالي اللي ليك واللي عليك وصافي الحساب في الشاشة الرئيسية.", "Affiche le total des dettes et créances.", "Muestra el total de deudas y cobros.", "Zeigt Gesamtbeträge und Saldo an."), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = showBalanceSummary,
-                            onCheckedChange = { viewModel.setShowBalanceSummary(it) }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(str("Swipe Actions on Cards", "السحب السريع على البطاقات", "Glisser sur les cartes", "Deslizar tarjetas", "Wischaktionen"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(str("Swipe right to edit, swipe left to delete with confirmation", "اسحب يميناً للتعديل ويساراً للحذف بعد التأكيد", "Glisser à droite pour modifier, à gauche pour supprimer", "Desliza a la derecha para editar, a la izquierda para eliminar", "Nach rechts wischen zum Bearbeiten, nach links zum Löschen"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = swipeActionsEnabled,
-                            onCheckedChange = { viewModel.setSwipeActionsEnabled(it) }
-                        )
-                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showThemeDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Done", "تم", "Terminé", "Listo", "Fertig"))
                 }
             }
+        )
+    }
 
-            // ==========================================
-            // 4. LANGUAGE & REGIONAL
-            // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    SettingsSectionHeader(
-                        icon = Icons.Default.Payments,
-                        iconTint = MaterialTheme.colorScheme.primary,
-                        title = str("Language & Regional", "اللغة والتنسيقات الإقليمية", "Langue & Régional", "Idioma y Regional", "Sprache & Region")
-                    )
+    // 5. Language Dialog
+    if (showLanguageDialog) {
+        AlertDialog(
+            onDismissRequest = { showLanguageDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Language, contentDescription = null, tint = Color(0xFF6366F1))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(IouStrings.languageAndDirection(), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    IouStrings.SUPPORTED_LANGUAGES.forEach { lang ->
+                        val isSelected = appLanguage == lang.code
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(buttonCornerShape)
+                                .clickable {
+                                    viewModel.setAppLanguage(lang.code)
+                                    showLanguageDialog = false
+                                },
+                            shape = buttonCornerShape,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = isSelected, onClick = {
+                                    viewModel.setAppLanguage(lang.code)
+                                    showLanguageDialog = false
+                                })
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(lang.nativeName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(lang.displayName, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showLanguageDialog = false }) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(IouStrings.languageAndDirection(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+    // 6. Default Contact View Dialog
+    if (showContactViewDialog) {
+        AlertDialog(
+            onDismissRequest = { showContactViewDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ViewList, contentDescription = null, tint = Color(0xFF8B5CF6))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Default Contact View", "طريقة العرض الافتراضية", "Vue des contacts", "Vista de contactos", "Kontaktansicht"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    listOf(
+                        ThemeHelper.VIEW_MODE_DIALER to str("Dialer Modern (Clean rounded cards)", "حديث (بطاقات مستديرة عصرية)", "Moderne (Cartes arrondies)", "Moderno (Tarjetas redondeadas)", "Modern (Abgerundete Karten)"),
+                        ThemeHelper.VIEW_MODE_LIST to str("List View (Compact row list)", "قائمة (أسطر مضغوطة)", "Liste compacte", "Lista compacta", "Kompakte Liste"),
+                        ThemeHelper.VIEW_MODE_SQUARE to str("Square Grid (2-column cards)", "شبكة مربعة (عمودين)", "Grille carrée (2 colonnes)", "Cuadrícula cuadrada (2 columnas)", "Quadratisches Gitter (2 Spalten)")
+                    ).forEach { (mode, label) ->
+                        val isSelected = currentViewMode == mode
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(buttonCornerShape)
+                                .clickable {
+                                    viewModel.setViewMode(mode)
+                                    showContactViewDialog = false
+                                },
+                            shape = buttonCornerShape,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = isSelected, onClick = {
+                                    viewModel.setViewMode(mode)
+                                    showContactViewDialog = false
+                                })
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, fontSize = 13.5.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showContactViewDialog = false }) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // 7. Default Start Tab Dialog
+    if (showDefaultStartTabDialog) {
+        AlertDialog(
+            onDismissRequest = { showDefaultStartTabDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Tab, contentDescription = null, tint = Color(0xFFEC4899))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(IouStrings.defaultStartTabLabel(), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    listOf(
+                        0 to str("People Tab (Default)", "تبويب الأشخاص (الافتراضي)", "Personnes (Défaut)", "Personas (Por defecto)", "Personen (Standard)"),
+                        1 to IouStrings.favoritesTab(),
+                        2 to IouStrings.debtsTab()
+                    ).forEach { (tabIdx, label) ->
+                        val isSelected = defaultStartTab == tabIdx
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(buttonCornerShape)
+                                .clickable {
+                                    viewModel.setDefaultStartTab(tabIdx)
+                                    showDefaultStartTabDialog = false
+                                },
+                            shape = buttonCornerShape,
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = isSelected, onClick = {
+                                    viewModel.setDefaultStartTab(tabIdx)
+                                    showDefaultStartTabDialog = false
+                                })
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(label, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showDefaultStartTabDialog = false }) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // 8. Display & Gestures Dialog
+    if (showDisplayGesturesDialog) {
+        AlertDialog(
+            onDismissRequest = { showDisplayGesturesDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF14B8A6))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Display & Gestures", "التفضيلات والحركات", "Affichage & Gestes", "Visualización y Gestos", "Anzeige & Gesten"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text(str("Folder Position in List", "موضع المجلدات في القائمة", "Position des dossiers", "Posición de carpetas", "Ordnerposition"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(6.dp))
-
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        IouStrings.SUPPORTED_LANGUAGES.forEach { lang ->
+                        listOf(
+                            ThemeHelper.FOLDER_POS_AFTER_PINNED to str("After Pinned", "بعد المثبت", "Après épinglés", "Tras fijados", "Nach Angehefteten"),
+                            ThemeHelper.FOLDER_POS_VERY_TOP to str("At Very Top", "في أعلى القائمة", "Tout en haut", "En la parte superior", "Ganz oben"),
+                            ThemeHelper.FOLDER_POS_MIXED to str("Mixed", "مدمجة أبجدياً", "Mixte", "Mezclado", "Gemischt")
+                        ).forEach { (pos, label) ->
                             FilterChip(
-                                selected = appLanguage == lang.code,
-                                onClick = { viewModel.setAppLanguage(lang.code) },
-                                label = {
-                                    Text(
-                                        text = "${lang.nativeName} (${lang.displayName})",
-                                        fontWeight = if (appLanguage == lang.code) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 12.sp,
-                                        maxLines = 1
-                                    )
-                                },
+                                selected = currentFolderPosition == pos,
+                                onClick = { viewModel.setFolderPosition(pos) },
+                                label = { Text(label, fontSize = 12.sp, maxLines = 1) },
                                 shape = buttonCornerShape
                             )
                         }
@@ -1239,176 +1278,422 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Default Currency Setting
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(IouStrings.defaultCurrency(), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("${currency.name} • ${currency.code} (${currency.symbol})", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(str("Show Balance Summary Card", "إظهار بطاقة ملخص الحساب في الرئيسية", "Afficher la carte de solde", "Mostrar tarjeta de saldo", "Saldokarte anzeigen"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                            Text(str("Displays total debts, receivables, and net balance on home screen.", "عرض إجمالي اللي ليك واللي عليك وصافي الحساب في الشاشة الرئيسية.", "Affiche le total des dettes et créances.", "Muestra el total de deudas y cobros.", "Zeigt Gesamtbeträge und Saldo an."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Button(
-                            onClick = { showCurrencyDialog = true },
-                            shape = buttonCornerShape,
-                            modifier = Modifier.height(40.dp)
-                        ) {
-                            Text("${currency.flag} ${currency.code}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
+                        Switch(
+                            checked = showBalanceSummary,
+                            onCheckedChange = { viewModel.setShowBalanceSummary(it) }
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Date Format Setting
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(str("Date Format", "تنسيق التاريخ", "Format de date", "Formato de fecha", "Datumsformat"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(ThemeHelper.formatDate(System.currentTimeMillis(), currentDateFormat), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(str("Swipe Actions on Cards", "السحب السريع على البطاقات", "Glisser sur les cartes", "Deslizar tarjetas", "Wischaktionen"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                            Text(str("Swipe right to edit, swipe left to delete with confirmation", "اسحب يميناً للتعديل ويساراً للحذف بعد التأكيد", "Glisser à droite pour modifier, à gauche pour supprimer", "Desliza a la derecha para editar, a la izquierda para eliminar", "Nach rechts wischen zum Bearbeiten, nach links zum Löschen"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        OutlinedButton(
-                            onClick = { showDateFormatDialog = true },
-                            shape = buttonCornerShape,
-                            modifier = Modifier.height(40.dp)
-                        ) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(currentDateFormat, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Switch(
+                            checked = swipeActionsEnabled,
+                            onCheckedChange = { viewModel.setSwipeActionsEnabled(it) }
+                        )
                     }
                 }
+            },
+            confirmButton = {
+                Button(onClick = { showDisplayGesturesDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Done", "تم", "Terminé", "Listo", "Fertig"))
+                }
             }
+        )
+    }
 
-            // ==========================================
-            // 5. SECURITY & APP LOCK
-            // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    SettingsSectionHeader(
-                        icon = Icons.Default.Security,
-                        iconTint = Color(0xFF0284C7),
-                        title = str("Security & App Lock", "الأمان وقفل التطبيق", "Sécurité & Verrouillage", "Seguridad y Bloqueo", "Sicherheit & App-Sperre"),
-                        trailingContent = {
+    // 9. Security & App Lock Dialog
+    if (showSecurityDialog) {
+        AlertDialog(
+            onDismissRequest = { showSecurityDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF0284C7))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Security & App Lock", "الأمان وقفل التطبيق", "Sécurité & Verrouillage", "Seguridad y Bloqueo", "Sicherheit & App-Sperre"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str("Enable 4-Digit PIN Lock", "تفعيل القفل برمز PIN", "Activer verrouillage PIN", "Activar bloqueo por PIN", "PIN-Sperre aktivieren"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(str("Locks app and requires 4 digits upon opening", "يطلب الرمز فور فتح التطبيق لحماية الحسابات", "Demande 4 chiffres à l'ouverture", "Pide 4 dígitos al abrir", "Erfordert 4 Ziffern beim Öffnen"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = isAppLockEnabled,
+                            onCheckedChange = { enabled ->
+                                isAppLockEnabled = enabled
+                                ThemeHelper.setAppLockEnabled(context, enabled)
+                                if (enabled) {
+                                    Toast.makeText(context, "${IouStrings.get(appLanguage, "PIN Lock active", "تم تفعيل القفل برمز", "Verrouillage PIN actif", "Bloqueo por PIN activo", "PIN-Sperre aktiv")}: ${ThemeHelper.getAppLockPin(context)}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+
+                    if (isAppLockEnabled) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = { showPinSetupDialog = true },
+                            shape = buttonCornerShape,
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Text(str("Change 4-Digit PIN", "تغيير رمز PIN", "Changer le code PIN", "Cambiar PIN", "PIN ändern"), fontWeight = FontWeight.Bold)
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(str("Biometric Unlock", "فتح ببصمة الإصبع", "Déverrouillage biométrique", "Desbloqueo biométrico", "Biometrische Entsperrung"), fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    Text(str("Use fingerprint or face sensor", "استخدام بصمة الإصبع أو الوجه", "Utiliser l'empreinte", "Usar huella", "Fingerabdruck nutzen"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                             Switch(
-                                checked = isAppLockEnabled,
+                                checked = isBiometricEnabled,
                                 onCheckedChange = { enabled ->
-                                    isAppLockEnabled = enabled
-                                    ThemeHelper.setAppLockEnabled(context, enabled)
-                                    if (enabled) {
-                                        Toast.makeText(context, "${IouStrings.get(appLanguage, "App lock enabled with PIN", "تم تفعيل القفل برمز", "Verrouillage activé avec code", "Bloqueo activado con PIN", "Sperre aktiviert mit PIN")}: ${ThemeHelper.getAppLockPin(context)}", Toast.LENGTH_SHORT).show()
-                                    }
+                                    isBiometricEnabled = enabled
+                                    ThemeHelper.setBiometricEnabled(context, enabled)
                                 }
                             )
                         }
-                    )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showSecurityDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Done", "تم", "Terminé", "Listo", "Fertig"))
+                }
+            }
+        )
+    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = str(
-                            "Protect your financial ledger. Unlocks immediately when you enter the correct 4-digit PIN on the screen without pressing OK.",
-                            "حماية دفتر حساباتك. يفتح فور إدخال الرمز المكون من 4 أرقام بدون الحاجة للضغط على زر تأكيد.",
-                            "Protégez votre grand livre financier. Se déverrouille dès la saisie du code à 4 chiffres.",
-                            "Protege tu libro de deudas. Se desbloquea al instante tras marcar el PIN de 4 dígitos.",
-                            "Schützen Sie Ihre Finanzdaten. Entsperrt sofort nach Eingabe der 4-stelligen PIN."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    AnimatedVisibility(visible = isAppLockEnabled) {
-                        Column {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(str("Change 4-Digit PIN", "تغيير رمز PIN المكون من 4 أرقام", "Changer le code PIN", "Cambiar PIN de 4 dígitos", "4-stellige PIN ändern"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text(str("Current PIN: ••••", "الرمز الحالي: ••••", "Code actuel: ••••", "PIN actual: ••••", "Aktuelle PIN: ••••"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                OutlinedButton(
-                                    onClick = { showPinSetupDialog = true },
-                                    shape = buttonCornerShape,
-                                    modifier = Modifier.height(40.dp)
-                                ) {
-                                    Text(str("Change PIN", "تغيير الرمز", "Changer code", "Cambiar PIN", "PIN ändern"), fontSize = 12.sp)
+    // 10. WebDAV Cloud Sync Dialog (NO "Optional" BADGE)
+    if (showWebDavDialog) {
+        AlertDialog(
+            onDismissRequest = { showWebDavDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.CloudUpload, contentDescription = null, tint = Color(0xFF2563EB))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Sync"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(str("Enable WebDAV Sync", "تفعيل المزامنة السحابية", "Activer WebDAV", "Activar WebDAV", "WebDAV aktivieren"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(str("Sync backups to Nextcloud or WebDAV server", "مزامنة النسخ مع خادمك السحابي الخاص", "Synchroniser avec Nextcloud ou WebDAV", "Sincronizar con Nextcloud o WebDAV", "Mit Nextcloud oder WebDAV synchronisieren"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = webDavEnabled,
+                            onCheckedChange = { enabled ->
+                                webDavEnabled = enabled
+                                WebDavSyncHelper.setWebDavEnabled(context, enabled)
+                                if (enabled) {
+                                    WebDavSyncHelper.setServerUrl(context, webDavUrl)
+                                    WebDavSyncHelper.setUsername(context, webDavUser)
+                                    WebDavSyncHelper.setPassword(context, webDavPass)
+                                    WebDavSyncHelper.setRemoteFolder(context, webDavFolder)
                                 }
                             }
+                        )
+                    }
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                    if (webDavEnabled) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedTextField(
+                            value = webDavUrl,
+                            onValueChange = {
+                                webDavUrl = it
+                                WebDavSyncHelper.setServerUrl(context, it)
+                            },
+                            label = { Text(str("Server URL", "رابط الخادم", "URL du serveur", "URL servidor", "Server-URL")) },
+                            placeholder = { Text("https://cloud.example.com/remote.php/dav/files/user/") },
+                            singleLine = true,
+                            shape = buttonCornerShape,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(imageVector = Icons.Default.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(str("Biometric Unlock", "فتح ببصمة الإصبع", "Déverrouillage biométrique", "Desbloqueo biométrico", "Biometrische Entsperrung"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = webDavUser,
+                            onValueChange = {
+                                webDavUser = it
+                                WebDavSyncHelper.setUsername(context, it)
+                            },
+                            label = { Text(str("Username", "اسم المستخدم", "Nom d'utilisateur", "Usuario", "Benutzername")) },
+                            singleLine = true,
+                            shape = buttonCornerShape,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = webDavPass,
+                            onValueChange = {
+                                webDavPass = it
+                                WebDavSyncHelper.setPassword(context, it)
+                            },
+                            label = { Text(str("App Password / Token", "كلمة سر التطبيق / الرمز", "Mot de passe", "Contraseña", "Passwort / Token")) },
+                            singleLine = true,
+                            shape = buttonCornerShape,
+                            visualTransformation = if (webDavPassVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { webDavPassVisible = !webDavPassVisible }) {
+                                    Icon(
+                                        imageVector = if (webDavPassVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = "Toggle password visibility"
+                                    )
                                 }
-                                Switch(
-                                    checked = isBiometricEnabled,
-                                    onCheckedChange = { enabled ->
-                                        isBiometricEnabled = enabled
-                                        ThemeHelper.setBiometricEnabled(context, enabled)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedTextField(
+                            value = webDavFolder,
+                            onValueChange = {
+                                webDavFolder = it
+                                WebDavSyncHelper.setRemoteFolder(context, it)
+                            },
+                            label = { Text(str("Remote Folder", "المجلد على الخادم", "Dossier distant", "Carpeta remota", "Remote-Ordner")) },
+                            placeholder = { Text("IOU_Backups") },
+                            singleLine = true,
+                            shape = buttonCornerShape,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
+                                    webDavUrl = cleanUrl
+                                    WebDavSyncHelper.setServerUrl(context, cleanUrl)
+                                    WebDavSyncHelper.setUsername(context, webDavUser.trim())
+                                    WebDavSyncHelper.setPassword(context, webDavPass.trim())
+                                    WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
+                                    isTestingWebDav = true
+                                    scope.launch {
+                                        val res = WebDavSyncHelper.testConnection(cleanUrl, webDavUser.trim(), webDavPass.trim(), webDavFolder.trim())
+                                        isTestingWebDav = false
+                                        res.onSuccess { msg ->
+                                            WebDavSyncHelper.setWebDavEnabled(context, true)
+                                            webDavEnabled = true
+                                            Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
+                                        }
                                     }
-                                )
+                                },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = buttonCornerShape,
+                                enabled = !isTestingWebDav
+                            ) {
+                                Text(if (isTestingWebDav) "Testing..." else str("Test Connection", "اختبار الاتصال", "Tester", "Probar", "Testen"), fontSize = 12.sp)
                             }
+
+                            Button(
+                                onClick = {
+                                    val cleanUrl = WebDavSyncHelper.normalizeUrl(webDavUrl)
+                                    webDavUrl = cleanUrl
+                                    WebDavSyncHelper.setWebDavEnabled(context, true)
+                                    WebDavSyncHelper.setServerUrl(context, cleanUrl)
+                                    WebDavSyncHelper.setUsername(context, webDavUser.trim())
+                                    WebDavSyncHelper.setPassword(context, webDavPass.trim())
+                                    WebDavSyncHelper.setRemoteFolder(context, webDavFolder.trim())
+                                    webDavEnabled = true
+                                    Toast.makeText(context, "Syncing to WebDAV...", Toast.LENGTH_SHORT).show()
+                                    viewModel.syncWebDavNow { res ->
+                                        res.onSuccess { msg ->
+                                            Toast.makeText(context, "✓ $msg", Toast.LENGTH_LONG).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "✗ ${err.message}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = buttonCornerShape,
+                                enabled = !isSyncing,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                            ) {
+                                Text(str("Sync Now", "مزامنة الآن", "Synchroniser", "Sincronizar", "Jetzt synchronisieren"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        var isPruningRetrograde by remember { mutableStateOf(false) }
+                        OutlinedButton(
+                            onClick = {
+                                if (!isPruningRetrograde) {
+                                    isPruningRetrograde = true
+                                    viewModel.pruneBackupsRetroactive { localCount, remoteCount ->
+                                        isPruningRetrograde = false
+                                        Toast.makeText(context, "Cleaned: Deleted $localCount local, $remoteCount WebDAV old backup(s)", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            shape = buttonCornerShape
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF2563EB))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isPruningRetrograde) "Cleaning old backups..." else "Clean Old Backups Retroactively", fontSize = 12.sp, color = Color(0xFF2563EB))
                         }
                     }
                 }
-            }
-
-            // ==========================================
-            // 6. ABOUT APP BADGE
-            // ==========================================
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = cardCornerShape,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(currentThemeOption.primaryColor.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = currentThemeOption.primaryColor, modifier = Modifier.size(20.dp))
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(str("IOU Ledger v1.0", "دفتر الحسابات IOU - الإصدار 1.0", "Grand livre IOU v1.0", "Libro de deudas IOU v1.0", "IOU Schuldenbuch v1.0"), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(str("Native Android • Offline-First • Safe Backups", "تطبيق أندرويد أصيل • يعمل بدون إنترنت • نسخ احتياطي آمن", "Android natif • Hors ligne • Sauvegardes sécurisées", "Android nativo • Sin conexión • Copias seguras", "Natives Android • Offline-fähig • Sichere Backups"), fontSize = 11.5.sp, color = MaterialTheme.colorScheme.outline)
-                    }
+            },
+            confirmButton = {
+                Button(onClick = { showWebDavDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Done", "تم", "Terminé", "Listo", "Fertig"))
                 }
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
-        }
+        )
     }
 
-    // ==========================================
-    // DIALOG: RESTORE WITH REPLACE VS MERGE OPTIONS
-    // ==========================================
+    // 11. Invert Debts & Payments Tool Dialog
+    if (showInvertDebtsDialog) {
+        AlertDialog(
+            onDismissRequest = { showInvertDebtsDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.SwapVert, contentDescription = null, tint = Color(0xFF7C3AED))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Invert Debts & Payments", "عكس الديون والمدفوعات", "Inverser dettes et paiements", "Invertir deudas y pagos", "Schulden & Zahlungen umkehren"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    Text(
+                        text = str(
+                            "Did an imported backup have debts and payments reversed, or 'They Owe' and 'I Owe' swapped? You can invert them across your current database in one click:",
+                            "هل ظهرت الديون والمدفوعات مقلوبة بعد استيراد نسخة احتياطية من تطبيق آخر؟ يمكنك عكسها وتصحيحها الآن بضغطة زر واحدة:",
+                            "Vos dettes et paiements ont-ils été inversés lors d'une importation ? Vous pouvez les échanger en un clic:",
+                            "¿Se invirtieron las deudas y los pagos al importar una copia? Puedes intercambiarlos con un solo toque:",
+                            "Wurden Schulden und Zahlungen bei einem Import vertauscht? Sie können sie mit einem Fingertipp umkehren:"
+                        ),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Button(
+                        onClick = {
+                            viewModel.invertAllDebtsAndPayments {
+                                showInvertDebtsDialog = false
+                                Toast.makeText(context, "Debts and payments swapped successfully!", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        shape = buttonCornerShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Text(str("Swap Debt ↔ Payment (0 ↔ 1)", "تبديل دين ↔ سداد (0 ↔ 1)", "Inverser dette ↔ paiement", "Cambiar deuda ↔ pago", "Schuld ↔ Zahlung tauschen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.swapTheyOweAndIOwe {
+                                showInvertDebtsDialog = false
+                                Toast.makeText(context, "Direction swapped: They Owe ↔ I Owe!", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        shape = buttonCornerShape,
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Text(str("Swap Direction (They Owe ↔ I Owe)", "تبديل الاتجاه (لي ↔ عليّ)", "Inverser sens (Me doit ↔ Je dois)", "Cambiar sentido (Me debe ↔ Debo)", "Richtung tauschen (Schuldet mir ↔ Ich schulde)"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showInvertDebtsDialog = false }) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // 12. About App Dialog
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = currentThemeOption.primaryColor)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("IOU Ledger v1.0", fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column {
+                    Text("Native Android Financial Ledger", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "• 100% Offline-First with safe SQLite snapshots\n" +
+                        "• WebDAV & Nextcloud cloud synchronization\n" +
+                        "• Full statement export in PDF\n" +
+                        "• Built with Kotlin & Jetpack Compose",
+                        fontSize = 12.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showAboutDialog = false }, shape = buttonCornerShape) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+
+    // 13. Restore Confirmation Dialog with Inversion Checkboxes
     val restoreFile = pendingRestoreFile
     val restoreUri = pendingRestoreUri
     val restoreCloud = pendingRestoreCloudItem
@@ -1421,6 +1706,8 @@ fun SettingsScreen(
             else -> "Selected Backup File"
         }
         var selectedMode by remember { mutableStateOf("REPLACE") } // "REPLACE" or "MERGE"
+        var invertDebtPaymentChecked by remember { mutableStateOf(false) }
+        var swapDirectionChecked by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = {
@@ -1432,11 +1719,11 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Restore, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Restore Backup", fontWeight = FontWeight.Bold)
+                    Text(str("Restore Backup", "استرجاع النسخة الاحتياطية", "Restaurer la sauvegarde", "Restaurar copia", "Sicherung wiederherstellen"), fontWeight = FontWeight.Bold)
                 }
             },
             text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
@@ -1450,8 +1737,8 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text("Choose how to restore this backup:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(str("Choose restore mode:", "اختر طريقة الاسترجاع:", "Mode de restauration:", "Modo de restauración:", "Wiederherstellungsmodus:"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     // Option 1: Replace Database
                     Surface(
@@ -1463,20 +1750,12 @@ fun SettingsScreen(
                         color = if (selectedMode == "REPLACE") MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, if (selectedMode == "REPLACE") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedMode == "REPLACE",
-                                onClick = { selectedMode = "REPLACE" }
-                            )
+                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selectedMode == "REPLACE", onClick = { selectedMode = "REPLACE" })
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text("Replace Database (Clean Restore)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("Clears current data and restores the exact state from this backup.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(str("Replace Database (Clean Restore)", "استبدال قاعدة البيانات (استرجاع نظيف)", "Remplacer la base", "Reemplazar base de datos", "Datenbank ersetzen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(str("Clears current data and restores exact state.", "يمسح البيانات الحالية ويسترجع النسخة فقط.", "Efface les données actuelles.", "Borra datos actuales.", "Löscht aktuelle Daten."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1491,44 +1770,52 @@ fun SettingsScreen(
                         color = if (selectedMode == "MERGE") MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, if (selectedMode == "MERGE") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedMode == "MERGE",
-                                onClick = { selectedMode = "MERGE" }
-                            )
+                        Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = selectedMode == "MERGE", onClick = { selectedMode = "MERGE" })
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text("Merge with Existing Data", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("Keeps existing contacts and debts, importing any new ones.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(str("Merge with Existing Data", "دمج مع البيانات الحالية", "Fusionner les données", "Fusionar con datos existentes", "Mit vorhandenen Daten zusammenführen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(str("Keeps existing contacts and debts, adding new ones.", "يحتفظ ببياناتك ويضيف جهات الاتصال والمعاملات الجديدة.", "Conserve les données actuelles.", "Mantiene los datos actuales.", "Behält vorhandene Daten bei."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
 
-                    // Duplicate Warning Banner if Merge is selected
-                    if (selectedMode == "MERGE") {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFFFEF3C7)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Warning: Merging may create duplicate entries if this backup already contains some of your current debts.",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF92400E)
-                                )
-                            }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Text(str("Compatibility options for external backups:", "خيارات التوافق مع النسخ من تطبيقات أخرى:", "Options de compatibilité:", "Opciones de compatibilidad:", "Kompatibilitätsoptionen:"), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Invert Debt / Payment Checkbox
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { invertDebtPaymentChecked = !invertDebtPaymentChecked },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = invertDebtPaymentChecked,
+                            onCheckedChange = { invertDebtPaymentChecked = it }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(str("🔄 Invert Debts & Payments (Swap 0 ↔ 1)", "🔄 عكس الديون والمدفوعات (تبديل 0 ↔ 1)", "🔄 Inverser dettes & paiements", "🔄 Invertir deudas y pagos", "🔄 Schulden & Zahlungen umkehren"), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                            Text(str("Check this if debts appear as payments or vice-versa.", "حدد هذا إذا ظهرت الديون كمدفوعات أو العكس.", "Cochez si inversé.", "Marcar si está invertido.", "Aktivieren, wenn vertauscht."), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    // Swap Direction Checkbox
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { swapDirectionChecked = !swapDirectionChecked },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = swapDirectionChecked,
+                            onCheckedChange = { swapDirectionChecked = it }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(str("↔️ Swap Direction (They Owe ↔ I Owe)", "↔️ تبديل الاتجاه (لي ↔ عليّ)", "↔️ Inverser sens (Me doit ↔ Je dois)", "↔️ Cambiar sentido (Me debe ↔ Debo)", "↔️ Richtung umkehren"), fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                            Text(str("Swaps negative and positive signs.", "يعكس الإشارات الموجبة والسالبة.", "Inverse les signes.", "Invierte signos.", "Kehrt Vorzeichen um."), fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1538,11 +1825,26 @@ fun SettingsScreen(
                     onClick = {
                         val isMerge = selectedMode == "MERGE"
                         if (restoreFile != null) {
-                            viewModel.restoreFromFile(restoreFile, merge = isMerge)
+                            viewModel.restoreFromFile(
+                                file = restoreFile,
+                                merge = isMerge,
+                                invertDebtPayment = invertDebtPaymentChecked,
+                                swapDirection = swapDirectionChecked
+                            )
                         } else if (restoreUri != null) {
-                            viewModel.restoreFromUri(restoreUri, merge = isMerge)
+                            viewModel.restoreFromUri(
+                                uri = restoreUri,
+                                merge = isMerge,
+                                invertDebtPayment = invertDebtPaymentChecked,
+                                swapDirection = swapDirectionChecked
+                            )
                         } else if (restoreCloud != null) {
-                            viewModel.restoreFromGoogleDriveDirect(restoreCloud, merge = isMerge)
+                            viewModel.restoreFromGoogleDriveDirect(
+                                item = restoreCloud,
+                                merge = isMerge,
+                                invertDebtPayment = invertDebtPaymentChecked,
+                                swapDirection = swapDirectionChecked
+                            )
                         }
                         pendingRestoreFile = null
                         pendingRestoreUri = null
@@ -1551,7 +1853,7 @@ fun SettingsScreen(
                     shape = buttonCornerShape,
                     modifier = Modifier.height(42.dp)
                 ) {
-                    Text(if (selectedMode == "MERGE") "Proceed Merge" else "Proceed Restore", fontWeight = FontWeight.Bold)
+                    Text(if (selectedMode == "MERGE") str("Proceed Merge", "بدء الدمج", "Fusionner", "Fusionar", "Zusammenführen") else str("Proceed Restore", "بدء الاسترجاع", "Restaurer", "Restaurar", "Wiederherstellen"), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -1564,15 +1866,13 @@ fun SettingsScreen(
                     shape = buttonCornerShape,
                     modifier = Modifier.height(42.dp)
                 ) {
-                    Text("Cancel")
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
                 }
             }
         )
     }
 
-    // ==========================================
-    // DIALOG: ON-SCREEN PIN SETUP
-    // ==========================================
+    // 14. Keypad PIN Setup Dialog
     if (showPinSetupDialog) {
         var newPin by remember { mutableStateOf("") }
         var confirmPin by remember { mutableStateOf("") }
@@ -1582,7 +1882,7 @@ fun SettingsScreen(
             onDismissRequest = { showPinSetupDialog = false },
             title = {
                 Text(
-                    text = if (isConfirming) "Confirm 4-Digit PIN" else "Set New 4-Digit PIN",
+                    text = if (isConfirming) str("Confirm 4-Digit PIN", "تأكيد رمز PIN", "Confirmer le code PIN", "Confirmar PIN", "PIN bestätigen") else str("Set New 4-Digit PIN", "تعيين رمز PIN جديد", "Nouveau code PIN", "Nuevo PIN", "Neue PIN festlegen"),
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -1617,7 +1917,6 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Keypad
                     val keys = listOf(
                         listOf("1", "2", "3"),
                         listOf("4", "5", "6"),
@@ -1685,11 +1984,7 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = key,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 18.sp
-                                            )
+                                            Text(text = key, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                                         }
                                     }
                                 }
@@ -1707,9 +2002,7 @@ fun SettingsScreen(
         )
     }
 
-    // ==========================================
-    // DIALOG: CURRENCY SELECTION
-    // ==========================================
+    // 15. Currency Selection Dialog
     if (showCurrencyDialog) {
         var customCode by remember { mutableStateOf("") }
         var customSymbol by remember { mutableStateOf("") }
@@ -1717,7 +2010,7 @@ fun SettingsScreen(
 
         AlertDialog(
             onDismissRequest = { showCurrencyDialog = false },
-            title = { Text("Choose Currency", fontWeight = FontWeight.Bold) },
+            title = { Text(IouStrings.defaultCurrency(), fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     CurrencyHelper.POPULAR_CURRENCIES.forEach { option ->
@@ -1788,19 +2081,14 @@ fun SettingsScreen(
             },
             confirmButton = {},
             dismissButton = {
-                OutlinedButton(
-                    onClick = { showCurrencyDialog = false },
-                    shape = buttonCornerShape
-                ) {
+                OutlinedButton(onClick = { showCurrencyDialog = false }, shape = buttonCornerShape) {
                     Text("Close")
                 }
             }
         )
     }
 
-    // ==========================================
-    // DIALOG: CHOOSE BACKUP FOLDER
-    // ==========================================
+    // 16. Choose Backup Folder Dialog
     if (showChangeFolderDialog) {
         val options = listOf(
             Pair("Documents / IOU_Backups (Recommended)", File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS), "IOU_Backups").absolutePath),
@@ -1844,10 +2132,7 @@ fun SettingsScreen(
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.Folder,
                                     contentDescription = null,
@@ -1865,99 +2150,8 @@ fun SettingsScreen(
             },
             confirmButton = {},
             dismissButton = {
-                OutlinedButton(
-                    onClick = { showChangeFolderDialog = false },
-                    shape = buttonCornerShape
-                ) {
+                OutlinedButton(onClick = { showChangeFolderDialog = false }, shape = buttonCornerShape) {
                     Text("Close")
-                }
-            }
-        )
-    }
-
-    // ==========================================
-    // DIALOG: DATE FORMAT SELECTION
-    // ==========================================
-    if (showDateFormatDialog) {
-        val sampleTime = remember { System.currentTimeMillis() }
-        AlertDialog(
-            onDismissRequest = { showDateFormatDialog = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Default.CalendarToday, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(str("Select Date Format", "اختر تنسيق التاريخ", "Choisir le format", "Seleccionar formato", "Datumsformat wählen"), fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    Text(
-                        str(
-                            "Choose how dates should be displayed across the entire app:",
-                            "اختر كيفية عرض التواريخ في جميع شاشات التطبيق:",
-                            "Choisissez comment afficher les dates dans l'application:",
-                            "Elija cómo mostrar las fechas en toda la aplicación:",
-                            "Wählen Sie, wie Daten in der gesamten App angezeigt werden sollen:"
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    ThemeHelper.AVAILABLE_DATE_FORMATS.forEach { formatPattern ->
-                        val isSelected = currentDateFormat == formatPattern
-                        val sampleDate = remember(formatPattern) {
-                            ThemeHelper.formatDate(sampleTime, formatPattern)
-                        }
-                        Surface(
-                            onClick = {
-                                viewModel.setDateFormat(formatPattern)
-                                showDateFormatDialog = false
-                            },
-                            shape = buttonCornerShape,
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    .fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = formatPattern,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = sampleDate,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = {
-                                        viewModel.setDateFormat(formatPattern)
-                                        showDateFormatDialog = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showDateFormatDialog = false }) {
-                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
                 }
             }
         )

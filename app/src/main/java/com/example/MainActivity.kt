@@ -155,7 +155,8 @@ class MainActivity : ComponentActivity() {
                             is Screen.Settings -> {
                                 SettingsScreen(
                                     viewModel = viewModel,
-                                    onNavigateBack = { navigateBack() }
+                                    onNavigateBack = { navigateBack() },
+                                    onNavigateToRecycleBin = { navigateTo(Screen.RecycleBin) }
                                 )
                             }
                             is Screen.AddPerson -> {
