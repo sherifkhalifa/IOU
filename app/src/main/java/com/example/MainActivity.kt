@@ -133,6 +133,12 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onNavigateToAddDebt = { personId ->
                                         navigateTo(Screen.AddDebt(personId))
+                                    },
+                                    onNavigateToEditDebt = { debtId ->
+                                        navigateTo(Screen.EditDebt(debtId))
+                                    },
+                                    onNavigateToAddPayment = { personId, debtId ->
+                                        navigateTo(Screen.AddPayment(personId, debtId))
                                     }
                                 )
                             }

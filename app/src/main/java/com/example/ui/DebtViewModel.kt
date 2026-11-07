@@ -1828,6 +1828,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun getItemsForPerson(personId: Long): kotlinx.coroutines.flow.Flow<List<DebtPaybackEntity>> {
+        return repository.getItemsForPersonFlow(personId)
+    }
+
     fun restorePersonToArchivedFolder(personId: Long) {
         viewModelScope.launch {
             var targetFolder = allFolders.value.find { it.name.equals("Archived", ignoreCase = true) }

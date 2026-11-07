@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,6 +105,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -396,155 +398,135 @@ fun ContactDetailScreen(
                 )
             } else {
                 TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable { showEditContactDialog = true }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(avatarColor),
-                            contentAlignment = Alignment.Center
+                    title = {
+                        val firstName = person?.name?.trim()?.split(Regex("\\s+"))?.firstOrNull() ?: person?.name ?: "Contact"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { showEditContactDialog = true }
                         ) {
                             Text(
-                                text = initials.ifBlank { "•" },
+                                text = firstName,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 19.sp,
                                 color = Color.White,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (person?.isPinned == true) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(Icons.Default.PushPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { handleNavigateBack() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                    },
+                    actions = {
+                        // Undo & Redo buttons (if active)
+                        if (hasPendingUndo) {
+                            ToolbarIconButton(icon = Icons.Default.Undo, description = IouStrings.undo()) {
+                                viewModel.undo()
+                            }
+                        }
+                        if (hasPendingRedo) {
+                            ToolbarIconButton(icon = Icons.Default.Redo, description = IouStrings.redo()) {
+                                viewModel.redo()
+                            }
+                        }
+
+                        // Call button if phone exists
+                        if (!person?.phone.isNullOrBlank()) {
+                            ToolbarIconButton(icon = Icons.Default.Call, description = "Call contact") {
+                                try {
+                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${person.phone}"))
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {}
+                            }
+                        }
+
+                        // Search button (searches debts in this contact)
+                        ToolbarIconButton(
+                            icon = if (isSearchActive) Icons.Default.Clear else Icons.Default.Search,
+                            description = str("Search debts", "بحث في المعاملات", "Rechercher", "Buscar", "Suchen")
+                        ) {
+                            isSearchActive = !isSearchActive
+                            if (!isSearchActive) searchQuery = ""
+                        }
+
+                        // 3-Dots Menu
+                        ToolbarIconButton(icon = Icons.Default.MoreVert, description = str("More", "المزيد", "Plus", "Más", "Mehr")) {
+                            showMenu = true
+                        }
+
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(IouStrings.filterAndSort()) },
+                                leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    showFilterSortDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(IouStrings.exportPdfStatement()) },
+                                leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    showPdfDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(str("Edit Contact Details", "تعديل بيانات الشخص", "Modifier les coordonnées", "Editar datos del contacto", "Kontaktdetails bearbeiten")) },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    showEditContactDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(IouStrings.recordPayment()) },
+                                leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onNavigateToAddPayment(contactId, null)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(str("Settle All Debts (Zero Balance)", "تصفية كل الحسابات (تصفير)", "Tout solder (Solde nul)", "Saldar todas las deudas", "Alle Schulden begleichen")) },
+                                leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    viewModel.settleAll(contactId)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(str("Select Multiple Debts", "تحديد معاملات متعددة", "Sélectionner plusieurs", "Seleccionar varias deudas", "Mehrere Schulden auswählen")) },
+                                leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    isSelectionMode = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(IouStrings.settings()) },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                onClick = {
+                                    showMenu = false
+                                    onNavigateToSettings()
+                                }
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        val firstName = person?.name?.trim()?.split(Regex("\\s+"))?.firstOrNull() ?: person?.name ?: "Contact"
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = firstName,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (person?.isPinned == true) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(Icons.Default.PushPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                                }
-                            }
-                        }
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = { handleNavigateBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-                    }
-                },
-                actions = {
-                    // Undo & Redo buttons
-                    if (hasPendingUndo) {
-                        ToolbarIconButton(icon = Icons.Default.Undo, description = IouStrings.undo()) {
-                            viewModel.undo()
-                        }
-                    }
-                    if (hasPendingRedo) {
-                        ToolbarIconButton(icon = Icons.Default.Redo, description = IouStrings.redo()) {
-                            viewModel.redo()
-                        }
-                    }
-                    // Call button if phone exists
-                    if (!person?.phone.isNullOrBlank()) {
-                        ToolbarIconButton(icon = Icons.Default.Call, description = "Call contact") {
-                            try {
-                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${person.phone}"))
-                                context.startActivity(intent)
-                            } catch (_: Exception) {}
-                        }
-                    }
-
-                    // Search button at top in every contact (searches debts only!)
-                    ToolbarIconButton(
-                        icon = if (isSearchActive) Icons.Default.Clear else Icons.Default.Search,
-                        description = str("Search debts", "بحث في المعاملات", "Rechercher", "Buscar", "Suchen")
-                    ) {
-                        isSearchActive = !isSearchActive
-                        if (!isSearchActive) searchQuery = ""
-                    }
-
-                    // Filter & Sort
-                    ToolbarIconButton(icon = Icons.Default.FilterList, description = IouStrings.filterAndSort()) {
-                        showFilterSortDialog = true
-                    }
-
-                    // PDF Statement
-                    ToolbarIconButton(icon = Icons.Default.PictureAsPdf, description = IouStrings.exportPdfStatement()) {
-                        showPdfDialog = true
-                    }
-
-                    // 3-Dots Menu
-                    ToolbarIconButton(icon = Icons.Default.MoreVert, description = str("More", "المزيد", "Plus", "Más", "Mehr")) {
-                        showMenu = true
-                    }
-
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(str("Edit Contact Details", "تعديل بيانات الشخص", "Modifier les coordonnées", "Editar datos del contacto", "Kontaktdetails bearbeiten")) },
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                showEditContactDialog = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(IouStrings.recordPayment()) },
-                            leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onNavigateToAddPayment(contactId, null)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(str("Settle All Debts (Zero Balance)", "تصفية كل الحسابات (تصفير)", "Tout solder (Solde nul)", "Saldar todas las deudas", "Alle Schulden begleichen")) },
-                            leadingIcon = { Icon(Icons.Default.Clear, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                viewModel.settleAll(contactId)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(str("Select Multiple Debts", "تحديد معاملات متعددة", "Sélectionner plusieurs", "Seleccionar varias deudas", "Mehrere Schulden auswählen")) },
-                            leadingIcon = { Icon(Icons.Default.SelectAll, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                isSelectionMode = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(IouStrings.exportPdfStatement()) },
-                            leadingIcon = { Icon(Icons.Default.PictureAsPdf, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                showPdfDialog = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(IouStrings.settings()) },
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                            onClick = {
-                                showMenu = false
-                                onNavigateToSettings()
-                            }
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = primaryColor,
-                    titleContentColor = Color.White
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = primaryColor,
+                        titleContentColor = Color.White
+                    )
                 )
-            )
             }
         },
         floatingActionButton = {
@@ -637,194 +619,59 @@ fun ContactDetailScreen(
                 }
             }
 
-            // Contact Profile Info Banner: Guarantees full contact name is completely visible with no truncation
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                    .clickable { showEditContactDialog = true },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            val listState = rememberLazyListState()
+            val isScrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 30 } }
+
+            // 1-Line Sticky Summary Header when scrolling up (summarizes full name, phone, and total debt in one line)
+            AnimatedVisibility(visible = isScrolled) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
+                    shadowElevation = 2.dp
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(avatarColor),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(avatarColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = initials.ifBlank { "•" },
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${person?.name ?: "Contact"}${if (!person?.phone.isNullOrBlank()) " (${person?.phone})" else ""}",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        val net = summary?.netBalance ?: 0.0
                         Text(
-                            text = initials.ifBlank { "•" },
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = person?.name ?: "Contact",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = summary?.formatBalancesSummary(currency) ?: "0.00",
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            softWrap = true
-                        )
-                        if (!person?.phone.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = person.phone,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        if (!person?.address.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = person.address,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                softWrap = true
-                            )
-                        }
-                    }
-                    IconButton(onClick = { showEditContactDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Contact",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            fontSize = 13.sp,
+                            color = if (net > 0) Color(0xFF16A34A) else if (net < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
             }
 
-            // Net Balance Header with Collapsible Breakdown (Total Received, Total Sent, Net Balance)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .clickable { isBreakdownExpanded = !isBreakdownExpanded },
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(IouStrings.netBalance().uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            val net = summary?.netBalance ?: 0.0
-                            val balanceText = summary?.formatBalancesSummary(currency) ?: "0.00 ${currency.symbol}"
-                            Text(
-                                text = balanceText,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (net > 0) Color(0xFF16A34A) else if (net < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
-                            )
-                            val activeRec = summary?.activeRecurringCount ?: 0
-                            val pausedRec = summary?.pausedRecurringCount ?: 0
-                            if (activeRec > 0 || pausedRec > 0) {
-                                Spacer(modifier = Modifier.height(3.dp))
-                                val isPausedOnly = activeRec == 0 && pausedRec > 0
-                                val badgeColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
-                                val badgeIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
-                                val recurringText = when {
-                                    activeRec > 0 && pausedRec > 0 ->
-                                        str("$activeRec active, $pausedRec paused", "$activeRec نشطة، $pausedRec متوقفة", "$activeRec active(s), $pausedRec en pause", "$activeRec activa(s), $pausedRec pausada(s)", "$activeRec aktiv, $pausedRec pausiert")
-                                    activeRec > 0 ->
-                                        if (activeRec == 1) str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
-                                        else str("$activeRec recurring debts", "$activeRec معاملات متكررة", "$activeRec dettes récurrentes", "$activeRec deudas periódicas", "$activeRec wiederkehrende Schulden")
-                                    else ->
-                                        if (pausedRec == 1) str("1 paused recurring debt", "1 معاملة متكررة متوقفة", "1 dette en pause", "1 deuda pausada", "1 pausierte Schuld")
-                                        else str("$pausedRec paused recurring debts", "$pausedRec معاملات متكررة متوقفة", "$pausedRec dettes en pause", "$pausedRec deudas pausadas", "$pausedRec pausierte Schulden")
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = badgeColor.copy(alpha = 0.12f)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = badgeIcon,
-                                            contentDescription = null,
-                                            tint = badgeColor,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = recurringText,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = badgeColor
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (isBreakdownExpanded) str("Hide Details", "إخفاء التفاصيل", "Masquer", "Ocultar", "Ausblenden") else str("View Details", "عرض التفاصيل", "Détails", "Ver detalles", "Details anzeigen"),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(
-                                imageVector = if (isBreakdownExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    // Collapsible breakdown line with Total Received and Total Sent
-                    AnimatedVisibility(visible = isBreakdownExpanded) {
-                        Column(modifier = Modifier.padding(top = 10.dp)) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            val sentMap = summary?.totalSentByCurrency ?: emptyMap()
-                            val recvMap = summary?.totalReceivedByCurrency ?: emptyMap()
-                            val allCurrencies = (sentMap.keys + recvMap.keys).toSet().ifEmpty { setOf("DEFAULT") }
-
-                            allCurrencies.forEach { code ->
-                                val curr = if (code != "DEFAULT") CurrencyHelper.getOptionByCode(code) else currency
-                                val sent = sentMap[code] ?: 0.0
-                                val recv = recvMap[code] ?: 0.0
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 3.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(str("Total Given / Owed to you:", "إجمالي اللي سلفته / اللي ليك:", "Total prêté / dû :", "Total prestado / debido:", "Gesamt verliehen / geschuldet:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("+${CurrencyHelper.formatAmount(sent, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A))
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 3.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(str("Total Received / Paid back:", "إجمالي المستلم / المسدد:", "Total reçu / remboursé :", "Total recibido / pagado:", "Gesamt erhalten / zurückgezahlt:"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("-${CurrencyHelper.formatAmount(recv, curr)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
-                                }
-                            }
-                        }
-                    }
-                }
             // Active Filter Indicator Line with clear (X) button
             if (contactFilter != FilterOption.ALL) {
                 Surface(
@@ -881,22 +728,148 @@ fun ContactDetailScreen(
                 }
             }
 
-            // Debt list - Larger and easily visible as requested!
+            // Contact Profile & Net Balance Card composable
+            val profileBalanceCard: @Composable () -> Unit = {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clickable { showEditContactDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(avatarColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = initials.ifBlank { "•" },
+                                        color = Color.White,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Text(
+                                        text = person?.name ?: "Contact",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!person?.phone.isNullOrBlank()) {
+                                        Text(
+                                            text = person.phone,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Balance summary + breakdown toggle
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                modifier = Modifier.clickable { isBreakdownExpanded = !isBreakdownExpanded }
+                            ) {
+                                val net = summary?.netBalance ?: 0.0
+                                Text(
+                                    text = summary?.formatBalancesSummary(currency) ?: "0.00",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (net > 0) Color(0xFF16A34A) else if (net < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (isBreakdownExpanded) "Hide details" else "View details",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Icon(
+                                        imageVector = if (isBreakdownExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Collapsible breakdown details
+                        AnimatedVisibility(visible = isBreakdownExpanded) {
+                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                val sentMap = summary?.totalSentByCurrency ?: emptyMap()
+                                val recvMap = summary?.totalReceivedByCurrency ?: emptyMap()
+                                val allCurrencies = (sentMap.keys + recvMap.keys).toSet().ifEmpty { setOf("DEFAULT") }
+
+                                allCurrencies.forEach { code ->
+                                    val curr = if (code != "DEFAULT") CurrencyHelper.getOptionByCode(code) else currency
+                                    val sent = sentMap[code] ?: 0.0
+                                    val recv = recvMap[code] ?: 0.0
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(str("Total Given / Owed to you:", "إجمالي اللي سلفته / اللي ليك:", "Total prêté / dû :", "Total prestado / debido:", "Gesamt verliehen / geschuldet:"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("+${CurrencyHelper.formatAmount(sent, curr)}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF16A34A))
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(str("Total Received / Paid back:", "إجمالي المستلم / المسدد:", "Total reçu / remboursé :", "Total recibido / pagado:", "Gesamt erhalten / zurückgezahlt:"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("-${CurrencyHelper.formatAmount(recv, curr)}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFDC2626))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (filteredDisplayItems.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = if (searchQuery.isNotEmpty()) "No matching debts found" else "No debts recorded for ${person?.name ?: "this contact"}. Tap 'Add Debt' below.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(24.dp)
-                    )
+                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+                    profileBalanceCard()
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (searchQuery.isNotEmpty()) "No matching debts found" else "No debts recorded for ${person?.name ?: "this contact"}. Tap 'Add Debt' below.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    item {
+                        profileBalanceCard()
+                    }
                     itemsIndexed(filteredDisplayItems, key = { _, item -> item.id }) { index, item ->
                         val isSelected = selectedDebtIds.contains(item.id)
                         val payments = paymentsByParentDebt[item.id] ?: emptyList()
@@ -1011,19 +984,19 @@ fun ContactDetailScreen(
                                 tonalElevation = 0.dp,
                                 shadowElevation = if (isSelected) 0.dp else 0.5.dp
                             ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
                                     // Row 1: Note / Description + Amount Display
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.Top
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 if (isSelected) {
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(22.dp)
+                                                            .size(20.dp)
                                                             .clip(CircleShape)
                                                             .background(primaryColor),
                                                         contentAlignment = Alignment.Center
@@ -1032,22 +1005,22 @@ fun ContactDetailScreen(
                                                             imageVector = Icons.Default.Check,
                                                             contentDescription = "Selected",
                                                             tint = Color.White,
-                                                            modifier = Modifier.size(14.dp)
+                                                            modifier = Modifier.size(12.dp)
                                                         )
                                                     }
-                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Spacer(modifier = Modifier.width(6.dp))
                                                 }
                                                 // Small colored dot prefix: red for my debt (I owe), green for payment (they owe)
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(8.dp)
+                                                        .size(7.dp)
                                                         .clip(CircleShape)
                                                         .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
                                                 )
-                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Spacer(modifier = Modifier.width(5.dp))
                                                 Text(
                                                     text = item.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
-                                                    fontSize = 16.sp,
+                                                    fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
@@ -1055,46 +1028,45 @@ fun ContactDetailScreen(
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
                                                 if (item.isPinned) {
-                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Spacer(modifier = Modifier.width(4.dp))
                                                     Icon(
                                                         imageVector = Icons.Default.PushPin,
                                                         contentDescription = "Pinned",
                                                         tint = primaryColor,
-                                                        modifier = Modifier.size(14.dp)
+                                                        modifier = Modifier.size(12.dp)
                                                     )
                                                 }
                                             }
 
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            FlowRow(
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Row(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                modifier = Modifier.fillMaxWidth()
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
                                                     text = IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(item.date))),
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                                 if (item.isRecurring) {
                                                     Surface(
-                                                        shape = RoundedCornerShape(6.dp),
+                                                        shape = RoundedCornerShape(4.dp),
                                                         color = if (item.isRecurrenceActive) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
                                                     ) {
                                                         Row(
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
                                                             Icon(
                                                                 imageVector = if (item.isRecurrenceActive) Icons.Default.Repeat else Icons.Default.EventBusy,
                                                                 contentDescription = "Recurring",
                                                                 tint = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(11.dp)
+                                                                modifier = Modifier.size(10.dp)
                                                             )
-                                                            Spacer(modifier = Modifier.width(4.dp))
+                                                            Spacer(modifier = Modifier.width(3.dp))
                                                             Text(
                                                                 text = if (item.isRecurrenceActive) (item.recurrenceInterval ?: "Recurring") else "Stopped",
-                                                                fontSize = 10.sp,
+                                                                fontSize = 9.sp,
                                                                 fontWeight = FontWeight.Bold,
                                                                 color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                                                 maxLines = 1
@@ -1115,39 +1087,27 @@ fun ContactDetailScreen(
                                                 val displayNet = if (isOverpaid) abs(netDiff) else netDiff
                                                 val displayColor = if (isSettled) Color(0xFF16A34A) else if (currentIsTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
 
-                                                // Net Remaining Balance in Large Bold Font
                                                 Text(
                                                     text = if (isSettled) "SETTLED" else "${if (currentIsTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(displayNet, itemCurr)}",
-                                                    fontSize = 19.sp,
+                                                    fontSize = 16.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = displayColor
                                                 )
                                                 Text(
-                                                    text = if (isSettled) "fully settled" else if (isOverpaid) (if (currentIsTheyOwe) "they owe you (overpaid net)" else "you owe them (overpaid net)") else (if (currentIsTheyOwe) "they owe you" else "you owe them"),
+                                                    text = "Paid: ${CurrencyHelper.formatAmount(totalPaid, itemCurr)} / Orig: ${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
                                                     fontSize = 10.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                                Text(
-                                                    text = "Original: ${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Text(
-                                                    text = "Paid: ${CurrencyHelper.formatAmount(totalPaid, itemCurr)}",
-                                                    fontSize = 11.sp,
-                                                    color = Color(0xFF16A34A)
-                                                )
                                             } else {
-                                                // Single transaction amount in large font
                                                 Text(
                                                     text = "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
-                                                    fontSize = 19.sp,
+                                                    fontSize = 16.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
                                                 )
                                                 Text(
                                                     text = if (isTheyOwe) "they owe you" else "you owe them",
-                                                    fontSize = 11.sp,
+                                                    fontSize = 10.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -1783,5 +1743,4 @@ fun ContactDetailScreen(
             }
         )
     }
-}
 }

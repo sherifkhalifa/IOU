@@ -182,7 +182,9 @@ object SqliteBackupHelper {
                     stmt.bindLong(1, d.id)
                     stmt.bindLong(2, d.personId)
                     stmt.bindDouble(3, kotlin.math.abs(d.amount))
-                    stmt.bindLong(4, d.date)
+                    // Store in seconds (10-digits) for external app compatibility, matching SQLite standard
+                    val exportDate = if (d.date > 99_999_999_999L) d.date / 1000L else d.date
+                    stmt.bindLong(4, exportDate)
                     val dbIsDebt = if (d.amount < 0 || d.isDebt == 1) 1 else 0
                     stmt.bindLong(5, dbIsDebt.toLong())
                     if (d.note != null) stmt.bindString(6, d.note) else stmt.bindNull(6)
@@ -269,6 +271,16 @@ object SqliteBackupHelper {
         } catch (_: Exception) {}
 
         try {
+            val docsRoot = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS)
+            if (docsRoot != null && docsRoot.exists() && !targetDirs.contains(docsRoot)) targetDirs.add(docsRoot)
+        } catch (_: Exception) {}
+
+        try {
+            val downRoot = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            if (downRoot != null && downRoot.exists() && !targetDirs.contains(downRoot)) targetDirs.add(downRoot)
+        } catch (_: Exception) {}
+
+        try {
             val ext = context.getExternalFilesDir("Backups")
             if (ext != null && ext.exists() && !targetDirs.contains(ext)) targetDirs.add(ext)
         } catch (_: Exception) {}
@@ -301,6 +313,33 @@ object SqliteBackupHelper {
                 }
             }
         }
+
+        // Also query MediaStore directly to discover files that might be indexed but missed by dir.listFiles()
+        try {
+            val proj = arrayOf(
+                android.provider.MediaStore.MediaColumns.DATA,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME
+            )
+            val selection = "${android.provider.MediaStore.MediaColumns.DATA} LIKE '%IOU_Backups%' OR ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE 'iou_backup%' OR ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} LIKE 'backup%'"
+            context.contentResolver.query(
+                android.provider.MediaStore.Files.getContentUri("external"),
+                proj,
+                selection,
+                null,
+                null
+            )?.use { cursor ->
+                val dataCol = cursor.getColumnIndexOrThrow(android.provider.MediaStore.MediaColumns.DATA)
+                while (cursor.moveToNext()) {
+                    val p = cursor.getString(dataCol)
+                    if (!p.isNullOrBlank()) {
+                        val f = File(p)
+                        if (seenPaths.add(f.absolutePath)) {
+                            allBackupFiles.add(f)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
 
         var deletedCount = 0
         val scannedPathsToNotify = mutableListOf<String>()
@@ -410,21 +449,28 @@ object SqliteBackupHelper {
     fun forceDeleteFile(context: Context, f: File): Boolean {
         if (!f.exists()) return true
 
+        // 0. Delete any SQLite journal, wal, or shm auxiliary files
+        try {
+            File("${f.absolutePath}-journal").delete()
+            File("${f.absolutePath}-wal").delete()
+            File("${f.absolutePath}-shm").delete()
+        } catch (_: Exception) {}
+
         // 1. Direct standard file delete
         try {
             f.setWritable(true, false)
             if (f.delete()) return true
         } catch (_: Exception) {}
 
-        // 2. Query MediaStore.Files by DISPLAY_NAME and delete by specific ContentUri
+        // 2. Query MediaStore.Files by DATA or DISPLAY_NAME and delete by specific ContentUri
         try {
             val resolver = context.contentResolver
             val filesUri = android.provider.MediaStore.Files.getContentUri("external")
             val cursor = resolver.query(
                 filesUri,
                 arrayOf(android.provider.MediaStore.MediaColumns._ID),
-                "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} = ?",
-                arrayOf(f.name),
+                "${android.provider.MediaStore.MediaColumns.DATA} = ? OR ${android.provider.MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+                arrayOf(f.absolutePath, f.name),
                 null
             )
             var deleted = false
@@ -599,6 +645,18 @@ object SqliteBackupHelper {
                 while (cursor.moveToNext()) {
                     val rawAmount = cursor.getDouble(2)
                     val rawIsDebt = cursor.getInt(4)
+                    val rawDate = cursor.getLong(3)
+
+                    // Normalize date timestamp:
+                    // If in seconds (10 digits, e.g. 1793919344), convert to milliseconds (* 1000L).
+                    // This fixes the 'all debts dated 21/1/1970' bug when importing from external SQLite databases.
+                    val normalizedDate = if (rawDate in 1L..99_999_999_999L) {
+                        rawDate * 1000L
+                    } else if (rawDate <= 0L) {
+                        System.currentTimeMillis()
+                    } else {
+                        rawDate
+                    }
 
                     val signedAmount = if (rawIsDebt == 1) -kotlin.math.abs(rawAmount) else kotlin.math.abs(rawAmount)
 
@@ -607,7 +665,7 @@ object SqliteBackupHelper {
                             id = cursor.getLong(0),
                             personId = cursor.getLong(1),
                             amount = signedAmount,
-                            date = cursor.getLong(3),
+                            date = normalizedDate,
                             isDebt = rawIsDebt,
                             note = if (cursor.isNull(5)) null else cursor.getString(5)
                         )
@@ -844,14 +902,16 @@ object SqliteBackupHelper {
             val debtList = mutableListOf<DebtPaybackEntity>()
             for (i in 0 until debtsArray.length()) {
                 val obj = debtsArray.getJSONObject(i)
+                val rawDate = obj.optLong("date", System.currentTimeMillis())
+                val normalizedDate = if (rawDate in 1L..99_999_999_999L) rawDate * 1000L else if (rawDate <= 0L) System.currentTimeMillis() else rawDate
                 debtList.add(
                     DebtPaybackEntity(
                         id = obj.optLong("id", 0L),
                         personId = obj.optLong("personId", 0L),
                         amount = obj.optDouble("amount", 0.0),
-                        date = obj.optLong("date", System.currentTimeMillis()),
+                        date = normalizedDate,
                         isDebt = obj.optInt("isDebt", 1),
-                        note = obj.optString("note").ifEmpty { null }
+                        note = obj.optString("note").ifBlank { null }
                     )
                 )
             }
