@@ -130,6 +130,9 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onNavigateToSettings = {
                                         navigateTo(Screen.Settings)
+                                    },
+                                    onNavigateToAddDebt = { personId ->
+                                        navigateTo(Screen.AddDebt(personId))
                                     }
                                 )
                             }

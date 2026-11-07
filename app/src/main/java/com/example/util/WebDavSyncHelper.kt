@@ -281,8 +281,6 @@ object WebDavSyncHelper {
         if (!isWebDavEnabled(context)) return@withContext 0
 
         val max = ThemeHelper.getMaxRetainedBackups(context)
-        if (max <= 0) return@withContext 0
-
         val rawServerUrl = getServerUrl(context).trim()
         val username = getUsername(context).trim()
         val password = getPassword(context).trim()
@@ -312,9 +310,10 @@ object WebDavSyncHelper {
 
             if (responseBody.isBlank()) return@withContext 0
 
-            // Match href tags in XML response
+            val responseBlockRegex = Regex("<(?:[a-zA-Z0-9]+:)?response[^>]*>(.*?)</(?:[a-zA-Z0-9]+:)?response>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
             val hrefRegex = Regex("<(?:[a-zA-Z0-9]+:)?href[^>]*>([^<]+)</(?:[a-zA-Z0-9]+:)?href>", RegexOption.IGNORE_CASE)
-            val matches = hrefRegex.findAll(responseBody)
+            val contentLengthRegex = Regex("<(?:[a-zA-Z0-9]+:)?getcontentlength[^>]*>([^<]+)</(?:[a-zA-Z0-9]+:)?getcontentlength>", RegexOption.IGNORE_CASE)
+            val isCollectionRegex = Regex("<(?:[a-zA-Z0-9]+:)?collection\\s*/?>", RegexOption.IGNORE_CASE)
 
             val folderUriPath = try {
                 java.net.URI(folderUrl).path?.trimEnd('/') ?: folderUrl.trimEnd('/')
@@ -322,12 +321,18 @@ object WebDavSyncHelper {
                 folderUrl.trimEnd('/')
             }
 
-            data class RemoteFileInfo(val fullUrl: String, val filename: String)
-            val remoteFiles = mutableListOf<RemoteFileInfo>()
+            data class RemoteFileInfo(val fullUrl: String, val filename: String, val size: Long)
+            val zeroByteFiles = mutableListOf<RemoteFileInfo>()
+            val validFiles = mutableListOf<RemoteFileInfo>()
             val seenUrls = mutableSetOf<String>()
 
-            for (m in matches) {
-                val rawHref = m.groupValues[1].trim()
+            val blocks = responseBlockRegex.findAll(responseBody).toList()
+            for (blockMatch in blocks) {
+                val blockContent = blockMatch.groupValues[1]
+                if (isCollectionRegex.containsMatchIn(blockContent)) continue
+
+                val hrefMatch = hrefRegex.find(blockContent) ?: continue
+                val rawHref = hrefMatch.groupValues[1].trim()
                 if (rawHref.isBlank() || rawHref.endsWith("/")) continue
 
                 val decodedHref = try {
@@ -364,21 +369,24 @@ object WebDavSyncHelper {
                 }
 
                 if (seenUrls.add(fullUrl)) {
-                    remoteFiles.add(RemoteFileInfo(fullUrl, filename))
+                    val sizeStr = contentLengthRegex.find(blockContent)?.groupValues?.getOrNull(1)?.trim()
+                    val size = sizeStr?.toLongOrNull() ?: -1L
+                    val info = RemoteFileInfo(fullUrl, filename, size)
+                    if (size == 0L) {
+                        zeroByteFiles.add(info)
+                    } else {
+                        validFiles.add(info)
+                    }
                 }
             }
 
-            if (remoteFiles.size <= max) return@withContext 0
-
-            // Sort files descending by filename (lexicographical timestamp sort: newest first)
-            val sortedFiles = remoteFiles.sortedByDescending { it.filename }
             var deletedCount = 0
 
-            for (i in max until sortedFiles.size) {
-                val toDelete = sortedFiles[i]
+            // 1. Purge all 0-byte remote files
+            for (zeroFile in zeroByteFiles) {
                 try {
                     val delReq = Request.Builder()
-                        .url(toDelete.fullUrl)
+                        .url(zeroFile.fullUrl)
                         .header("Authorization", auth)
                         .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
                         .delete()
@@ -389,6 +397,27 @@ object WebDavSyncHelper {
                         }
                     }
                 } catch (_: Exception) {}
+            }
+
+            // 2. Prune valid backups past retention limit
+            if (max > 0 && validFiles.size > max) {
+                val sortedFiles = validFiles.sortedByDescending { it.filename }
+                for (i in max until sortedFiles.size) {
+                    val toDelete = sortedFiles[i]
+                    try {
+                        val delReq = Request.Builder()
+                            .url(toDelete.fullUrl)
+                            .header("Authorization", auth)
+                            .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                            .delete()
+                            .build()
+                        client.newCall(delReq).execute().use { delResp ->
+                            if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
+                                deletedCount++
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
             }
 
             deletedCount

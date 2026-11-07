@@ -180,7 +180,8 @@ fun HomeScreen(
     onNavigateToRecycleBin: () -> Unit,
     onNavigateToAdvancedSearch: () -> Unit,
     onNavigateToArchivedItems: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    onNavigateToAddDebt: ((Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -1334,6 +1335,9 @@ fun HomeScreen(
                                                     },
                                                     onSwipeDelete = {
                                                         personToDeleteConfirm = summary.person
+                                                    },
+                                                    onAddDebtClick = {
+                                                        onNavigateToAddDebt?.invoke(summary.person.id)
                                                     }
                                                 )
                                             }
@@ -1443,6 +1447,9 @@ fun HomeScreen(
                                                     },
                                                     onSwipeDelete = {
                                                         personToDeleteConfirm = summary.person
+                                                    },
+                                                    onAddDebtClick = {
+                                                        onNavigateToAddDebt?.invoke(summary.person.id)
                                                     }
                                                 )
                                             }

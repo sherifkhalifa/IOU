@@ -10,15 +10,22 @@ object CalculatorEngine {
      * Returns null if expression is invalid or incomplete.
      */
     fun evaluate(expression: String): Double? {
-        val clean = expression.replace(" ", "")
+        var clean = expression.replace(" ", "")
             .replace("×", "*")
             .replace("÷", "/")
+            .trim()
+        if (clean.isBlank()) return null
+
+        // Trim any trailing operators or lonely decimal points
+        while (clean.isNotEmpty() && (clean.last() in "+-*/" || clean.last() == '.')) {
+            clean = clean.dropLast(1).trim()
+        }
         if (clean.isBlank()) return null
 
         return try {
             parseExpression(clean)
-        } catch (e: Exception) {
-            null
+        } catch (_: Exception) {
+            clean.toDoubleOrNull()
         }
     }
 

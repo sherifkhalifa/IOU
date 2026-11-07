@@ -225,10 +225,21 @@ object SqliteBackupHelper {
                     filename
                 )
                 if (newDocUri != null) {
-                    context.contentResolver.openOutputStream(newDocUri)?.use { out ->
-                        FileInputStream(destFile).use { input ->
-                            input.copyTo(out)
+                    var written = false
+                    try {
+                        context.contentResolver.openOutputStream(newDocUri)?.use { out ->
+                            FileInputStream(destFile).use { input ->
+                                input.copyTo(out)
+                                written = true
+                            }
                         }
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                    if (!written) {
+                        try {
+                            android.provider.DocumentsContract.deleteDocument(context.contentResolver, newDocUri)
+                        } catch (_: Exception) {}
                     }
                 }
             } catch (e: Exception) {
@@ -236,13 +247,13 @@ object SqliteBackupHelper {
             }
         }
 
+        pruneOldBackups(context)
         ThemeHelper.setLastLocalBackupTime(context, timestamp)
         destFile
     }
 
     fun pruneOldBackups(context: Context): Int {
         val max = ThemeHelper.getMaxRetainedBackups(context)
-        if (max <= 0) return 0 // 0 or negative means keep all
 
         val targetDirs = mutableListOf<File>()
         targetDirs.add(getBackupDirectory(context))
@@ -292,29 +303,107 @@ object SqliteBackupHelper {
         }
 
         var deletedCount = 0
+        val scannedPathsToNotify = mutableListOf<String>()
 
-        // Step 1: Immediately purge all 0-byte zombie / truncated files across all target backup directories
+        // Step 1: Immediately purge ALL 0-byte zombie / truncated files across all target backup directories
         for (f in allBackupFiles) {
             if (f.exists() && f.length() == 0L) {
+                val path = f.absolutePath
                 if (forceDeleteFile(context, f)) {
                     deletedCount++
+                    scannedPathsToNotify.add(path)
                 }
             }
         }
 
-        // Step 2: Prune valid non-zero backups past retention limit
-        val validBackups = allBackupFiles.filter { it.exists() && it.length() > 0L }
-        if (validBackups.size > max) {
-            val sorted = validBackups.sortedByDescending {
-                maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
+        // Step 2: Prune SAF Custom directory if set (delete 0-byte files and files past max)
+        val customUriStr = ThemeHelper.getCustomBackupUri(context)
+        if (customUriStr != null) {
+            try {
+                val treeUri = Uri.parse(customUriStr)
+                val treeDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+                val projection = arrayOf(
+                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    android.provider.DocumentsContract.Document.COLUMN_SIZE,
+                    android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                )
+                val safBackups = mutableListOf<Triple<Uri, Long, Long>>()
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val sizeCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_SIZE)
+                    val modCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    while (cursor.moveToNext()) {
+                        val docId = cursor.getString(idCol)
+                        val name = cursor.getString(nameCol) ?: ""
+                        val size = if (cursor.isNull(sizeCol)) 0L else cursor.getLong(sizeCol)
+                        val mod = if (cursor.isNull(modCol)) 0L else cursor.getLong(modCol)
+
+                        val isBackup = name.endsWith(".sqlite", ignoreCase = true) ||
+                                name.endsWith(".db", ignoreCase = true) ||
+                                name.endsWith(".bak", ignoreCase = true) ||
+                                name.contains("iou_backup", ignoreCase = true)
+
+                        if (isBackup) {
+                            val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                            if (size == 0L) {
+                                try {
+                                    if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, docUri)) {
+                                        deletedCount++
+                                    }
+                                } catch (_: Exception) {}
+                            } else {
+                                safBackups.add(Triple(docUri, size, mod))
+                            }
+                        }
+                    }
+                }
+                if (max > 0 && safBackups.size > max) {
+                    val sortedSaf = safBackups.sortedByDescending { it.third }
+                    for (i in max until sortedSaf.size) {
+                        try {
+                            if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, sortedSaf[i].first)) {
+                                deletedCount++
+                            }
+                        } catch (_: Exception) {}
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-            for (i in max until sorted.size) {
-                val f = sorted[i]
-                if (forceDeleteFile(context, f)) {
-                    deletedCount++
+        }
+
+        // Step 3: Prune valid non-zero backups past retention limit
+        if (max > 0) {
+            val validBackups = allBackupFiles.filter { it.exists() && it.length() > 0L }
+            if (validBackups.size > max) {
+                val sorted = validBackups.sortedByDescending {
+                    maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
+                }
+                for (i in max until sorted.size) {
+                    val f = sorted[i]
+                    val path = f.absolutePath
+                    if (forceDeleteFile(context, f)) {
+                        deletedCount++
+                        scannedPathsToNotify.add(path)
+                    }
                 }
             }
         }
+
+        // Broadcast media scan so deleted files disappear instantly from MiXplorer, Files, etc.
+        if (scannedPathsToNotify.isNotEmpty()) {
+            try {
+                android.media.MediaScannerConnection.scanFile(
+                    context.applicationContext,
+                    scannedPathsToNotify.toTypedArray(),
+                    null
+                ) { _, _ -> }
+            } catch (_: Exception) {}
+        }
+
         return deletedCount
     }
 

@@ -222,6 +222,7 @@ fun ContactDetailScreen(
 
     // Collapsible portion payments per debt
     var expandedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var expandedActionDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
 
     val currentDateFormat by viewModel.dateFormat.collectAsState()
     val dateFormat = remember(currentDateFormat) { SimpleDateFormat("$currentDateFormat, hh:mm a", Locale.US) }
@@ -415,30 +416,21 @@ fun ContactDetailScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
+                        val firstName = person?.name?.trim()?.split(Regex("\\s+"))?.firstOrNull() ?: person?.name ?: "Contact"
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = person?.name ?: "Contact",
+                                    text = firstName,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                    fontSize = 17.sp,
                                     color = Color.White,
-                                    maxLines = 2,
-                                    softWrap = true,
-                                    lineHeight = 18.sp,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (person?.isPinned == true) {
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(Icons.Default.PushPin, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
                                 }
-                            }
-                            if (!person?.phone.isNullOrBlank()) {
-                                Text(
-                                    text = person.phone,
-                                    fontSize = 11.sp,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    maxLines = 1
-                                )
                             }
                         }
                     }
@@ -1163,7 +1155,8 @@ fun ContactDetailScreen(
                                     }
 
                                     // Action buttons & Collapsed partial payments toggle
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    val isActionsExpanded = expandedActionDebtIds.contains(item.id)
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1199,135 +1192,171 @@ fun ContactDetailScreen(
                                             Spacer(modifier = Modifier.width(1.dp))
                                         }
 
-                                        // Quick Action Buttons (Pin, Record Payment, Copy, Cut, Edit, Delete)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            // Pin Debt
-                                            IconButton(
-                                                onClick = {
-                                                    viewModel.toggleDebtPinned(item.id, item.isPinned)
-                                                    Toast.makeText(context, if (item.isPinned) "Unpinned debt" else "Pinned debt to top", Toast.LENGTH_SHORT).show()
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.PushPin,
-                                                    contentDescription = "Pin",
-                                                    tint = if (item.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-
-                                            // Record Payment for this debt
-                                            IconButton(
-                                                onClick = {
-                                                    Toast.makeText(context, "Record partial payment", Toast.LENGTH_SHORT).show()
-                                                    onNavigateToAddPayment(contactId, item.id)
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Payment,
-                                                    contentDescription = "Pay",
-                                                    tint = primaryColor,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-
-                                            // Copy Debt
-                                            IconButton(
-                                                onClick = {
-                                                    viewModel.copyItem("DEBT", item.id)
-                                                    Toast.makeText(context, "Debt copied to clipboard", Toast.LENGTH_SHORT).show()
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ContentCopy,
-                                                    contentDescription = "Copy Debt",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-
-                                            // Cut / Move Debt
-                                            IconButton(
-                                                onClick = {
-                                                    viewModel.cutItem("DEBT", item.id)
-                                                    Toast.makeText(context, "Debt cut (ready to move)", Toast.LENGTH_SHORT).show()
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ContentCut,
-                                                    contentDescription = "Cut Debt",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-
-                                            // Edit Debt
-                                            IconButton(
-                                                onClick = {
-                                                    Toast.makeText(context, "Edit debt details", Toast.LENGTH_SHORT).show()
-                                                    onNavigateToEditDebt(item.id)
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Edit,
-                                                    contentDescription = "Edit",
-                                                    tint = primaryColor,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-
-                                            // Stop or Resume Recurring schedule
-                                            if (item.isRecurring) {
-                                                if (item.isRecurrenceActive) {
-                                                    IconButton(
-                                                        onClick = {
-                                                            viewModel.stopRecurring(item.id)
-                                                        },
-                                                        modifier = Modifier.size(30.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.EventBusy,
-                                                            contentDescription = "Stop Recurrence",
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                            modifier = Modifier.size(15.dp)
-                                                        )
-                                                    }
+                                        // Expand/collapse actions button (small arrow down)
+                                        IconButton(
+                                            onClick = {
+                                                expandedActionDebtIds = if (isActionsExpanded) {
+                                                    expandedActionDebtIds - item.id
                                                 } else {
-                                                    IconButton(
-                                                        onClick = {
-                                                            viewModel.resumeRecurring(item.id)
-                                                        },
-                                                        modifier = Modifier.size(30.dp)
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.PlayArrow,
-                                                            contentDescription = "Resume Recurrence",
-                                                            tint = Color(0xFF16A34A),
-                                                            modifier = Modifier.size(15.dp)
-                                                        )
+                                                    expandedActionDebtIds + item.id
+                                                }
+                                            },
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isActionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                contentDescription = if (isActionsExpanded) "Hide actions" else "Show actions",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+
+                                    // Expandable Quick Action Buttons (Pin, Record Payment, Copy, Cut, Edit, Delete)
+                                    AnimatedVisibility(visible = isActionsExpanded) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 4.dp)
+                                        ) {
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                                thickness = 0.8.dp
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.End,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                // Pin Debt
+                                                IconButton(
+                                                    onClick = {
+                                                        viewModel.toggleDebtPinned(item.id, item.isPinned)
+                                                        Toast.makeText(context, if (item.isPinned) "Unpinned debt" else "Pinned debt to top", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.PushPin,
+                                                        contentDescription = "Pin",
+                                                        tint = if (item.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+
+                                                // Record Payment for this debt
+                                                IconButton(
+                                                    onClick = {
+                                                        Toast.makeText(context, "Record partial payment", Toast.LENGTH_SHORT).show()
+                                                        onNavigateToAddPayment(contactId, item.id)
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Payment,
+                                                        contentDescription = "Pay",
+                                                        tint = primaryColor,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+
+                                                // Copy Debt
+                                                IconButton(
+                                                    onClick = {
+                                                        viewModel.copyItem("DEBT", item.id)
+                                                        Toast.makeText(context, "Debt copied to clipboard", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.ContentCopy,
+                                                        contentDescription = "Copy Debt",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+
+                                                // Cut / Move Debt
+                                                IconButton(
+                                                    onClick = {
+                                                        viewModel.cutItem("DEBT", item.id)
+                                                        Toast.makeText(context, "Debt cut (ready to move)", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.ContentCut,
+                                                        contentDescription = "Cut Debt",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+
+                                                // Edit Debt
+                                                IconButton(
+                                                    onClick = {
+                                                        Toast.makeText(context, "Edit debt details", Toast.LENGTH_SHORT).show()
+                                                        onNavigateToEditDebt(item.id)
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = "Edit",
+                                                        tint = primaryColor,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+
+                                                // Stop or Resume Recurring schedule
+                                                if (item.isRecurring) {
+                                                    if (item.isRecurrenceActive) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                viewModel.stopRecurring(item.id)
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.EventBusy,
+                                                                contentDescription = "Stop Recurrence",
+                                                                tint = MaterialTheme.colorScheme.error,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    } else {
+                                                        IconButton(
+                                                            onClick = {
+                                                                viewModel.resumeRecurring(item.id)
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.PlayArrow,
+                                                                contentDescription = "Resume Recurrence",
+                                                                tint = Color(0xFF16A34A),
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
                                                     }
                                                 }
-                                            }
 
-                                            // Delete Debt
-                                            IconButton(
-                                                onClick = {
-                                                    Toast.makeText(context, "Delete debt", Toast.LENGTH_SHORT).show()
-                                                    itemToDeleteConfirm = item
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Delete,
-                                                    contentDescription = "Delete",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
+                                                // Delete Debt
+                                                IconButton(
+                                                    onClick = {
+                                                        Toast.makeText(context, "Delete debt", Toast.LENGTH_SHORT).show()
+                                                        itemToDeleteConfirm = item
+                                                    },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Delete",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }

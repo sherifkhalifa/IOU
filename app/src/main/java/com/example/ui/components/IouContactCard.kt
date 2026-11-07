@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EventBusy
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +64,7 @@ fun IouContactCard(
     onLongClick: () -> Unit,
     onSwipeEdit: () -> Unit = {},
     onSwipeDelete: () -> Unit = {},
+    onAddDebtClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val avatarColor = AvatarColors.getColor(summary.person.profileImgColorIndex)
@@ -115,6 +118,30 @@ fun IouContactCard(
             shadowElevation = if (isSelected) 0.dp else 0.5.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
+                // Top-left: Quick Add Debt Button (Square mode)
+                if (onAddDebtClick != null && !isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .padding(8.dp)
+                            .align(Alignment.TopStart)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(primaryColor.copy(alpha = 0.12f))
+                            .clickable {
+                                focusManager.clearFocus()
+                                onAddDebtClick()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Debt",
+                            tint = primaryColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
                 // Top-right icons: Circular Checkmark Badge (if selected) or Pin/Star
                 Row(
                     modifier = Modifier
@@ -400,75 +427,101 @@ fun IouContactCard(
 
             Spacer(modifier = Modifier.width(10.dp))
 
-            // Right: Balance badge with flexible width and full visibility
-            Column(
-                horizontalAlignment = Alignment.End
+            // Right: Balance badge + Quick Add Debt Button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = badgeBg
+                Column(
+                    horizontalAlignment = Alignment.End
                 ) {
-                    Text(
-                        text = balanceText,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = badgeColor,
-                        fontSize = if (balanceText.length > 16) 11.sp else if (isListMode) 12.sp else 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        lineHeight = 15.sp,
-                        textAlign = TextAlign.End
-                    )
-                }
-
-                if (!isListMode) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = when {
-                            isTheyOwe -> "they owe you"
-                            isIOwe -> "you owe them"
-                            else -> "settled"
-                        },
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1
-                    )
-                }
-
-                val activeRec = summary.activeRecurringCount
-                val pausedRec = summary.pausedRecurringCount
-                if (activeRec > 0 || pausedRec > 0) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    val isPausedOnly = activeRec == 0 && pausedRec > 0
-                    val badgeColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
-                    val badgeIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
-                    val recurringText = when {
-                        activeRec > 0 && pausedRec > 0 ->
-                            str("$activeRec active, $pausedRec paused", "$activeRec نشطة، $pausedRec متوقفة", "$activeRec active(s), $pausedRec en pause", "$activeRec activa(s), $pausedRec pausada(s)", "$activeRec aktiv, $pausedRec pausiert")
-                        activeRec > 0 ->
-                            if (activeRec == 1) str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
-                            else str("$activeRec recurring debts", "$activeRec معاملات متكررة", "$activeRec dettes récurrentes", "$activeRec deudas periódicas", "$activeRec wiederkehrende Schulden")
-                        else ->
-                            if (pausedRec == 1) str("1 paused recurring debt", "1 معاملة متكررة متوقفة", "1 dette en pause", "1 deuda pausada", "1 pausierte Schuld")
-                            else str("$pausedRec paused recurring debts", "$pausedRec معاملات متكررة متوقفة", "$pausedRec dettes en pause", "$pausedRec deudas pausadas", "$pausedRec pausierte Schulden")
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = badgeBg
+                    ) {
+                        Text(
+                            text = balanceText,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            color = badgeColor,
+                            fontSize = if (balanceText.length > 16) 11.sp else if (isListMode) 12.sp else 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            lineHeight = 15.sp,
+                            textAlign = TextAlign.End
+                        )
                     }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.End
+
+                    if (!isListMode) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = when {
+                                isTheyOwe -> "they owe you"
+                                isIOwe -> "you owe them"
+                                else -> "settled"
+                            },
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
+
+                    val activeRec = summary.activeRecurringCount
+                    val pausedRec = summary.pausedRecurringCount
+                    if (activeRec > 0 || pausedRec > 0) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val isPausedOnly = activeRec == 0 && pausedRec > 0
+                        val badgeColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
+                        val badgeIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
+                        val recurringText = when {
+                            activeRec > 0 && pausedRec > 0 ->
+                                str("$activeRec active, $pausedRec paused", "$activeRec نشطة، $pausedRec متوقفة", "$activeRec active(s), $pausedRec en pause", "$activeRec activa(s), $pausedRec pausada(s)", "$activeRec aktiv, $pausedRec pausiert")
+                            activeRec > 0 ->
+                                if (activeRec == 1) str("1 recurring debt", "1 معاملة متكررة", "1 dette récurrente", "1 deuda periódica", "1 wiederkehrende Schuld")
+                                else str("$activeRec recurring debts", "$activeRec معاملات متكررة", "$activeRec dettes récurrentes", "$activeRec deudas periódicas", "$activeRec wiederkehrende Schulden")
+                            else ->
+                                if (pausedRec == 1) str("1 paused recurring debt", "1 معاملة متكررة متوقفة", "1 dette en pause", "1 deuda pausada", "1 pausierte Schuld")
+                                else str("$pausedRec paused recurring debts", "$pausedRec معاملات متكررة متوقفة", "$pausedRec dettes en pause", "$pausedRec deudas pausadas", "$pausedRec pausierte Schulden")
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Icon(
+                                imageVector = badgeIcon,
+                                contentDescription = null,
+                                tint = badgeColor,
+                                modifier = Modifier.size(10.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = recurringText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeColor,
+                                maxLines = 1,
+                                textAlign = TextAlign.End
+                            )
+                        }
+                    }
+                }
+
+                if (onAddDebtClick != null && !isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(primaryColor.copy(alpha = 0.12f))
+                            .clickable {
+                                focusManager.clearFocus()
+                                onAddDebtClick()
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = badgeIcon,
-                            contentDescription = null,
-                            tint = badgeColor,
-                            modifier = Modifier.size(10.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = recurringText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeColor,
-                            maxLines = 1,
-                            textAlign = TextAlign.End
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Debt",
+                            tint = primaryColor,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

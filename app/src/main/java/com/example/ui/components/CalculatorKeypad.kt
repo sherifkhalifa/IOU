@@ -38,40 +38,14 @@ fun CalculatorKeypad(
 ) {
     fun evaluateExpression(expr: String): String {
         try {
-            val cleaned = expr.trim()
-            if (cleaned.isEmpty()) return "0"
-            val operators = listOf("+", "-", "×", "÷", "*", "/")
-            val op = operators.firstOrNull { cleaned.contains(it) && !cleaned.startsWith("-") }
-                ?: if (cleaned.startsWith("-")) {
-                    operators.firstOrNull { cleaned.substring(1).contains(it) }
-                } else null
-
-            if (op != null) {
-                val idx = if (cleaned.startsWith("-")) {
-                    cleaned.indexOf(op, 1)
-                } else {
-                    cleaned.indexOf(op)
-                }
-                if (idx > 0 && idx < cleaned.length - 1) {
-                    val p1 = cleaned.substring(0, idx).trim().toDoubleOrNull()
-                    val p2 = cleaned.substring(idx + 1).trim().toDoubleOrNull()
-                    if (p1 != null && p2 != null) {
-                        val res = when (op) {
-                            "+", " " -> p1 + p2
-                            "-" -> p1 - p2
-                            "×", "*" -> p1 * p2
-                            "÷", "/" -> if (p2 != 0.0) p1 / p2 else p1
-                            else -> p1
-                        }
-                        val df = DecimalFormat("#.##")
-                        return df.format(res)
-                    }
-                }
+            val trimmed = expr.trim()
+            if (trimmed.isEmpty()) return ""
+            val res = com.example.util.CalculatorEngine.evaluate(trimmed)
+            if (res != null) {
+                return com.example.util.CalculatorEngine.formatResult(res)
             }
-            return cleaned
-        } catch (_: Exception) {
-            return expr
-        }
+        } catch (_: Exception) {}
+        return expr
     }
 
     fun onKeyClick(key: String) {
@@ -79,21 +53,33 @@ fun CalculatorKeypad(
             "C" -> onAmountChange("")
             "⌫" -> {
                 if (amountText.isNotEmpty()) {
-                    onAmountChange(amountText.dropLast(1))
+                    val trimmed = amountText.trimEnd()
+                    onAmountChange(if (trimmed.length > 1) trimmed.dropLast(1) else "")
                 }
             }
             "=" -> {
                 val evaluated = evaluateExpression(amountText)
-                onAmountChange(evaluated)
+                if (evaluated.isNotEmpty()) {
+                    onAmountChange(evaluated)
+                }
             }
             "✓" -> {
                 val evaluated = evaluateExpression(amountText)
-                onAmountChange(evaluated)
+                if (evaluated.isNotEmpty()) {
+                    onAmountChange(evaluated)
+                }
                 onDone()
             }
             "+", "-", "×", "÷" -> {
-                if (amountText.isNotEmpty() && !amountText.endsWith("+") && !amountText.endsWith("-") && !amountText.endsWith("×") && !amountText.endsWith("÷")) {
-                    onAmountChange("$amountText $key ")
+                if (amountText.isNotEmpty()) {
+                    val trimmed = amountText.trim()
+                    val lastChar = trimmed.lastOrNull()
+                    if (lastChar == '+' || lastChar == '-' || lastChar == '×' || lastChar == '÷' || lastChar == '*' || lastChar == '/') {
+                        val withoutLast = trimmed.dropLast(1).trimEnd()
+                        onAmountChange("$withoutLast $key ")
+                    } else {
+                        onAmountChange("$trimmed $key ")
+                    }
                 }
             }
             "." -> {
@@ -142,7 +128,9 @@ fun CalculatorKeypad(
             IconButton(
                 onClick = {
                     val evaluated = evaluateExpression(amountText)
-                    onAmountChange(evaluated)
+                    if (evaluated.isNotEmpty()) {
+                        onAmountChange(evaluated)
+                    }
                     onDone()
                 },
                 modifier = Modifier.size(34.dp)
