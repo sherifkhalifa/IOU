@@ -1489,31 +1489,31 @@ fun HomeScreen(
                                         val isSelected = tab2SelectedDebts.contains(debt.id)
                                         val isActionsExpanded = expandedDebtTabActionIds.contains(debt.id)
 
-                                        Surface(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .focusProperties { canFocus = false }
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        focusManager.clearFocus()
-                                                        if (isMultiSelectMode) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .focusProperties { canFocus = false }
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            focusManager.clearFocus()
+                                                            if (isMultiSelectMode) {
+                                                                viewModel.toggleSelectDebt(debt.id)
+                                                            } else {
+                                                                if (person != null) onNavigateToContact(person.id)
+                                                            }
+                                                        },
+                                                        onLongClick = {
+                                                            focusManager.clearFocus()
                                                             viewModel.toggleSelectDebt(debt.id)
-                                                        } else {
-                                                            if (person != null) onNavigateToContact(person.id)
                                                         }
-                                                    },
-                                                    onLongClick = {
-                                                        focusManager.clearFocus()
-                                                        viewModel.toggleSelectDebt(debt.id)
-                                                    }
-                                                ),
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                                            border = null,
-                                            tonalElevation = 0.dp,
-                                            shadowElevation = if (isSelected) 0.dp else 0.5.dp
-                                        ) {
+                                                    ),
+                                                shape = RoundedCornerShape(0.dp),
+                                                color = if (isSelected) primaryColor.copy(alpha = 0.12f) else Color.Transparent,
+                                                border = null,
+                                                tonalElevation = 0.dp,
+                                                shadowElevation = 0.dp
+                                            ) {
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1802,6 +1802,11 @@ fun HomeScreen(
                                                 }
                                             }
                                         }
+                                        HorizontalDivider(
+                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                            thickness = 0.8.dp,
+                                            modifier = Modifier.padding(horizontal = 8.dp)
+                                        )
                                     }
                                 }
                             }
@@ -1809,6 +1814,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
 
             // Floating "Paste Here" button with 'X' icon to skip
             if (copiedItem != null) {

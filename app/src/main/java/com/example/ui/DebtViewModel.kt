@@ -914,6 +914,17 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setFolderPinned(folderId: Long, isPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setFolderPinned(folderId, isPinned)
+            snackbarMessage.value = if (isPinned) "Folder pinned to top" else "Folder unpinned"
+        }
+    }
+
+    fun restorePerson(personId: Long) {
+        unarchivePerson(personId)
+    }
+
     // --- Add Person without requiring debt ---
     fun addPerson(
         name: String,
@@ -1151,6 +1162,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         recurrenceEndType: String? = null,
         recurrenceEndDate: Long? = null,
         recurrenceMaxCount: Int? = null,
+        folderId: Long = 0L,
         onComplete: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -1165,7 +1177,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 recurrenceInterval = recurrenceInterval,
                 recurrenceEndType = recurrenceEndType,
                 recurrenceEndDate = recurrenceEndDate,
-                recurrenceMaxCount = recurrenceMaxCount
+                recurrenceMaxCount = recurrenceMaxCount,
+                folderId = folderId
             )
             snackbarMessage.value = if (isRecurring) "Recurring debt scheduled" else "Debt recorded"
             onComplete()
@@ -1696,6 +1709,32 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             val id = repository.createFolder(name, colorIndex, iconIndex)
             snackbarMessage.value = "Folder created: $name"
             onCreated(id)
+        }
+    }
+
+    fun getFoldersForPerson(personId: Long): kotlinx.coroutines.flow.Flow<List<FolderEntity>> {
+        return repository.getFoldersForPersonFlow(personId)
+    }
+
+    fun createFolderForPerson(
+        personId: Long,
+        name: String,
+        parentFolderId: Long? = null,
+        colorIndex: Int = 0,
+        iconIndex: Int = 0,
+        onCreated: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val id = repository.createFolderForPerson(personId, name, parentFolderId, colorIndex, iconIndex)
+            snackbarMessage.value = "Folder created: $name"
+            onCreated(id)
+        }
+    }
+
+    fun setDebtFolder(debtId: Long, folderId: Long) {
+        viewModelScope.launch {
+            repository.setDebtFolder(debtId, folderId)
+            snackbarMessage.value = "Moved to folder"
         }
     }
 

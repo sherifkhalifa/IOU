@@ -22,6 +22,9 @@ data class FolderEntity(
     @ColumnInfo(name = "parent_folder_id")
     val parentFolderId: Long? = null,
 
+    @ColumnInfo(name = "person_id", defaultValue = "0")
+    val personId: Long = 0L,
+
     @ColumnInfo(name = "is_pinned", defaultValue = "0")
     val isPinned: Boolean = false,
 

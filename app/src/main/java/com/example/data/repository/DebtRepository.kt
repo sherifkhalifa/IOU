@@ -227,11 +227,13 @@ class DebtRepository(
         recurrenceEndType: String? = null,
         recurrenceEndDate: Long? = null,
         recurrenceMaxCount: Int? = null,
-        isRecurrenceActive: Boolean = true
+        isRecurrenceActive: Boolean = true,
+        folderId: Long = 0L
     ): Long = withContext(Dispatchers.IO) {
         val signedAmount = if (isIOwe) -abs(amount) else abs(amount)
         val entry = DebtPaybackEntity(
             personId = personId,
+            folderId = folderId,
             amount = signedAmount,
             date = date,
             isDebt = if (isIOwe) 1 else 0,
@@ -515,6 +517,34 @@ class DebtRepository(
 
     suspend fun setPersonFolder(personId: Long, folderId: Long) = withContext(Dispatchers.IO) {
         personDao.updatePersonFolder(personId, folderId)
+        triggerAutoBackup()
+    }
+
+    fun getFoldersForPersonFlow(personId: Long): Flow<List<FolderEntity>> =
+        folderDao.getFoldersForPersonFlow(personId)
+
+    suspend fun createFolderForPerson(
+        personId: Long,
+        name: String,
+        parentFolderId: Long? = null,
+        colorIndex: Int = 0,
+        iconIndex: Int = 0
+    ): Long = withContext(Dispatchers.IO) {
+        val f = FolderEntity(
+            name = name.trim(),
+            personId = personId,
+            parentFolderId = parentFolderId,
+            colorIndex = colorIndex,
+            iconIndex = iconIndex,
+            isPinned = false
+        )
+        val id = folderDao.insert(f)
+        triggerAutoBackup()
+        id
+    }
+
+    suspend fun setDebtFolder(debtId: Long, folderId: Long) = withContext(Dispatchers.IO) {
+        debtPaybackDao.updateDebtFolder(debtId, folderId)
         triggerAutoBackup()
     }
 

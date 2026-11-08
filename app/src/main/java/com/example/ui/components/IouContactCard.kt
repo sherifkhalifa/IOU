@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -301,31 +302,31 @@ fun IouContactCard(
     // 2. List or Dialer Mode (Clean surface without swipe-to-dismiss)
     val isListMode = viewMode == ThemeHelper.VIEW_MODE_LIST
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .focusProperties { canFocus = false }
-            .combinedClickable(
-                onClick = {
-                    focusManager.clearFocus()
-                    onClick()
-                },
-                onLongClick = {
-                    focusManager.clearFocus()
-                    onLongClick()
-                }
-            ),
-        shape = RoundedCornerShape(14.dp),
-        color = if (isSelected) {
-            primaryColor.copy(alpha = 0.12f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = null,
-        tonalElevation = 0.dp,
-        shadowElevation = if (isSelected) 0.dp else 0.5.dp
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusProperties { canFocus = false }
+                .combinedClickable(
+                    onClick = {
+                        focusManager.clearFocus()
+                        onClick()
+                    },
+                    onLongClick = {
+                        focusManager.clearFocus()
+                        onLongClick()
+                    }
+                ),
+            shape = RoundedCornerShape(0.dp),
+            color = if (isSelected) {
+                primaryColor.copy(alpha = 0.12f)
+            } else {
+                Color.Transparent
+            },
+            border = null,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -527,5 +528,12 @@ fun IouContactCard(
                 }
             }
         }
+        }
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            thickness = 0.8.dp,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
     }
 }
+

@@ -57,6 +57,9 @@ import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -66,6 +69,9 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Redo
+import androidx.compose.runtime.mutableIntStateOf
+import com.example.data.model.FolderEntity
+import com.example.util.FolderIcons
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -144,6 +150,7 @@ import kotlin.math.abs
 @Composable
 fun ContactDetailScreen(
     contactId: Long,
+    isReadOnly: Boolean = false,
     viewModel: DebtViewModel,
     onNavigateBack: () -> Unit,
     onNavigateToAddDebt: (personId: Long) -> Unit,
@@ -157,12 +164,23 @@ fun ContactDetailScreen(
     val currency by viewModel.currency.collectAsState()
     val allFolders by viewModel.allFolders.collectAsState()
     val personSummaries by viewModel.personSummaries.collectAsState()
+    val archivedPersons by viewModel.archivedPersons.collectAsState()
     val themeOption by viewModel.themeOption.collectAsState()
     val swipeEnabled by viewModel.swipeActionsEnabled.collectAsState()
 
     val summary = personSummaries.find { it.person.id == contactId }
-    val person = summary?.person
-    val allPersonItems = summary?.activeItems ?: emptyList()
+    val archivedPerson = archivedPersons.find { it.id == contactId }
+    val person = summary?.person ?: archivedPerson
+    val itemsFromDb by viewModel.getItemsForPerson(contactId).collectAsState(initial = emptyList())
+    val allPersonItems = if (summary != null) summary.activeItems else itemsFromDb
+
+    val personFolders by viewModel.getFoldersForPerson(contactId).collectAsState(initial = emptyList())
+    var activePersonFolderId by remember { mutableStateOf<Long?>(null) }
+    var showCreatePersonFolderDialog by remember { mutableStateOf(false) }
+    var parentFolderForNewFolder by remember { mutableStateOf<Long?>(null) }
+    var personFolderToEdit by remember { mutableStateOf<FolderEntity?>(null) }
+    var personFolderToDelete by remember { mutableStateOf<FolderEntity?>(null) }
+    var debtToAssignFolder by remember { mutableStateOf<DebtPaybackEntity?>(null) }
 
     val copiedItem by viewModel.copiedItem.collectAsState()
 
@@ -272,8 +290,22 @@ fun ContactDetailScreen(
         }
     }
 
+    fun getDescendantFolderIds(folderId: Long, folders: List<FolderEntity>): Set<Long> {
+        val result = mutableSetOf(folderId)
+        var added = true
+        while (added) {
+            val children = folders.filter { it.parentFolderId in result && !result.contains(it.id) }.map { it.id }
+            if (children.isEmpty()) {
+                added = false
+            } else {
+                result.addAll(children)
+            }
+        }
+        return result
+    }
+
     // Filter and Sort display items
-    val filteredDisplayItems = remember(displayItems, searchQuery, contactFilter, contactSort) {
+    val filteredDisplayItems = remember(displayItems, searchQuery, contactFilter, contactSort, activePersonFolderId, personFolders) {
         val q = searchQuery.trim().lowercase()
         var list = displayItems.filter { item ->
             if (q.isEmpty()) true else {
@@ -282,6 +314,11 @@ fun ContactDetailScreen(
                 val idStr = item.id.toString()
                 note.contains(q) || amt.contains(q) || idStr.contains(q)
             }
+        }
+
+        if (activePersonFolderId != null) {
+            val folderIds = getDescendantFolderIds(activePersonFolderId!!, personFolders)
+            list = list.filter { it.folderId in folderIds }
         }
 
         list = when (contactFilter) {
@@ -530,6 +567,7 @@ fun ContactDetailScreen(
             }
         },
         floatingActionButton = {
+            if (!isReadOnly) {
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -583,6 +621,7 @@ fun ContactDetailScreen(
                     contentColor = Color.White,
                     shape = RoundedCornerShape(16.dp)
                 )
+            }
             }
         }
     ) { innerPadding ->
@@ -848,28 +887,288 @@ fun ContactDetailScreen(
                 }
             }
 
-            if (filteredDisplayItems.isEmpty()) {
-                Column(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
-                    profileBalanceCard()
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (searchQuery.isNotEmpty()) "No matching debts found" else "No debts recorded for ${person?.name ?: "this contact"}. Tap 'Add Debt' below.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(24.dp)
-                        )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                // 1. Read-only banner if archived
+                item {
+                    if (isReadOnly) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Column {
+                                        Text(
+                                            text = "Archived Contact (Read-Only)",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            text = "All search, filter, and export features active",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.restorePerson(contactId)
+                                        Toast.makeText(context, "${person?.name ?: "Contact"} restored", Toast.LENGTH_SHORT).show()
+                                        onNavigateBack()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = primaryColor),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Unarchive, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Restore", fontSize = 12.sp, color = Color.White)
+                                }
+                            }
+                        }
                     }
                 }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        profileBalanceCard()
+
+                // 2. Profile and Balance Card
+                item {
+                    profileBalanceCard()
+                }
+
+                // 3. Person Folders Bar (Sum debts inside each folder, subfolders, filter, unpinned by default)
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (personFolders.isEmpty()) "Folders" else "Folders (${personFolders.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!isReadOnly) {
+                                TextButton(
+                                    onClick = {
+                                        parentFolderForNewFolder = activePersonFolderId
+                                        showCreatePersonFolderDialog = true
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("New Folder", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (personFolders.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // "All Debts" chip
+                                Surface(
+                                    onClick = { activePersonFolderId = null },
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (activePersonFolderId == null) primaryColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                ) {
+                                    Text(
+                                        text = "All (${displayItems.size})",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        color = if (activePersonFolderId == null) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                personFolders.forEach { f ->
+                                    val isSelected = activePersonFolderId == f.id
+                                    val isSub = f.parentFolderId != null
+                                    val fDebts = displayItems.filter { it.folderId in getDescendantFolderIds(f.id, personFolders) }
+                                    val fNet = fDebts.sumOf {
+                                        val isThey = (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1)
+                                        if (isThey) abs(it.amount) else -abs(it.amount)
+                                    }
+                                    val netStr = CurrencyHelper.formatAmount(abs(fNet), currency)
+                                    val netBadgeText = if (fNet > 0) "+$netStr" else if (fNet < 0) "-$netStr" else "0"
+                                    val netBadgeColor = if (fNet > 0) Color(0xFF16A34A) else if (fNet < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    var showFolderMenu by remember { mutableStateOf(false) }
+
+                                    Box {
+                                        Surface(
+                                            modifier = Modifier.combinedClickable(
+                                                onClick = {
+                                                    activePersonFolderId = if (isSelected) null else f.id
+                                                },
+                                                onLongClick = {
+                                                    if (!isReadOnly) showFolderMenu = true
+                                                }
+                                            ),
+                                            shape = RoundedCornerShape(20.dp),
+                                            color = if (isSelected) primaryColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                            border = if (isSelected) null else BorderStroke(0.5.dp, AvatarColors.getColor(f.colorIndex).copy(alpha = 0.5f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = FolderIcons.getIcon(f.iconIndex),
+                                                    contentDescription = null,
+                                                    tint = if (isSelected) Color.White else AvatarColors.getColor(f.colorIndex),
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = if (isSub) "↳ ${f.name}" else f.name,
+                                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                if (f.isPinned) {
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.PushPin,
+                                                        contentDescription = "Pinned",
+                                                        tint = if (isSelected) Color.White else primaryColor,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = if (isSelected) Color.White.copy(alpha = 0.25f) else netBadgeColor.copy(alpha = 0.12f)
+                                                ) {
+                                                    Text(
+                                                        text = netBadgeText,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                        color = if (isSelected) Color.White else netBadgeColor,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = showFolderMenu,
+                                            onDismissRequest = { showFolderMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text(if (f.isPinned) "Unpin Folder" else "Pin Folder") },
+                                                onClick = {
+                                                    viewModel.setFolderPinned(f.id, !f.isPinned)
+                                                    showFolderMenu = false
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Add Subfolder") },
+                                                onClick = {
+                                                    parentFolderForNewFolder = f.id
+                                                    showCreatePersonFolderDialog = true
+                                                    showFolderMenu = false
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Delete Folder") },
+                                                onClick = {
+                                                    personFolderToDelete = f
+                                                    showFolderMenu = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Active folder filter breadcrumb
+                        if (activePersonFolderId != null) {
+                            val activeFolder = personFolders.find { it.id == activePersonFolderId }
+                            if (activeFolder != null) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = primaryColor.copy(alpha = 0.08f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.FilterList, contentDescription = null, tint = primaryColor, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Filtered to: ${activeFolder.name}",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = primaryColor
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { activePersonFolderId = null },
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = "Clear filter", tint = primaryColor, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+
+                // 4. Empty State or Debt List
+                if (filteredDisplayItems.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 40.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (searchQuery.isNotEmpty()) "No matching debts found" else if (activePersonFolderId != null) "No debts in this folder yet" else "No debts recorded for ${person?.name ?: "this contact"}.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(24.dp)
+                            )
+                        }
+                    }
+                } else {
                     itemsIndexed(filteredDisplayItems, key = { _, item -> item.id }) { index, item ->
                         val isSelected = selectedDebtIds.contains(item.id)
                         val payments = paymentsByParentDebt[item.id] ?: emptyList()
@@ -883,484 +1182,481 @@ fun ContactDetailScreen(
                         val itemCurr = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                         val isTheyOwe = (item.isDebt == 0 && item.amount >= 0) || (item.amount > 0 && item.isDebt != 1)
 
-                        val dismissState = rememberSwipeToDismissBoxState(
-                            confirmValueChange = { value ->
-                                if (!swipeEnabled) return@rememberSwipeToDismissBoxState false
-                                when (value) {
-                                    SwipeToDismissBoxValue.StartToEnd -> {
-                                        onNavigateToEditDebt(item.id)
-                                        false
-                                    }
-                                    SwipeToDismissBoxValue.EndToStart -> {
-                                        itemToDeleteConfirm = item
-                                        false
-                                    }
-                                    SwipeToDismissBoxValue.Settled -> false
-                                }
-                            }
-                        )
-
-                        SwipeToDismissBox(
-                            state = dismissState,
-                            enableDismissFromStartToEnd = swipeEnabled,
-                            enableDismissFromEndToStart = swipeEnabled,
-                            backgroundContent = {
-                                val direction = dismissState.dismissDirection
-                                val color by animateColorAsState(
-                                    when (dismissState.targetValue) {
-                                        SwipeToDismissBoxValue.StartToEnd -> Color(0xFF2563EB)
-                                        SwipeToDismissBoxValue.EndToStart -> Color(0xFFDC2626)
-                                        SwipeToDismissBoxValue.Settled -> Color.Transparent
-                                    },
-                                    label = "debt_swipe_bg"
-                                )
-                                Box(
+                        val debtItemContent = @Composable {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(color)
-                                        .padding(horizontal = 20.dp),
-                                    contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd
-                                ) {
-                                    if (direction == SwipeToDismissBoxValue.StartToEnd) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Edit", color = Color.White, fontWeight = FontWeight.Bold)
-                                        }
-                                    } else if (direction == SwipeToDismissBoxValue.EndToStart) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.White)
-                                        }
-                                    }
-                                }
-                            }
-                        ) {
-                            // Large, easily visible Debt Card
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .focusProperties { canFocus = false }
-                                    .combinedClickable(
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            if (isSelectionMode) {
-                                                val set = selectedDebtIds.toMutableSet()
-                                                if (set.contains(item.id)) set.remove(item.id) else set.add(item.id)
-                                                selectedDebtIds = set
-                                                if (set.isEmpty()) isSelectionMode = false
-                                                lastSelectedIndex = index
-                                            } else {
-                                                itemToView = item
-                                            }
-                                        },
-                                        onLongClick = {
-                                            focusManager.clearFocus()
-                                            if (!isSelectionMode) {
-                                                isSelectionMode = true
-                                                selectedDebtIds = setOf(item.id)
-                                                lastSelectedIndex = index
-                                            } else {
-                                                // Range selection in debts!
-                                                val start = lastSelectedIndex ?: index
-                                                val min = minOf(start, index)
-                                                val max = maxOf(start, index)
-                                                val newSet = selectedDebtIds.toMutableSet()
-                                                for (i in min..max) {
-                                                    if (i in filteredDisplayItems.indices) {
-                                                        newSet.add(filteredDisplayItems[i].id)
+                                        .fillMaxWidth()
+                                        .focusProperties { canFocus = false }
+                                        .combinedClickable(
+                                            onClick = {
+                                                focusManager.clearFocus()
+                                                if (isSelectionMode) {
+                                                    val set = selectedDebtIds.toMutableSet()
+                                                    if (set.contains(item.id)) set.remove(item.id) else set.add(item.id)
+                                                    selectedDebtIds = set
+                                                    if (set.isEmpty()) isSelectionMode = false
+                                                    lastSelectedIndex = index
+                                                } else {
+                                                    itemToView = item
+                                                }
+                                            },
+                                            onLongClick = {
+                                                focusManager.clearFocus()
+                                                if (!isReadOnly) {
+                                                    if (!isSelectionMode) {
+                                                        isSelectionMode = true
+                                                        selectedDebtIds = setOf(item.id)
+                                                        lastSelectedIndex = index
+                                                    } else {
+                                                        val start = lastSelectedIndex ?: index
+                                                        val min = minOf(start, index)
+                                                        val max = maxOf(start, index)
+                                                        val newSet = selectedDebtIds.toMutableSet()
+                                                        for (i in min..max) {
+                                                            if (i in filteredDisplayItems.indices) {
+                                                                newSet.add(filteredDisplayItems[i].id)
+                                                            }
+                                                        }
+                                                        selectedDebtIds = newSet
                                                     }
                                                 }
-                                                selectedDebtIds = newSet
                                             }
-                                        }
-                                    ),
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
-                                border = null,
-                                tonalElevation = 0.dp,
-                                shadowElevation = if (isSelected) 0.dp else 0.5.dp
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) {
-                                    // Row 1: Note / Description + Amount Display
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                if (isSelected) {
+                                        ),
+                                    shape = RoundedCornerShape(0.dp),
+                                    color = if (isSelected) primaryColor.copy(alpha = 0.12f) else Color.Transparent,
+                                    border = null,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 0.dp
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
+                                        // Row 1: Note / Description + Amount Display
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    if (isSelected) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(20.dp)
+                                                                .clip(CircleShape)
+                                                                .background(primaryColor),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Check,
+                                                                contentDescription = "Selected",
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(12.dp)
+                                                            )
+                                                        }
+                                                        Spacer(modifier = Modifier.width(6.dp))
+                                                    }
                                                     Box(
                                                         modifier = Modifier
-                                                            .size(20.dp)
+                                                            .size(7.dp)
                                                             .clip(CircleShape)
-                                                            .background(primaryColor),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
+                                                            .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
+                                                    )
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Text(
+                                                        text = item.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    if (item.isPinned) {
+                                                        Spacer(modifier = Modifier.width(4.dp))
                                                         Icon(
-                                                            imageVector = Icons.Default.Check,
-                                                            contentDescription = "Selected",
-                                                            tint = Color.White,
+                                                            imageVector = Icons.Default.PushPin,
+                                                            contentDescription = "Pinned",
+                                                            tint = primaryColor,
                                                             modifier = Modifier.size(12.dp)
                                                         )
                                                     }
-                                                    Spacer(modifier = Modifier.width(6.dp))
                                                 }
-                                                // Small colored dot prefix: red for my debt (I owe), green for payment (they owe)
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
-                                                Text(
-                                                    text = item.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.weight(1f, fill = false)
-                                                )
-                                                if (item.isPinned) {
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Default.PushPin,
-                                                        contentDescription = "Pinned",
-                                                        tint = primaryColor,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                            }
 
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(item.date))),
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                if (item.isRecurring) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(4.dp),
-                                                        color = if (item.isRecurrenceActive) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                                            verticalAlignment = Alignment.CenterVertically
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(item.date))),
+                                                        fontSize = 11.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+
+                                                    // Assigned folder badge if any
+                                                    if (item.folderId != 0L) {
+                                                        val assignedFolder = personFolders.find { it.id == item.folderId }
+                                                        if (assignedFolder != null) {
+                                                            Surface(
+                                                                shape = RoundedCornerShape(4.dp),
+                                                                color = AvatarColors.getColor(assignedFolder.colorIndex).copy(alpha = 0.14f)
+                                                            ) {
+                                                                Row(
+                                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = FolderIcons.getIcon(assignedFolder.iconIndex),
+                                                                        contentDescription = null,
+                                                                        tint = AvatarColors.getColor(assignedFolder.colorIndex),
+                                                                        modifier = Modifier.size(10.dp)
+                                                                    )
+                                                                    Spacer(modifier = Modifier.width(3.dp))
+                                                                    Text(
+                                                                        text = assignedFolder.name,
+                                                                        fontSize = 10.sp,
+                                                                        color = AvatarColors.getColor(assignedFolder.colorIndex),
+                                                                        fontWeight = FontWeight.SemiBold
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if (item.isRecurring) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(4.dp),
+                                                            color = if (item.isRecurrenceActive) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant
                                                         ) {
-                                                            Icon(
-                                                                imageVector = if (item.isRecurrenceActive) Icons.Default.Repeat else Icons.Default.EventBusy,
-                                                                contentDescription = "Recurring",
-                                                                tint = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(10.dp)
-                                                            )
-                                                            Spacer(modifier = Modifier.width(3.dp))
-                                                            Text(
-                                                                text = if (item.isRecurrenceActive) (item.recurrenceInterval ?: "Recurring") else "Stopped",
-                                                                fontSize = 9.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1
-                                                            )
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = if (item.isRecurrenceActive) Icons.Default.Repeat else Icons.Default.EventBusy,
+                                                                    contentDescription = "Recurring",
+                                                                    tint = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(10.dp)
+                                                                )
+                                                                Spacer(modifier = Modifier.width(3.dp))
+                                                                Text(
+                                                                    text = when {
+                                                                        !item.isRecurrenceActive -> "Paused"
+                                                                        item.recurrenceInterval == "DAILY" -> "Daily"
+                                                                        item.recurrenceInterval == "WEEKLY" -> "Weekly"
+                                                                        item.recurrenceInterval == "YEARLY" -> "Yearly"
+                                                                        else -> "Monthly"
+                                                                    },
+                                                                    fontSize = 10.sp,
+                                                                    color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
                                             }
-                                        }
 
-                                        // Prominent Net Balance with Original Debt in Smaller Font
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            if (hasPayments) {
-                                                val netDiff = origAmount - totalPaid
-                                                val isSettled = abs(netDiff) <= 0.001
-                                                val isOverpaid = netDiff < -0.001
-                                                val currentIsTheyOwe = if (isOverpaid) !isTheyOwe else isTheyOwe
-                                                val displayNet = if (isOverpaid) abs(netDiff) else netDiff
-                                                val displayColor = if (isSettled) Color(0xFF16A34A) else if (currentIsTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
-
-                                                Text(
-                                                    text = if (isSettled) "SETTLED" else "${if (currentIsTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(displayNet, itemCurr)}",
-                                                    fontSize = 16.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = displayColor
-                                                )
-                                                Text(
-                                                    text = "Paid: ${CurrencyHelper.formatAmount(totalPaid, itemCurr)} / Orig: ${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
-                                                    fontSize = 16.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
-                                                )
-                                                Text(
-                                                    text = if (isTheyOwe) "they owe you" else "you owe them",
-                                                    fontSize = 10.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                            // Amount on the right
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                if (hasPayments) {
+                                                    Text(
+                                                        text = "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(netRemaining, itemCurr)}",
+                                                        fontSize = 16.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                                    )
+                                                    Text(
+                                                        text = "rem. of ${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = "${if (isTheyOwe) "+" else "-"}${CurrencyHelper.formatAmount(origAmount, itemCurr)}",
+                                                        fontSize = 16.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                                    )
+                                                    Text(
+                                                        text = if (isTheyOwe) "they owe you" else "you owe them",
+                                                        fontSize = 10.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
 
-                                    // Action buttons & Collapsed partial payments toggle
-                                    val isActionsExpanded = expandedActionDebtIds.contains(item.id)
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        // Portion payments collapse / expand toggle
-                                        if (hasPayments) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .clickable {
-                                                        expandedDebtIds = if (isExpanded) expandedDebtIds - item.id else expandedDebtIds + item.id
+                                        // Action buttons & Collapsed partial payments toggle
+                                        val isActionsExpanded = expandedActionDebtIds.contains(item.id)
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (hasPayments) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable {
+                                                            expandedDebtIds = if (isExpanded) expandedDebtIds - item.id else expandedDebtIds + item.id
+                                                        }
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Text(
+                                                        text = "${payments.size} payment(s)",
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(modifier = Modifier.width(1.dp))
+                                            }
+
+                                            // Small arrow down for expandable quick actions
+                                            IconButton(
+                                                onClick = {
+                                                    expandedActionDebtIds = if (isActionsExpanded) {
+                                                        expandedActionDebtIds - item.id
+                                                    } else {
+                                                        expandedActionDebtIds + item.id
                                                     }
-                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                                                },
+                                                modifier = Modifier.size(28.dp)
                                             ) {
                                                 Icon(
-                                                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Text(
-                                                    text = "${payments.size} payment(s)",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = MaterialTheme.colorScheme.primary
+                                                    imageVector = if (isActionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                    contentDescription = if (isActionsExpanded) "Hide actions" else "Show actions",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
                                                 )
                                             }
-                                        } else {
-                                            Spacer(modifier = Modifier.width(1.dp))
                                         }
 
-                                        // Expand/collapse actions button (small arrow down)
-                                        IconButton(
-                                            onClick = {
-                                                expandedActionDebtIds = if (isActionsExpanded) {
-                                                    expandedActionDebtIds - item.id
-                                                } else {
-                                                    expandedActionDebtIds + item.id
-                                                }
-                                            },
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isActionsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                contentDescription = if (isActionsExpanded) "Hide actions" else "Show actions",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-
-                                    // Expandable Quick Action Buttons (Pin, Record Payment, Copy, Cut, Edit, Delete)
-                                    AnimatedVisibility(visible = isActionsExpanded) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 4.dp)
-                                        ) {
-                                            HorizontalDivider(
-                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                                thickness = 0.8.dp
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.End,
-                                                verticalAlignment = Alignment.CenterVertically
+                                        // Expandable Actions Strip
+                                        AnimatedVisibility(visible = isActionsExpanded) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp)
                                             ) {
-                                                // Pin Debt
-                                                IconButton(
-                                                    onClick = {
-                                                        viewModel.toggleDebtPinned(item.id, item.isPinned)
-                                                        Toast.makeText(context, if (item.isPinned) "Unpinned debt" else "Pinned debt to top", Toast.LENGTH_SHORT).show()
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
+                                                HorizontalDivider(
+                                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                                    thickness = 0.6.dp
+                                                )
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.PushPin,
-                                                        contentDescription = "Pin",
-                                                        tint = if (item.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
+                                                    // Assign / Move to Folder
+                                                    if (!isReadOnly) {
+                                                        IconButton(
+                                                            onClick = { debtToAssignFolder = item },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Folder,
+                                                                contentDescription = "Assign Folder",
+                                                                tint = if (item.folderId != 0L) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    }
 
-                                                // Record Payment for this debt
-                                                IconButton(
-                                                    onClick = {
-                                                        Toast.makeText(context, "Record partial payment", Toast.LENGTH_SHORT).show()
-                                                        onNavigateToAddPayment(contactId, item.id)
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Payment,
-                                                        contentDescription = "Pay",
-                                                        tint = primaryColor,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-
-                                                // Copy Debt
-                                                IconButton(
-                                                    onClick = {
-                                                        viewModel.copyItem("DEBT", item.id)
-                                                        Toast.makeText(context, "Debt copied to clipboard", Toast.LENGTH_SHORT).show()
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ContentCopy,
-                                                        contentDescription = "Copy Debt",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-
-                                                // Cut / Move Debt
-                                                IconButton(
-                                                    onClick = {
-                                                        viewModel.cutItem("DEBT", item.id)
-                                                        Toast.makeText(context, "Debt cut (ready to move)", Toast.LENGTH_SHORT).show()
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.ContentCut,
-                                                        contentDescription = "Cut Debt",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-
-                                                // Edit Debt
-                                                IconButton(
-                                                    onClick = {
-                                                        Toast.makeText(context, "Edit debt details", Toast.LENGTH_SHORT).show()
-                                                        onNavigateToEditDebt(item.id)
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Edit,
-                                                        contentDescription = "Edit",
-                                                        tint = primaryColor,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-
-                                                // Stop or Resume Recurring schedule
-                                                if (item.isRecurring) {
-                                                    if (item.isRecurrenceActive) {
+                                                    // Pin Debt
+                                                    if (!isReadOnly) {
                                                         IconButton(
                                                             onClick = {
-                                                                viewModel.stopRecurring(item.id)
+                                                                viewModel.toggleDebtPinned(item.id, item.isPinned)
+                                                                Toast.makeText(context, if (item.isPinned) "Unpinned debt" else "Pinned debt to top", Toast.LENGTH_SHORT).show()
                                                             },
                                                             modifier = Modifier.size(30.dp)
                                                         ) {
                                                             Icon(
-                                                                imageVector = Icons.Default.EventBusy,
-                                                                contentDescription = "Stop Recurrence",
+                                                                imageVector = Icons.Default.PushPin,
+                                                                contentDescription = "Pin",
+                                                                tint = if (item.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    }
+
+                                                    // Record Payment for this debt
+                                                    if (!isReadOnly) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                Toast.makeText(context, "Record partial payment", Toast.LENGTH_SHORT).show()
+                                                                onNavigateToAddPayment(contactId, item.id)
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Payment,
+                                                                contentDescription = "Pay",
+                                                                tint = primaryColor,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    }
+
+                                                    // Copy Debt
+                                                    IconButton(
+                                                        onClick = {
+                                                            viewModel.copyItem("DEBT", item.id)
+                                                            Toast.makeText(context, "Debt copied to clipboard", Toast.LENGTH_SHORT).show()
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.ContentCopy,
+                                                            contentDescription = "Copy Debt",
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                    }
+
+                                                    // Cut / Move Debt
+                                                    if (!isReadOnly) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                viewModel.cutItem("DEBT", item.id)
+                                                                Toast.makeText(context, "Debt cut (ready to move)", Toast.LENGTH_SHORT).show()
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.ContentCut,
+                                                                contentDescription = "Cut Debt",
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    }
+
+                                                    // Edit Debt
+                                                    if (!isReadOnly) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                Toast.makeText(context, "Edit debt details", Toast.LENGTH_SHORT).show()
+                                                                onNavigateToEditDebt(item.id)
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Edit,
+                                                                contentDescription = "Edit",
+                                                                tint = primaryColor,
+                                                                modifier = Modifier.size(15.dp)
+                                                            )
+                                                        }
+                                                    }
+
+                                                    // Stop or Resume Recurring schedule
+                                                    if (item.isRecurring && !isReadOnly) {
+                                                        if (item.isRecurrenceActive) {
+                                                            IconButton(
+                                                                onClick = { viewModel.stopRecurring(item.id) },
+                                                                modifier = Modifier.size(30.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.EventBusy,
+                                                                    contentDescription = "Stop Recurrence",
+                                                                    tint = MaterialTheme.colorScheme.error,
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
+                                                        } else {
+                                                            IconButton(
+                                                                onClick = { viewModel.resumeRecurring(item.id) },
+                                                                modifier = Modifier.size(30.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.PlayArrow,
+                                                                    contentDescription = "Resume Recurrence",
+                                                                    tint = Color(0xFF16A34A),
+                                                                    modifier = Modifier.size(15.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // Delete Debt
+                                                    if (!isReadOnly) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                Toast.makeText(context, "Delete debt", Toast.LENGTH_SHORT).show()
+                                                                itemToDeleteConfirm = item
+                                                            },
+                                                            modifier = Modifier.size(30.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Delete,
+                                                                contentDescription = "Delete",
                                                                 tint = MaterialTheme.colorScheme.error,
                                                                 modifier = Modifier.size(15.dp)
                                                             )
                                                         }
-                                                    } else {
-                                                        IconButton(
-                                                            onClick = {
-                                                                viewModel.resumeRecurring(item.id)
-                                                            },
-                                                            modifier = Modifier.size(30.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Default.PlayArrow,
-                                                                contentDescription = "Resume Recurrence",
-                                                                tint = Color(0xFF16A34A),
-                                                                modifier = Modifier.size(15.dp)
-                                                            )
-                                                        }
                                                     }
-                                                }
-
-                                                // Delete Debt
-                                                IconButton(
-                                                    onClick = {
-                                                        Toast.makeText(context, "Delete debt", Toast.LENGTH_SHORT).show()
-                                                        itemToDeleteConfirm = item
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Delete,
-                                                        contentDescription = "Delete",
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
                                                 }
                                             }
                                         }
-                                    }
 
-                                    // Collapsed partial payment details
-                                    AnimatedVisibility(visible = isExpanded && hasPayments) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 10.dp)
-                                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text("Payment History:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                            payments.forEach { p ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(p.note ?: "Payment", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                                        Text(IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(p.date))), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                    }
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text(
-                                                            text = "-${CurrencyHelper.formatAmount(abs(p.amount), itemCurr)}",
-                                                            fontSize = 12.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = Color(0xFF16A34A)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(4.dp))
-                                                        IconButton(
-                                                            onClick = { paymentToEdit = p },
-                                                            modifier = Modifier.size(28.dp)
-                                                        ) {
-                                                            Icon(Icons.Default.Edit, contentDescription = "Edit Payment", tint = primaryColor, modifier = Modifier.size(14.dp))
+                                        // Collapsed partial payment details
+                                        AnimatedVisibility(visible = isExpanded && hasPayments) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 8.dp)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                                    .padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text("Payment History:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                                payments.forEach { p ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(p.note ?: "Payment", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                            Text(IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(p.date))), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                         }
-                                                        IconButton(
-                                                            onClick = { paymentToDeleteConfirm = p },
-                                                            modifier = Modifier.size(28.dp)
-                                                        ) {
-                                                            Icon(Icons.Default.Delete, contentDescription = "Delete Payment", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Text(
+                                                                text = "-${CurrencyHelper.formatAmount(abs(p.amount), itemCurr)}",
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = Color(0xFF16A34A)
+                                                            )
+                                                            if (!isReadOnly) {
+                                                                Spacer(modifier = Modifier.width(4.dp))
+                                                                IconButton(
+                                                                    onClick = { paymentToEdit = p },
+                                                                    modifier = Modifier.size(28.dp)
+                                                                ) {
+                                                                    Icon(Icons.Default.Edit, contentDescription = "Edit Payment", tint = primaryColor, modifier = Modifier.size(14.dp))
+                                                                }
+                                                                IconButton(
+                                                                    onClick = { paymentToDeleteConfirm = p },
+                                                                    modifier = Modifier.size(28.dp)
+                                                                ) {
+                                                                    Icon(Icons.Default.Delete, contentDescription = "Delete Payment", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(14.dp))
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1368,14 +1664,81 @@ fun ContactDetailScreen(
                                         }
                                     }
                                 }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    thickness = 0.8.dp,
+                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                )
                             }
+                        }
+
+                        // Swipe-to-dismiss is bypassed completely when swipe is disabled or screen is read-only!
+                        // This prevents any horizontal touch interception during vertical scrolling.
+                        if (swipeEnabled && !isReadOnly) {
+                            val dismissState = rememberSwipeToDismissBoxState(
+                                confirmValueChange = { value ->
+                                    when (value) {
+                                        SwipeToDismissBoxValue.StartToEnd -> {
+                                            onNavigateToEditDebt(item.id)
+                                            false
+                                        }
+                                        SwipeToDismissBoxValue.EndToStart -> {
+                                            itemToDeleteConfirm = item
+                                            false
+                                        }
+                                        SwipeToDismissBoxValue.Settled -> false
+                                    }
+                                }
+                            )
+
+                            SwipeToDismissBox(
+                                state = dismissState,
+                                enableDismissFromStartToEnd = true,
+                                enableDismissFromEndToStart = true,
+                                backgroundContent = {
+                                    val direction = dismissState.dismissDirection
+                                    val color by animateColorAsState(
+                                        when (dismissState.targetValue) {
+                                            SwipeToDismissBoxValue.StartToEnd -> Color(0xFF2563EB)
+                                            SwipeToDismissBoxValue.EndToStart -> Color(0xFFDC2626)
+                                            SwipeToDismissBoxValue.Settled -> Color.Transparent
+                                        },
+                                        label = "debt_swipe_bg"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(color)
+                                            .padding(horizontal = 20.dp),
+                                        contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd
+                                    ) {
+                                        if (direction == SwipeToDismissBoxValue.StartToEnd) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text("Edit", color = Color.White, fontWeight = FontWeight.Bold)
+                                            }
+                                        } else if (direction == SwipeToDismissBoxValue.EndToStart) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.White)
+                                            }
+                                        }
+                                    }
+                                }
+                            ) {
+                                debtItemContent()
+                            }
+                        } else {
+                            debtItemContent()
                         }
                     }
                 }
             }
         }
     }
-
     // Filter & Sort Dialog for debts
     if (showFilterSortDialog) {
         AlertDialog(
@@ -1743,4 +2106,230 @@ fun ContactDetailScreen(
             }
         )
     }
+
+    // Create Person Folder / Subfolder Dialog
+    if (showCreatePersonFolderDialog) {
+        var folderName by remember { mutableStateOf("") }
+        var selectedColorIndex by remember { mutableIntStateOf(0) }
+        var selectedIconIndex by remember { mutableIntStateOf(0) }
+        var selectedParentId by remember { mutableStateOf<Long?>(parentFolderForNewFolder) }
+        var isPinned by remember { mutableStateOf(false) } // Default unpinned!
+        var showParentDropdown by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showCreatePersonFolderDialog = false },
+            title = { Text(if (selectedParentId != null) "New Subfolder" else "New Folder", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(
+                        value = folderName,
+                        onValueChange = { folderName = it },
+                        label = { Text("Folder Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Parent Folder Selection
+                    if (personFolders.isNotEmpty()) {
+                        Column {
+                            Text("Parent Folder (for Subfolder)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val parentName = if (selectedParentId == null) "None (Root of Contact)" else personFolders.find { it.id == selectedParentId }?.name ?: "Root"
+                            Surface(
+                                onClick = { showParentDropdown = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(parentName, fontSize = 13.sp)
+                                    Icon(Icons.Default.ExpandMore, contentDescription = null)
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showParentDropdown,
+                                onDismissRequest = { showParentDropdown = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("None (Root of Contact)") },
+                                    onClick = {
+                                        selectedParentId = null
+                                        showParentDropdown = false
+                                    }
+                                )
+                                personFolders.forEach { pf ->
+                                    DropdownMenuItem(
+                                        text = { Text(pf.name) },
+                                        onClick = {
+                                            selectedParentId = pf.id
+                                            showParentDropdown = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Pin toggle (default false as requested: "these folders inside persons are not pinned by default unless I pin them")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { isPinned = !isPinned },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = isPinned, onCheckedChange = { isPinned = it })
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Pin folder to top", fontSize = 13.sp)
+                    }
+
+                    // Color Selector
+                    Text("Folder Color", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AvatarColors.PALETTE.forEachIndexed { idx, color ->
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                                    .clickable { selectedColorIndex = idx },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selectedColorIndex == idx) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (folderName.isNotBlank()) {
+                            viewModel.createFolderForPerson(
+                                personId = contactId,
+                                name = folderName.trim(),
+                                parentFolderId = selectedParentId,
+                                colorIndex = selectedColorIndex,
+                                iconIndex = selectedIconIndex
+                            ) { newId ->
+                                if (isPinned) {
+                                    viewModel.setFolderPinned(newId, true)
+                                }
+                            }
+                            showCreatePersonFolderDialog = false
+                        }
+                    },
+                    enabled = folderName.isNotBlank()
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePersonFolderDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    // Delete Person Folder Confirmation Dialog
+    personFolderToDelete?.let { pf ->
+        AlertDialog(
+            onDismissRequest = { personFolderToDelete = null },
+            title = { Text("Delete Folder?", fontWeight = FontWeight.Bold) },
+            text = { Text("Are you sure you want to delete '${pf.name}'? Debts inside will remain in this contact without a folder.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteFolder(pf.id)
+                        if (activePersonFolderId == pf.id) activePersonFolderId = null
+                        personFolderToDelete = null
+                        Toast.makeText(context, "Folder deleted", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { personFolderToDelete = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Move Debt to Folder Dialog
+    debtToAssignFolder?.let { targetDebt ->
+        AlertDialog(
+            onDismissRequest = { debtToAssignFolder = null },
+            title = { Text("Move Debt to Folder", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            viewModel.setDebtFolder(targetDebt.id, 0L)
+                            debtToAssignFolder = null
+                            Toast.makeText(context, "Moved to root", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (targetDebt.folderId == 0L) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    ) {
+                        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Folder, contentDescription = null, tint = primaryColor)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("No Folder (Root of Contact)", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    personFolders.forEach { pf ->
+                        val isCurrent = targetDebt.folderId == pf.id
+                        val isSub = pf.parentFolderId != null
+                        Surface(
+                            onClick = {
+                                viewModel.setDebtFolder(targetDebt.id, pf.id)
+                                debtToAssignFolder = null
+                                Toast.makeText(context, "Moved to '${pf.name}'", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isCurrent) primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (isSub) Spacer(modifier = Modifier.width(16.dp))
+                                Icon(FolderIcons.getIcon(pf.iconIndex), contentDescription = null, tint = AvatarColors.getColor(pf.colorIndex))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(if (isSub) "↳ ${pf.name}" else pf.name, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { debtToAssignFolder = null }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
 }

@@ -346,6 +346,7 @@ object WebDavSyncHelper {
                         filename.endsWith(".db", ignoreCase = true) ||
                         filename.endsWith(".json", ignoreCase = true) ||
                         filename.endsWith(".bak", ignoreCase = true) ||
+                        filename.endsWith(".txt", ignoreCase = true) ||
                         filename.contains("iou_backup", ignoreCase = true) ||
                         filename.contains("backup", ignoreCase = true)
 
@@ -382,11 +383,12 @@ object WebDavSyncHelper {
 
             var deletedCount = 0
 
-            // 1. Purge all 0-byte remote files
+            // 1. Aggressively purge all 0-byte remote files
             for (zeroFile in zeroByteFiles) {
                 try {
+                    val cleanUrl = zeroFile.fullUrl.replace("([^:])//+".toRegex(), "$1/")
                     val delReq = Request.Builder()
-                        .url(zeroFile.fullUrl)
+                        .url(cleanUrl)
                         .header("Authorization", auth)
                         .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
                         .delete()
@@ -399,14 +401,15 @@ object WebDavSyncHelper {
                 } catch (_: Exception) {}
             }
 
-            // 2. Prune valid backups past retention limit
+            // 2. Aggressively prune valid backups past retention limit
             if (max > 0 && validFiles.size > max) {
                 val sortedFiles = validFiles.sortedByDescending { it.filename }
                 for (i in max until sortedFiles.size) {
                     val toDelete = sortedFiles[i]
                     try {
+                        val cleanUrl = toDelete.fullUrl.replace("([^:])//+".toRegex(), "$1/")
                         val delReq = Request.Builder()
-                            .url(toDelete.fullUrl)
+                            .url(cleanUrl)
                             .header("Authorization", auth)
                             .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
                             .delete()

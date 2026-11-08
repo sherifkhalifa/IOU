@@ -36,7 +36,7 @@ import java.util.Locale
 
 sealed interface Screen {
     data object Home : Screen
-    data class ContactDetail(val contactId: Long) : Screen
+    data class ContactDetail(val contactId: Long, val isReadOnly: Boolean = false) : Screen
     data object Settings : Screen
     data class AddPerson(val prefilledFolderId: Long? = null) : Screen
     data class AddDebt(val preselectedPersonId: Long? = null) : Screen
@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
                             is Screen.ContactDetail -> {
                                 ContactDetailScreen(
                                     contactId = currentScreen.contactId,
+                                    isReadOnly = currentScreen.isReadOnly,
                                     viewModel = viewModel,
                                     onNavigateBack = { navigateBack() },
                                     onNavigateToAddDebt = { personId ->
@@ -215,7 +216,10 @@ class MainActivity : ComponentActivity() {
                             is Screen.ArchivedItems -> {
                                 ArchivedItemsScreen(
                                     viewModel = viewModel,
-                                    onNavigateBack = { navigateBack() }
+                                    onNavigateBack = { navigateBack() },
+                                    onNavigateToContact = { id ->
+                                        navigateTo(Screen.ContactDetail(id, isReadOnly = true))
+                                    }
                                 )
                             }
                         }

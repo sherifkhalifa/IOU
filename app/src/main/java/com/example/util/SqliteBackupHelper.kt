@@ -301,11 +301,24 @@ object SqliteBackupHelper {
                     f.name.endsWith(".db", ignoreCase = true) ||
                     f.name.endsWith(".json", ignoreCase = true) ||
                     f.name.endsWith(".bak", ignoreCase = true) ||
+                    f.name.endsWith(".txt", ignoreCase = true) ||
                     f.name.contains("iou_backup", ignoreCase = true) ||
                     f.name.contains("backup", ignoreCase = true) ||
                     isIouFolder
                 )
             } ?: continue
+
+            // Sort and prune this specific directory if files exceed max
+            if (max > 0) {
+                val nonZeroInDir = list.filter { it.length() > 0L }.sortedByDescending {
+                    maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
+                }
+                if (nonZeroInDir.size > max) {
+                    for (i in max until nonZeroInDir.size) {
+                        forceDeleteFile(context, nonZeroInDir[i])
+                    }
+                }
+            }
 
             for (f in list) {
                 if (seenPaths.add(f.absolutePath)) {
@@ -456,6 +469,13 @@ object SqliteBackupHelper {
             File("${f.absolutePath}-shm").delete()
         } catch (_: Exception) {}
 
+        // 0b. Truncate file to zero bytes immediately so it frees up storage and won't be counted as a valid backup
+        try {
+            java.io.RandomAccessFile(f, "rw").use { raf ->
+                raf.setLength(0)
+            }
+        } catch (_: Exception) {}
+
         // 1. Direct standard file delete
         try {
             f.setWritable(true, false)
@@ -569,6 +589,10 @@ object SqliteBackupHelper {
     }
 
     fun getLocalBackups(context: Context): List<BackupFileInfo> {
+        try {
+            pruneOldBackups(context)
+        } catch (_: Exception) {}
+
         val max = ThemeHelper.getMaxRetainedBackups(context)
         val backupDir = getBackupDirectory(context)
         val files = backupDir.listFiles { f ->
@@ -577,7 +601,9 @@ object SqliteBackupHelper {
                 f.name.endsWith(".db", ignoreCase = true) ||
                 f.name.endsWith(".json", ignoreCase = true) ||
                 f.name.endsWith(".bak", ignoreCase = true) ||
-                f.name.contains("iou_backup", ignoreCase = true)
+                f.name.endsWith(".txt", ignoreCase = true) ||
+                f.name.contains("iou_backup", ignoreCase = true) ||
+                f.name.contains("backup", ignoreCase = true)
             )
         } ?: return emptyList()
         val sorted = files.sortedByDescending { it.lastModified() }

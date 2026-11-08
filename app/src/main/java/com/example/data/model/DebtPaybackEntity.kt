@@ -30,6 +30,9 @@ data class DebtPaybackEntity(
     @ColumnInfo(name = "person_id")
     val personId: Long,
 
+    @ColumnInfo(name = "folder_id", defaultValue = "0")
+    val folderId: Long = 0L,
+
     @ColumnInfo(name = "amount")
     val amount: Double,
 

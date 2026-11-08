@@ -11,11 +11,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FolderDao {
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND (person_id = 0 OR person_id IS NULL) ORDER BY is_pinned DESC, name ASC")
     fun getAllFoldersFlow(): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND (person_id = 0 OR person_id IS NULL) ORDER BY is_pinned DESC, name ASC")
     suspend fun getAllFolders(): List<FolderEntity>
+
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND person_id = :personId ORDER BY is_pinned DESC, name ASC")
+    fun getFoldersForPersonFlow(personId: Long): Flow<List<FolderEntity>>
+
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND person_id = :personId ORDER BY is_pinned DESC, name ASC")
+    suspend fun getFoldersForPerson(personId: Long): List<FolderEntity>
 
     @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name ASC")
     fun getArchivedFoldersFlow(): Flow<List<FolderEntity>>

@@ -41,6 +41,9 @@ interface DebtPaybackDao {
     @Query("UPDATE debt_payback SET is_pinned = :isPinned WHERE id = :id")
     suspend fun setPinned(id: Long, isPinned: Boolean)
 
+    @Query("UPDATE debt_payback SET folder_id = :folderId WHERE id = :id")
+    suspend fun updateDebtFolder(id: Long, folderId: Long)
+
     // Recycle bin
     @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE id = :id")
     suspend fun moveToRecycleBin(id: Long, timestamp: Long = System.currentTimeMillis())
