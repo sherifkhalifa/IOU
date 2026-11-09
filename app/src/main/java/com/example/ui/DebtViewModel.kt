@@ -1460,6 +1460,22 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pruneOldBackupsManually() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val localDeleted = SqliteBackupHelper.pruneOldBackups(getApplication())
+            val remoteDeleted = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            } else 0
+            refreshBackups()
+            val total = localDeleted + remoteDeleted
+            snackbarMessage.value = if (total > 0) {
+                "Cleaned $total extra backup(s)"
+            } else {
+                "Backups are already within the limit"
+            }
+        }
+    }
+
     fun syncWebDavNow(onResult: ((Result<String>) -> Unit)? = null) {
         viewModelScope.launch {
             val serverUrl = WebDavSyncHelper.getServerUrl(getApplication())

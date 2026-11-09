@@ -90,11 +90,14 @@ import java.util.Date
 import java.util.Locale
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
+import androidx.compose.material.icons.filled.Folder
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddDebtScreen(
     viewModel: DebtViewModel,
     preselectedPersonId: Long? = null,
+    initialFolderId: Long? = null,
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -107,6 +110,16 @@ fun AddDebtScreen(
 
     var selectedPersonId by remember { mutableStateOf(preselectedPersonId ?: allPersons.firstOrNull()?.person?.id) }
     var personMenuExpanded by remember { mutableStateOf(false) }
+
+    var selectedFolderId by remember { mutableStateOf(initialFolderId ?: 0L) }
+    var folderMenuExpanded by remember { mutableStateOf(false) }
+    val personFolders by remember(selectedPersonId) {
+        if (selectedPersonId != null) {
+            viewModel.getFoldersForPerson(selectedPersonId!!)
+        } else {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        }
+    }.collectAsState(initial = emptyList())
 
     var amountText by remember { mutableStateOf("") }
     var isIOwe by remember { mutableStateOf(true) } // Default: I owe them (-)
@@ -351,6 +364,59 @@ fun AddDebtScreen(
                                     onClick = {
                                         selectedPersonId = s.person.id
                                         personMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (personFolders.isNotEmpty() || selectedFolderId != 0L) {
+                    val currentFolder = personFolders.find { it.id == selectedFolderId }
+                    val currentFolderDisplay = currentFolder?.name ?: "No Folder (Root)"
+
+                    ExposedDropdownMenuBox(
+                        expanded = folderMenuExpanded,
+                        onExpandedChange = { folderMenuExpanded = !folderMenuExpanded },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = currentFolderDisplay,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Folder / Subfolder") },
+                            leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = folderMenuExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+
+                        ExposedDropdownMenu(
+                            expanded = folderMenuExpanded,
+                            onDismissRequest = { folderMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("No Folder (Root)") },
+                                leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null, tint = Color.Gray) },
+                                onClick = {
+                                    selectedFolderId = 0L
+                                    folderMenuExpanded = false
+                                }
+                            )
+                            personFolders.forEach { folder ->
+                                val isSub = folder.parentFolderId != null && folder.parentFolderId != 0L
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(if (isSub) "  ↳ ${folder.name}" else folder.name)
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    },
+                                    onClick = {
+                                        selectedFolderId = folder.id
+                                        folderMenuExpanded = false
                                     }
                                 )
                             }
@@ -713,7 +779,8 @@ fun AddDebtScreen(
                             recurrenceInterval = finalInterval,
                             recurrenceEndType = if (isRecurring) recurrenceEndType else null,
                             recurrenceEndDate = endDate,
-                            recurrenceMaxCount = maxCount
+                            recurrenceMaxCount = maxCount,
+                            folderId = selectedFolderId
                         ) {
                             onNavigateBack()
                         }

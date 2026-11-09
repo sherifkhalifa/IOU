@@ -887,6 +887,83 @@ fun SettingsScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    OutlinedButton(
+                        onClick = { viewModel.pruneOldBackupsManually() },
+                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                        shape = buttonCornerShape
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            str("Clean Old Backups Beyond Limit Now", "حذف النسخ الزائدة عن الحد الآن", "Nettoyer les anciennes sauvegardes", "Limpiar copias antiguas ahora", "Alte Backups jetzt bereinigen"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && !android.os.Environment.isExternalStorageManager()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        str("Storage Permission Required to Delete Files", "إذن التخزين مطلوب لحذف النسخ القديمة", "Permission requise pour supprimer les fichiers", "Permiso necesario para eliminar archivos", "Berechtigung zum Löschen erforderlich"),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    str(
+                                        "Android Scoped Storage prevents deleting backups created by previous app installs or cloner apps (Multi Cloner) unless 'All Files Access' is granted.",
+                                        "يمنع نظام أندرويد حذف النسخ الاحتياطية المنشأة بواسطة تثبيتات سابقة أو تطبيقات استنساخ بدون إذن 'الوصول إلى جميع الملفات'.",
+                                        "Android empêche la suppression des sauvegardes créées par d'autres applications sans l'accès à tous les fichiers.",
+                                        "Android impide borrar copias creadas por otras aplicaciones sin el permiso de acceso a todos los archivos.",
+                                        "Android verhindert das Löschen von Backups ohne 'Zugriff auf alle Dateien'."
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = {
+                                        try {
+                                            val intent = Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                                data = Uri.parse("package:${context.packageName}")
+                                            }
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) {
+                                            try {
+                                                val intent = Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                                context.startActivity(intent)
+                                            } catch (_: Exception) {}
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                ) {
+                                    Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        str("Grant 'All Files Access' Permission", "منح إذن الوصول إلى جميع الملفات", "Accorder l'accès à tous les fichiers", "Conceder permiso de acceso", "Berechtigung erteilen"),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Auto Backup Frequency

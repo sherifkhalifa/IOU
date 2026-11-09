@@ -321,18 +321,6 @@ object SqliteBackupHelper {
                 )
             } ?: continue
 
-            // Sort and prune this specific directory if files exceed max
-            if (max > 0) {
-                val nonZeroInDir = list.filter { it.length() > 0L }.sortedByDescending {
-                    maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
-                }
-                if (nonZeroInDir.size > max) {
-                    for (i in max until nonZeroInDir.size) {
-                        forceDeleteFile(context, nonZeroInDir[i])
-                    }
-                }
-            }
-
             for (f in list) {
                 if (seenPaths.add(f.absolutePath)) {
                     allBackupFiles.add(f)
@@ -483,24 +471,24 @@ object SqliteBackupHelper {
     fun forceDeleteFile(context: Context, f: File): Boolean {
         if (!f.exists()) return true
 
-        // 0. Delete any SQLite journal, wal, or shm auxiliary files
+        // 1. Direct standard file delete
+        try {
+            f.setWritable(true, false)
+            if (f.delete()) {
+                try {
+                    File("${f.absolutePath}-journal").delete()
+                    File("${f.absolutePath}-wal").delete()
+                    File("${f.absolutePath}-shm").delete()
+                } catch (_: Exception) {}
+                return true
+            }
+        } catch (_: Exception) {}
+
+        // 1b. Delete any SQLite journal, wal, or shm auxiliary files
         try {
             File("${f.absolutePath}-journal").delete()
             File("${f.absolutePath}-wal").delete()
             File("${f.absolutePath}-shm").delete()
-        } catch (_: Exception) {}
-
-        // 0b. Truncate file to zero bytes immediately so it frees up storage and won't be counted as a valid backup
-        try {
-            java.io.RandomAccessFile(f, "rw").use { raf ->
-                raf.setLength(0)
-            }
-        } catch (_: Exception) {}
-
-        // 1. Direct standard file delete
-        try {
-            f.setWritable(true, false)
-            if (f.delete()) return true
         } catch (_: Exception) {}
 
         // 2. Query MediaStore.Files by DATA or DISPLAY_NAME and delete by specific ContentUri

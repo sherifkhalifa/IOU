@@ -39,7 +39,7 @@ sealed interface Screen {
     data class ContactDetail(val contactId: Long, val isReadOnly: Boolean = false) : Screen
     data object Settings : Screen
     data class AddPerson(val prefilledFolderId: Long? = null) : Screen
-    data class AddDebt(val preselectedPersonId: Long? = null) : Screen
+    data class AddDebt(val preselectedPersonId: Long? = null, val initialFolderId: Long? = null) : Screen
     data class EditDebt(val debtId: Long) : Screen
     data class AddPayment(val personId: Long, val targetDebtId: Long? = null) : Screen
     data object RecycleBin : Screen
@@ -148,8 +148,8 @@ class MainActivity : ComponentActivity() {
                                     isReadOnly = currentScreen.isReadOnly,
                                     viewModel = viewModel,
                                     onNavigateBack = { navigateBack() },
-                                    onNavigateToAddDebt = { personId ->
-                                        navigateTo(Screen.AddDebt(personId))
+                                    onNavigateToAddDebt = { personId, folderId ->
+                                        navigateTo(Screen.AddDebt(personId, folderId))
                                     },
                                     onNavigateToEditDebt = { debtId ->
                                         navigateTo(Screen.EditDebt(debtId))
@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
                                 AddDebtScreen(
                                     viewModel = viewModel,
                                     preselectedPersonId = currentScreen.preselectedPersonId,
+                                    initialFolderId = currentScreen.initialFolderId,
                                     onNavigateBack = { navigateBack() }
                                 )
                             }

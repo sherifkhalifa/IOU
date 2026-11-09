@@ -154,7 +154,7 @@ fun ContactDetailScreen(
     isReadOnly: Boolean = false,
     viewModel: DebtViewModel,
     onNavigateBack: () -> Unit,
-    onNavigateToAddDebt: (personId: Long) -> Unit,
+    onNavigateToAddDebt: (personId: Long, folderId: Long?) -> Unit,
     onNavigateToEditDebt: (debtId: Long) -> Unit,
     onNavigateToAddPayment: (personId: Long, debtId: Long?) -> Unit,
     onNavigateToSettings: () -> Unit = {}
@@ -263,6 +263,9 @@ fun ContactDetailScreen(
         } else if (isSearchActive) {
             isSearchActive = false
             searchQuery = ""
+        } else if (activePersonFolderId != null) {
+            val current = personFolders.find { it.id == activePersonFolderId }
+            activePersonFolderId = current?.parentFolderId
         } else {
             handleNavigateBack()
         }
@@ -460,7 +463,14 @@ fun ContactDetailScreen(
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = { handleNavigateBack() }) {
+                        IconButton(onClick = {
+                            if (activePersonFolderId != null) {
+                                val current = personFolders.find { it.id == activePersonFolderId }
+                                activePersonFolderId = current?.parentFolderId
+                            } else {
+                                handleNavigateBack()
+                            }
+                        }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
                     },
@@ -505,6 +515,17 @@ fun ContactDetailScreen(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false }
                         ) {
+                            if (!isReadOnly) {
+                                DropdownMenuItem(
+                                    text = { Text(if (activePersonFolderId != null) str("New Subfolder", "مجلد فرعي جديد", "Nouveau sous-dossier", "Nueva subcarpeta", "Neuer Unterordner") else str("New Folder", "مجلد جديد", "Nouveau dossier", "Nueva carpeta", "Neuer Ordner")) },
+                                    leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                                    onClick = {
+                                        showMenu = false
+                                        parentFolderForNewFolder = activePersonFolderId
+                                        showCreatePersonFolderDialog = true
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(IouStrings.filterAndSort()) },
                                 leadingIcon = { Icon(Icons.Default.FilterList, contentDescription = null) },
@@ -617,7 +638,7 @@ fun ContactDetailScreen(
                             isSelectionMode = false
                             selectedDebtIds = emptySet()
                         }
-                        onNavigateToAddDebt(contactId)
+                        onNavigateToAddDebt(contactId, activePersonFolderId)
                     },
                     icon = { Icon(Icons.Default.Add, contentDescription = null) },
                     text = { Text(IouStrings.addDebt(), fontWeight = FontWeight.Bold) },
@@ -1027,8 +1048,7 @@ fun ContactDetailScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = if (activePersonFolderId != null) "Subfolders & Debts" else "Debts & Folders",
@@ -1036,18 +1056,6 @@ fun ContactDetailScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (!isReadOnly) {
-                                TextButton(
-                                    onClick = {
-                                        parentFolderForNewFolder = activePersonFolderId
-                                        showCreatePersonFolderDialog = true
-                                    }
-                                ) {
-                                    Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("New Folder", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
                         }
                     }
                 }
