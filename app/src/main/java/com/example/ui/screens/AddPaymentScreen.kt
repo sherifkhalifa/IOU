@@ -132,7 +132,7 @@ fun AddPaymentScreen(
     }
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
-    var isCalculatorVisible by remember { mutableStateOf(true) }
+    var isCalculatorVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val currentDateFormat by viewModel.dateFormat.collectAsState()

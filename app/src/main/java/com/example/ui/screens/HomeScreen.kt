@@ -1500,7 +1500,11 @@ fun HomeScreen(
                                                             if (isMultiSelectMode) {
                                                                 viewModel.toggleSelectDebt(debt.id)
                                                             } else {
-                                                                if (person != null) onNavigateToContact(person.id)
+                                                                if (onNavigateToEditDebt != null) {
+                                                                    onNavigateToEditDebt(debt.id)
+                                                                } else if (person != null) {
+                                                                    onNavigateToContact(person.id)
+                                                                }
                                                             }
                                                         },
                                                         onLongClick = {

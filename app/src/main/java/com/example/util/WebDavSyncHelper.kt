@@ -220,6 +220,15 @@ object WebDavSyncHelper {
         val folderUrl = normalizeUrl(rawServerUrl, folder)
         val fileUrl = "${folderUrl}${localFile.name}"
 
+        // Aggressively prune remote backups of this extension before uploading so only (max - 1) exist
+        val max = ThemeHelper.getMaxRetainedBackups(context)
+        if (max > 0) {
+            val keepBefore = maxOf(0, max - 1)
+            try {
+                pruneRemoteBackups(context, targetExtension = localFile.extension.lowercase(), targetKeepOverride = keepBefore)
+            } catch (_: Exception) {}
+        }
+
         try {
             // Step 1: Ensure remote directory exists by sending MKCOL
             if (folder.isNotBlank()) {
@@ -277,7 +286,11 @@ object WebDavSyncHelper {
         }
     }
 
-    suspend fun pruneRemoteBackups(context: Context): Int = withContext(Dispatchers.IO) {
+    suspend fun pruneRemoteBackups(
+        context: Context,
+        targetExtension: String? = null,
+        targetKeepOverride: Int? = null
+    ): Int = withContext(Dispatchers.IO) {
         if (!isWebDavEnabled(context)) return@withContext 0
 
         val max = ThemeHelper.getMaxRetainedBackups(context)
@@ -401,25 +414,36 @@ object WebDavSyncHelper {
                 } catch (_: Exception) {}
             }
 
-            // 2. Aggressively prune valid backups past retention limit
-            if (max > 0 && validFiles.size > max) {
-                val sortedFiles = validFiles.sortedByDescending { it.filename }
-                for (i in max until sortedFiles.size) {
-                    val toDelete = sortedFiles[i]
-                    try {
-                        val cleanUrl = toDelete.fullUrl.replace("([^:])//+".toRegex(), "$1/")
-                        val delReq = Request.Builder()
-                            .url(cleanUrl)
-                            .header("Authorization", auth)
-                            .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
-                            .delete()
-                            .build()
-                        client.newCall(delReq).execute().use { delResp ->
-                            if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
-                                deletedCount++
+            // 2. Group remote backups by extension and aggressively prune each group
+            val remoteGrouped = validFiles.groupBy { it.filename.substringAfterLast('.', "").lowercase() }
+            for ((ext, files) in remoteGrouped) {
+                val sortedFiles = files.sortedWith { a, b ->
+                    val timeA = SqliteBackupHelper.extractTimestampFromFilename(a.filename)
+                    val timeB = SqliteBackupHelper.extractTimestampFromFilename(b.filename)
+                    if (timeA != timeB) timeB.compareTo(timeA) else b.filename.lowercase().compareTo(a.filename.lowercase())
+                }
+                val effectiveKeep = if (targetKeepOverride != null && (targetExtension == null || targetExtension.equals(ext, ignoreCase = true))) {
+                    targetKeepOverride
+                } else if (max > 0) max else Int.MAX_VALUE
+
+                if (sortedFiles.size > effectiveKeep) {
+                    for (i in effectiveKeep until sortedFiles.size) {
+                        val toDelete = sortedFiles[i]
+                        try {
+                            val cleanUrl = toDelete.fullUrl.replace("([^:])//+".toRegex(), "$1/")
+                            val delReq = Request.Builder()
+                                .url(cleanUrl)
+                                .header("Authorization", auth)
+                                .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                                .delete()
+                                .build()
+                            client.newCall(delReq).execute().use { delResp ->
+                                if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
+                                    deletedCount++
+                                }
                             }
-                        }
-                    } catch (_: Exception) {}
+                        } catch (_: Exception) {}
+                    }
                 }
             }
 

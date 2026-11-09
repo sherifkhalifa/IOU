@@ -87,6 +87,15 @@ object SqliteBackupHelper {
     }
 
     suspend fun createBackup(context: Context): File = withContext(Dispatchers.IO) {
+        val max = ThemeHelper.getMaxRetainedBackups(context)
+        // Aggressively prune before creating so only (max - 1) existing .sqlite backups remain
+        if (max > 0) {
+            val keepBefore = maxOf(0, max - 1)
+            try {
+                pruneOldBackups(context, targetExtension = "sqlite", targetKeepOverride = keepBefore)
+            } catch (_: Exception) {}
+        }
+
         val backupDir = getBackupDirectory(context)
         val timestamp = System.currentTimeMillis()
         val filename = "iou_backup_${dateFormat.format(Date(timestamp))}.sqlite"
@@ -254,7 +263,11 @@ object SqliteBackupHelper {
         destFile
     }
 
-    fun pruneOldBackups(context: Context): Int {
+    fun pruneOldBackups(
+        context: Context,
+        targetExtension: String? = null,
+        targetKeepOverride: Int? = null
+    ): Int {
         val max = ThemeHelper.getMaxRetainedBackups(context)
 
         val targetDirs = mutableListOf<File>()
@@ -427,14 +440,22 @@ object SqliteBackupHelper {
             }
         }
 
-        // Step 3: Prune valid non-zero backups past retention limit
-        if (max > 0) {
-            val validBackups = allBackupFiles.filter { it.exists() && it.length() > 0L }
-            if (validBackups.size > max) {
-                val sorted = validBackups.sortedByDescending {
-                    maxOf(it.lastModified(), extractTimestampFromFilename(it.name))
-                }
-                for (i in max until sorted.size) {
+        // Step 3: Group non-zero backup files by extension and aggressively prune each group
+        val validBackups = allBackupFiles.filter { it.exists() && it.length() > 0L }
+        val groupedByExt = validBackups.groupBy { it.extension.lowercase() }
+
+        for ((ext, files) in groupedByExt) {
+            val sorted = files.sortedWith { a, b ->
+                val timeA = extractTimestampFromFilename(a.name).let { if (it > 0L) it else if (a.lastModified() > 1000000000L) a.lastModified() else 0L }
+                val timeB = extractTimestampFromFilename(b.name).let { if (it > 0L) it else if (b.lastModified() > 1000000000L) b.lastModified() else 0L }
+                if (timeA != timeB) timeB.compareTo(timeA) else b.name.lowercase().compareTo(a.name.lowercase())
+            }
+            val effectiveKeep = if (targetKeepOverride != null && (targetExtension == null || targetExtension.equals(ext, ignoreCase = true))) {
+                targetKeepOverride
+            } else if (max > 0) max else Int.MAX_VALUE
+
+            if (sorted.size > effectiveKeep) {
+                for (i in effectiveKeep until sorted.size) {
                     val f = sorted[i]
                     val path = f.absolutePath
                     if (forceDeleteFile(context, f)) {
@@ -575,14 +596,37 @@ object SqliteBackupHelper {
         return backupDir.listFiles { f -> f.isFile && f.length() == 0L }?.toList() ?: emptyList()
     }
 
-    private fun extractTimestampFromFilename(name: String): Long {
+    fun extractTimestampFromFilename(name: String): Long {
         return try {
-            val regex = Regex("iou_backup_(\\d{4}-\\d{2}-\\d{2}_\\d{2}-\\d{2}-\\d{2})")
-            val match = regex.find(name)
-            if (match != null) {
-                val dateStr = match.groupValues[1]
-                dateFormat.parse(dateStr)?.time ?: 0L
-            } else 0L
+            val r1 = Regex("""(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})""")
+            val m1 = r1.find(name)
+            if (m1 != null) {
+                val cal = java.util.Calendar.getInstance()
+                cal.set(m1.groupValues[1].toInt(), m1.groupValues[2].toInt() - 1, m1.groupValues[3].toInt(),
+                        m1.groupValues[4].toInt(), m1.groupValues[5].toInt(), m1.groupValues[6].toInt())
+                return cal.timeInMillis
+            }
+            val r2 = Regex("""(\d{4})(\d{2})(\d{2})_?(\d{2})(\d{2})(\d{2})""")
+            val m2 = r2.find(name)
+            if (m2 != null) {
+                val cal = java.util.Calendar.getInstance()
+                cal.set(m2.groupValues[1].toInt(), m2.groupValues[2].toInt() - 1, m2.groupValues[3].toInt(),
+                        m2.groupValues[4].toInt(), m2.groupValues[5].toInt(), m2.groupValues[6].toInt())
+                return cal.timeInMillis
+            }
+            val r3 = Regex("""(\d{4})-(\d{2})-(\d{2})""")
+            val m3 = r3.find(name)
+            if (m3 != null) {
+                val cal = java.util.Calendar.getInstance()
+                cal.set(m3.groupValues[1].toInt(), m3.groupValues[2].toInt() - 1, m3.groupValues[3].toInt(), 0, 0, 0)
+                return cal.timeInMillis
+            }
+            val r4 = Regex("""\b(1[67]\d{11})\b""")
+            val m4 = r4.find(name)
+            if (m4 != null) {
+                return m4.groupValues[1].toLong()
+            }
+            0L
         } catch (_: Exception) {
             0L
         }

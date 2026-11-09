@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -181,6 +182,7 @@ fun ContactDetailScreen(
     var personFolderToEdit by remember { mutableStateOf<FolderEntity?>(null) }
     var personFolderToDelete by remember { mutableStateOf<FolderEntity?>(null) }
     var debtToAssignFolder by remember { mutableStateOf<DebtPaybackEntity?>(null) }
+    var menuOpenForFolderId by remember { mutableStateOf<Long?>(null) }
 
     val copiedItem by viewModel.copiedItem.collectAsState()
 
@@ -319,6 +321,8 @@ fun ContactDetailScreen(
         if (activePersonFolderId != null) {
             val folderIds = getDescendantFolderIds(activePersonFolderId!!, personFolders)
             list = list.filter { it.folderId in folderIds }
+        } else if (q.isEmpty() && personFolders.isNotEmpty()) {
+            list = list.filter { it.folderId == 0L }
         }
 
         list = when (contactFilter) {
@@ -887,6 +891,14 @@ fun ContactDetailScreen(
                 }
             }
 
+            val currentLevelFolders = remember(personFolders, activePersonFolderId) {
+                if (activePersonFolderId == null) {
+                    personFolders.filter { it.parentFolderId == null }
+                } else {
+                    personFolders.filter { it.parentFolderId == activePersonFolderId }
+                }.sortedWith(compareByDescending<FolderEntity> { it.isPinned }.thenBy { it.name.lowercase() })
+            }
+
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -956,20 +968,70 @@ fun ContactDetailScreen(
                     profileBalanceCard()
                 }
 
-                // 3. Person Folders Bar (Sum debts inside each folder, subfolders, filter, unpinned by default)
+                // 3. Folder navigation header and "+ Folder" action
                 item {
+                    val activeFolder = if (activePersonFolderId != null) personFolders.find { it.id == activePersonFolderId } else null
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                     ) {
+                        if (activeFolder != null) {
+                            val activeFolderDebts = displayItems.filter { it.folderId in getDescendantFolderIds(activeFolder.id, personFolders) }
+                            val activeFolderNet = activeFolderDebts.sumOf {
+                                val isThey = (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1)
+                                if (isThey) abs(it.amount) else -abs(it.amount)
+                            }
+                            Surface(
+                                onClick = { activePersonFolderId = activeFolder.parentFolderId },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = primaryColor.copy(alpha = 0.08f)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = "Back", tint = primaryColor, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "📁 ${activeFolder.name}",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = primaryColor
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${if (activeFolderNet >= 0) "+" else "-"}${CurrencyHelper.formatAmount(abs(activeFolderNet), currency)}",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (activeFolderNet >= 0) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        IconButton(
+                                            onClick = { activePersonFolderId = null },
+                                            modifier = Modifier.size(22.dp)
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = "Close folder", tint = primaryColor, modifier = Modifier.size(13.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = if (personFolders.isEmpty()) "Folders" else "Folders (${personFolders.size})",
+                                text = if (activePersonFolderId != null) "Subfolders & Debts" else "Debts & Folders",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -981,179 +1043,144 @@ fun ContactDetailScreen(
                                         showCreatePersonFolderDialog = true
                                     }
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("New Folder", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        if (personFolders.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // "All Debts" chip
-                                Surface(
-                                    onClick = { activePersonFolderId = null },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = if (activePersonFolderId == null) primaryColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                ) {
-                                    Text(
-                                        text = "All (${displayItems.size})",
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        color = if (activePersonFolderId == null) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
-
-                                personFolders.forEach { f ->
-                                    val isSelected = activePersonFolderId == f.id
-                                    val isSub = f.parentFolderId != null
-                                    val fDebts = displayItems.filter { it.folderId in getDescendantFolderIds(f.id, personFolders) }
-                                    val fNet = fDebts.sumOf {
-                                        val isThey = (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1)
-                                        if (isThey) abs(it.amount) else -abs(it.amount)
-                                    }
-                                    val netStr = CurrencyHelper.formatAmount(abs(fNet), currency)
-                                    val netBadgeText = if (fNet > 0) "+$netStr" else if (fNet < 0) "-$netStr" else "0"
-                                    val netBadgeColor = if (fNet > 0) Color(0xFF16A34A) else if (fNet < 0) Color(0xFFDC2626) else MaterialTheme.colorScheme.onSurfaceVariant
-                                    var showFolderMenu by remember { mutableStateOf(false) }
-
-                                    Box {
-                                        Surface(
-                                            modifier = Modifier.combinedClickable(
-                                                onClick = {
-                                                    activePersonFolderId = if (isSelected) null else f.id
-                                                },
-                                                onLongClick = {
-                                                    if (!isReadOnly) showFolderMenu = true
-                                                }
-                                            ),
-                                            shape = RoundedCornerShape(20.dp),
-                                            color = if (isSelected) primaryColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                            border = if (isSelected) null else BorderStroke(0.5.dp, AvatarColors.getColor(f.colorIndex).copy(alpha = 0.5f))
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Icon(
-                                                    imageVector = FolderIcons.getIcon(f.iconIndex),
-                                                    contentDescription = null,
-                                                    tint = if (isSelected) Color.White else AvatarColors.getColor(f.colorIndex),
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Text(
-                                                    text = if (isSub) "↳ ${f.name}" else f.name,
-                                                    color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                if (f.isPinned) {
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Icon(
-                                                        imageVector = Icons.Default.PushPin,
-                                                        contentDescription = "Pinned",
-                                                        tint = if (isSelected) Color.White else primaryColor,
-                                                        modifier = Modifier.size(11.dp)
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(6.dp))
-                                                Surface(
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    color = if (isSelected) Color.White.copy(alpha = 0.25f) else netBadgeColor.copy(alpha = 0.12f)
-                                                ) {
-                                                    Text(
-                                                        text = netBadgeText,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                                        color = if (isSelected) Color.White else netBadgeColor,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        DropdownMenu(
-                                            expanded = showFolderMenu,
-                                            onDismissRequest = { showFolderMenu = false }
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text(if (f.isPinned) "Unpin Folder" else "Pin Folder") },
-                                                onClick = {
-                                                    viewModel.setFolderPinned(f.id, !f.isPinned)
-                                                    showFolderMenu = false
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Add Subfolder") },
-                                                onClick = {
-                                                    parentFolderForNewFolder = f.id
-                                                    showCreatePersonFolderDialog = true
-                                                    showFolderMenu = false
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete Folder") },
-                                                onClick = {
-                                                    personFolderToDelete = f
-                                                    showFolderMenu = false
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Active folder filter breadcrumb
-                        if (activePersonFolderId != null) {
-                            val activeFolder = personFolders.find { it.id == activePersonFolderId }
-                            if (activeFolder != null) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = primaryColor.copy(alpha = 0.08f)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.FilterList, contentDescription = null, tint = primaryColor, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Filtered to: ${activeFolder.name}",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = primaryColor
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { activePersonFolderId = null },
-                                            modifier = Modifier.size(24.dp)
-                                        ) {
-                                            Icon(Icons.Default.Close, contentDescription = "Clear filter", tint = primaryColor, modifier = Modifier.size(14.dp))
-                                        }
-                                    }
                                 }
                             }
                         }
                     }
                 }
 
+                // In-list folders for current level
+                if (currentLevelFolders.isNotEmpty()) {
+                    items(currentLevelFolders, key = { "person_folder_${it.id}" }) { f ->
+                        val fDebts = displayItems.filter { it.folderId in getDescendantFolderIds(f.id, personFolders) }
+                        val fNet = fDebts.sumOf {
+                            val isThey = (it.isDebt == 0 && it.amount >= 0) || (it.amount > 0 && it.isDebt != 1)
+                            if (isThey) abs(it.amount) else -abs(it.amount)
+                        }
+                        val subCount = personFolders.count { it.parentFolderId == f.id }
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                onClick = { activePersonFolderId = f.id },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = Color.Transparent,
+                                shape = RoundedCornerShape(0.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(AvatarColors.getColor(f.colorIndex).copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = FolderIcons.getIcon(f.iconIndex),
+                                                contentDescription = null,
+                                                tint = AvatarColors.getColor(f.colorIndex),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(f.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                                if (f.isPinned) {
+                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.PushPin,
+                                                        contentDescription = "Pinned",
+                                                        tint = primaryColor,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = "${fDebts.size} debts" + if (subCount > 0) " • $subCount subfolders" else "",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                text = "${if (fNet >= 0) "+" else "-"}${CurrencyHelper.formatAmount(abs(fNet), currency)}",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp,
+                                                color = if (fNet >= 0) Color(0xFF16A34A) else Color(0xFFDC2626)
+                                            )
+                                            Text(
+                                                text = if (fNet >= 0) "they owe" else "you owe",
+                                                fontSize = 9.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (!isReadOnly) {
+                                            Box {
+                                                IconButton(
+                                                    onClick = { menuOpenForFolderId = f.id },
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Default.MoreVert, contentDescription = "Folder options", modifier = Modifier.size(16.dp))
+                                                }
+                                                DropdownMenu(
+                                                    expanded = menuOpenForFolderId == f.id,
+                                                    onDismissRequest = { menuOpenForFolderId = null }
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(if (f.isPinned) "Unpin Folder" else "Pin Folder") },
+                                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                                        onClick = {
+                                                            viewModel.setFolderPinned(f.id, !f.isPinned)
+                                                            menuOpenForFolderId = null
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Add Subfolder") },
+                                                        leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                                                        onClick = {
+                                                            parentFolderForNewFolder = f.id
+                                                            showCreatePersonFolderDialog = true
+                                                            menuOpenForFolderId = null
+                                                        }
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Delete Folder", color = MaterialTheme.colorScheme.error) },
+                                                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                                        onClick = {
+                                                            personFolderToDelete = f
+                                                            menuOpenForFolderId = null
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                thickness = 0.8.dp,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            )
+                        }
+                    }
+                }
+
                 // 4. Empty State or Debt List
-                if (filteredDisplayItems.isEmpty()) {
+                if (currentLevelFolders.isEmpty() && filteredDisplayItems.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier
