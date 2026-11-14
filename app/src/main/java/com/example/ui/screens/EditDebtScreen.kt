@@ -77,6 +77,7 @@ import com.example.ui.DebtViewModel
 import com.example.ui.components.CalculatorKeypad
 import com.example.util.CurrencyHelper
 import com.example.util.IouStrings
+import com.example.util.RecurrenceHelper
 import com.example.util.str
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -139,24 +140,13 @@ fun EditDebtScreen(
 
     // Recurring state
     var isRecurring by remember { mutableStateOf(initialItem.isRecurring) }
-    val initialInterval = initialItem.recurrenceInterval ?: "MONTHLY"
-    val isCustomInitial = initialInterval.startsWith("Every ") && !listOf("DAILY", "WEEKLY", "MONTHLY", "YEARLY").contains(initialInterval)
-    var recurrenceInterval by remember { mutableStateOf(if (isCustomInitial) "CUSTOM" else initialInterval) }
-    var customIntervalValue by remember {
-        mutableStateOf(
-            if (isCustomInitial) {
-                initialInterval.removePrefix("Every ").split(" ").firstOrNull() ?: "3"
-            } else "3"
-        )
+    val parsedRecurrence = remember(initialItem.recurrenceInterval) {
+        RecurrenceHelper.parseInterval(initialItem.recurrenceInterval)
     }
-    var customIntervalUnit by remember {
-        mutableStateOf(
-            if (isCustomInitial) {
-                val parts = initialInterval.removePrefix("Every ").split(" ")
-                if (parts.size > 1) parts[1] else "Days"
-            } else "Days"
-        )
-    }
+    var recurrenceInterval by remember { mutableStateOf(parsedRecurrence.baseInterval) }
+    var selectedDailyWeekdays by remember { mutableStateOf(parsedRecurrence.selectedDays) }
+    var customIntervalValue by remember { mutableStateOf(parsedRecurrence.customValue) }
+    var customIntervalUnit by remember { mutableStateOf(parsedRecurrence.customUnit) }
     var recurrenceEndType by remember { mutableStateOf(initialItem.recurrenceEndType ?: "INDEFINITE") }
     var recurrenceEndDateMillis by remember { mutableLongStateOf(initialItem.recurrenceEndDate ?: (System.currentTimeMillis() + 90L * 24 * 3600 * 1000L)) }
     var showRecurrenceDatePicker by remember { mutableStateOf(false) }
@@ -164,13 +154,15 @@ fun EditDebtScreen(
     var isRecurrenceActive by remember { mutableStateOf(initialItem.isRecurrenceActive) }
 
     if (showDatePickerDialog) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = IouDatePickerDefaults.localMillisToUtcPickerMillis(selectedDateMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePickerDialog = false },
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let {
-                        selectedDateMillis = it
+                        selectedDateMillis = IouDatePickerDefaults.combinePickerDateWithTime(it, selectedDateMillis)
                     }
                     showDatePickerDialog = false
                 }) {
@@ -191,13 +183,15 @@ fun EditDebtScreen(
     }
 
     if (showRecurrenceDatePicker) {
-        val recurrenceDatePickerState = rememberDatePickerState(initialSelectedDateMillis = recurrenceEndDateMillis)
+        val recurrenceDatePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = IouDatePickerDefaults.localMillisToUtcPickerMillis(recurrenceEndDateMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showRecurrenceDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
                     recurrenceDatePickerState.selectedDateMillis?.let {
-                        recurrenceEndDateMillis = it
+                        recurrenceEndDateMillis = IouDatePickerDefaults.combinePickerDateWithTime(it, recurrenceEndDateMillis)
                     }
                     showRecurrenceDatePicker = false
                 }) {
@@ -545,6 +539,51 @@ fun EditDebtScreen(
                                 }
                             }
 
+                            if (recurrenceInterval == "DAILY") {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
+                                        Text(
+                                            text = str("Repeat on Days:", "تكرار في أيام:", "Répéter les jours :", "Repetir los días:", "An Tagen wiederholen:"),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            FilterChip(
+                                                selected = selectedDailyWeekdays.isEmpty(),
+                                                onClick = { selectedDailyWeekdays = emptySet() },
+                                                label = { Text(str("All Days", "كل الأيام", "Tous", "Todos", "Täglich"), fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                            )
+                                            RecurrenceHelper.WEEKDAYS.forEach { day ->
+                                                val dayLabel = str(day.shortEn, day.shortAr, day.shortFr, day.shortEs, day.shortDe)
+                                                val isDaySelected = selectedDailyWeekdays.contains(day.code)
+                                                FilterChip(
+                                                    selected = isDaySelected,
+                                                    onClick = {
+                                                        val updated = if (isDaySelected) {
+                                                            selectedDailyWeekdays - day.code
+                                                        } else {
+                                                            selectedDailyWeekdays + day.code
+                                                        }
+                                                        selectedDailyWeekdays = if (updated.size >= RecurrenceHelper.WEEKDAYS.size) emptySet() else updated
+                                                    },
+                                                    label = { Text(dayLabel, fontSize = 12.sp, maxLines = 1, softWrap = false) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             if (recurrenceInterval == "CUSTOM") {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Surface(
@@ -683,11 +722,13 @@ fun EditDebtScreen(
                         val signedAmount = if (isIOwe) -abs(amt) else abs(amt)
 
                         val finalInterval = if (isRecurring) {
-                            if (recurrenceInterval == "CUSTOM") {
-                                val count = customIntervalValue.toIntOrNull()?.coerceAtLeast(1) ?: 3
-                                "Every $count $customIntervalUnit"
-                            } else {
-                                recurrenceInterval
+                            when (recurrenceInterval) {
+                                "CUSTOM" -> {
+                                    val count = customIntervalValue.toIntOrNull()?.coerceAtLeast(1) ?: 3
+                                    "Every $count $customIntervalUnit"
+                                }
+                                "DAILY" -> RecurrenceHelper.encodeDailyInterval(selectedDailyWeekdays)
+                                else -> recurrenceInterval
                             }
                         } else null
 

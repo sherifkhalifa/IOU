@@ -158,6 +158,7 @@ import com.example.ui.components.CustomizeAvatarDialog
 import com.example.ui.components.EditContactDialog
 import com.example.ui.components.EditFolderDialog
 import com.example.ui.components.IouContactCard
+import com.example.util.RecurrenceHelper
 import com.example.ui.components.IouFolderCard
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
@@ -1598,7 +1599,11 @@ fun HomeScreen(
                                                                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                                                                         ) {
                                                                             Text(
-                                                                                text = if (debt.isRecurrenceActive) "🔁 ${debt.recurrenceInterval ?: "Recurring"}" else "🔁 Stopped (Resume)",
+                                                                                text = if (debt.isRecurrenceActive) {
+                                                                                    "🔁 ${RecurrenceHelper.formatRecurrenceBadge(debt.recurrenceInterval, true)}"
+                                                                                } else {
+                                                                                    "🔁 Stopped (Resume)"
+                                                                                },
                                                                                 fontSize = 9.sp,
                                                                                 fontWeight = FontWeight.Bold,
                                                                                 color = if (debt.isRecurrenceActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant

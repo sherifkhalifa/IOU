@@ -94,7 +94,8 @@ import com.example.ui.DebtViewModel
 fun AddPersonScreen(
     viewModel: DebtViewModel,
     prefilledFolderId: Long? = null,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onPersonCreated: (Long) -> Unit = { onNavigateBack() }
 ) {
     BackHandler { onNavigateBack() }
 
@@ -670,8 +671,8 @@ fun AddPersonScreen(
                         phone = phone.trim(),
                         address = notes.trim().ifEmpty { null },
                         folderId = selectedFolderId
-                    ) {
-                        onNavigateBack()
+                    ) { newId ->
+                        onPersonCreated(newId)
                     }
                 },
                 modifier = Modifier

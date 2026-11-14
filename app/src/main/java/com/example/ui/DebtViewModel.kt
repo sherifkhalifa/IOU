@@ -83,7 +83,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     // Filter & Sort
     val filterOption = MutableStateFlow(FilterOption.ALL)
-    val sortOption = MutableStateFlow(SortOption.DATE_DESC)
+    val sortOption = MutableStateFlow(
+        runCatching { SortOption.valueOf(ThemeHelper.getSortOption(application)) }.getOrDefault(SortOption.DATE_DESC)
+    )
+    val contactSortOption = MutableStateFlow(
+        runCatching { SortOption.valueOf(ThemeHelper.getContactSortOption(application)) }.getOrDefault(SortOption.DATE_DESC)
+    )
 
     // Current Folder navigation (null = root)
     val currentFolderId = MutableStateFlow<Long?>(null)
@@ -249,9 +254,11 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         // 4. Sort
         val comparator = when (state.sort) {
             SortOption.DATE_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenByDescending { s -> s.activeItems.maxOfOrNull { it.date } ?: 0L }
+                .thenByDescending { s -> maxOf(s.activeItems.maxOfOrNull { it.date } ?: 0L, s.person.createdAt) }
+                .thenByDescending { it.person.id }
             SortOption.DATE_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenBy { s -> s.activeItems.minOfOrNull { it.date } ?: Long.MAX_VALUE }
+                .thenBy { s -> s.activeItems.minOfOrNull { it.date } ?: s.person.createdAt.takeIf { it > 0L } ?: Long.MAX_VALUE }
+                .thenBy { it.person.id }
             SortOption.NAME_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.person.name }
             SortOption.NAME_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
@@ -261,7 +268,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             SortOption.AMOUNT_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
                 .thenBy { kotlin.math.abs(it.netBalance) }
             else -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenByDescending { s -> s.activeItems.maxOfOrNull { it.date } ?: 0L }
+                .thenByDescending { s -> maxOf(s.activeItems.maxOfOrNull { it.date } ?: 0L, s.person.createdAt) }
+                .thenByDescending { it.person.id }
         }
 
         list.sortedWith(comparator)
@@ -302,8 +310,16 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val mapped = list.map { it to personMap[it.personId] }
 
         when (sort) {
-            SortOption.DATE_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending { it.first.date })
-            SortOption.DATE_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy { it.first.date })
+            SortOption.DATE_DESC -> mapped.sortedWith(
+                compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }
+                    .thenByDescending { it.first.date }
+                    .thenByDescending { it.first.id }
+            )
+            SortOption.DATE_ASC -> mapped.sortedWith(
+                compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }
+                    .thenBy { it.first.date }
+                    .thenBy { it.first.id }
+            )
             SortOption.AMOUNT_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending { kotlin.math.abs(it.first.amount) })
             SortOption.AMOUNT_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy { kotlin.math.abs(it.first.amount) })
             SortOption.NAME_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" })
@@ -358,6 +374,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSortOption(option: SortOption) {
         sortOption.value = option
+        ThemeHelper.setSortOption(getApplication(), option.name)
+    }
+
+    fun setContactSortOption(option: SortOption) {
+        contactSortOption.value = option
+        ThemeHelper.setContactSortOption(getApplication(), option.name)
     }
 
     fun setCurrentFolder(folderId: Long?) {

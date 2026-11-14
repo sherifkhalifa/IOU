@@ -141,6 +141,7 @@ import com.example.ui.components.EditContactDialog
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
 import com.example.util.IouStrings
+import com.example.util.RecurrenceHelper
 import com.example.util.str
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -237,7 +238,7 @@ fun ContactDetailScreen(
     // In-contact filter and sort
     var showFilterSortDialog by remember { mutableStateOf(false) }
     var contactFilter by remember { mutableStateOf(FilterOption.ALL) }
-    var contactSort by remember { mutableStateOf(SortOption.DATE_DESC) }
+    val contactSort by viewModel.contactSortOption.collectAsState()
 
     // Collapsible breakdown state in balance card
     var isBreakdownExpanded by remember { mutableStateOf(false) }
@@ -284,6 +285,7 @@ fun ContactDetailScreen(
                 }
             }
         }
+        map.values.forEach { list -> list.sortWith(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }) }
         map
     }
 
@@ -342,8 +344,8 @@ fun ContactDetailScreen(
         }
 
         when (contactSort) {
-            SortOption.DATE_DESC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenByDescending { it.date })
-            SortOption.DATE_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { it.date })
+            SortOption.DATE_DESC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenByDescending { it.date }.thenByDescending { it.id })
+            SortOption.DATE_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { it.date }.thenBy { it.id })
             SortOption.AMOUNT_DESC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenByDescending { abs(it.amount) })
             SortOption.AMOUNT_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { abs(it.amount) })
             SortOption.NAME_ASC -> list.sortedWith(compareByDescending<DebtPaybackEntity> { it.isPinned }.thenBy { it.note ?: "" })
@@ -1375,13 +1377,7 @@ fun ContactDetailScreen(
                                                                 )
                                                                 Spacer(modifier = Modifier.width(3.dp))
                                                                 Text(
-                                                                    text = when {
-                                                                        !item.isRecurrenceActive -> "Paused"
-                                                                        item.recurrenceInterval == "DAILY" -> "Daily"
-                                                                        item.recurrenceInterval == "WEEKLY" -> "Weekly"
-                                                                        item.recurrenceInterval == "YEARLY" -> "Yearly"
-                                                                        else -> "Monthly"
-                                                                    },
+                                                                    text = RecurrenceHelper.formatRecurrenceBadge(item.recurrenceInterval, item.isRecurrenceActive),
                                                                     fontSize = 10.sp,
                                                                     color = if (item.isRecurrenceActive) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                                                     fontWeight = FontWeight.SemiBold
@@ -1820,11 +1816,11 @@ fun ContactDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { contactSort = opt }
+                                .clickable { viewModel.setContactSortOption(opt) }
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = contactSort == opt, onClick = { contactSort = opt })
+                            RadioButton(selected = contactSort == opt, onClick = { viewModel.setContactSortOption(opt) })
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(label, fontSize = 13.sp)
                         }
@@ -2000,13 +1996,15 @@ fun ContactDetailScreen(
         var amountError by remember { mutableStateOf(false) }
 
         if (showDatePicker) {
-            val datePickerState = rememberDatePickerState(initialSelectedDateMillis = editDate)
+            val datePickerState = rememberDatePickerState(
+                initialSelectedDateMillis = IouDatePickerDefaults.localMillisToUtcPickerMillis(editDate)
+            )
             DatePickerDialog(
                 onDismissRequest = { showDatePicker = false },
                 confirmButton = {
                     TextButton(onClick = {
                         datePickerState.selectedDateMillis?.let { selected ->
-                            editDate = selected
+                            editDate = IouDatePickerDefaults.combinePickerDateWithTime(selected, editDate)
                         }
                         showDatePicker = false
                     }) {

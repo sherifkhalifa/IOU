@@ -150,13 +150,15 @@ fun AddPaymentScreen(
 
     // Compose Material 3 DatePickerDialog
     if (showDatePickerDialog) {
-        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = selectedDateMillis)
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = IouDatePickerDefaults.localMillisToUtcPickerMillis(selectedDateMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePickerDialog = false },
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let {
-                        selectedDateMillis = it
+                        selectedDateMillis = IouDatePickerDefaults.combinePickerDateWithTime(it)
                     }
                     showDatePickerDialog = false
                 }) {

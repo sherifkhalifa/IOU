@@ -85,4 +85,44 @@ object IouDatePickerDefaults {
         }
         return res
     }
+
+    /**
+     * Converts a local timestamp into UTC midnight millis expected by Material 3 DatePicker.
+     */
+    fun localMillisToUtcPickerMillis(localMillis: Long): Long {
+        val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
+        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            clear()
+            set(
+                localCal.get(Calendar.YEAR),
+                localCal.get(Calendar.MONTH),
+                localCal.get(Calendar.DAY_OF_MONTH),
+                0,
+                0,
+                0
+            )
+            set(Calendar.MILLISECOND, 0)
+        }
+        return utcCal.timeInMillis
+    }
+
+    /**
+     * Combines the UTC calendar date selected in Material 3 DatePicker with the local time-of-day
+     * from [referenceLocalMillis], avoiding timezone day-shifts and midnight timestamp collisions.
+     */
+    fun combinePickerDateWithTime(
+        utcPickerMillis: Long,
+        referenceLocalMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcPickerMillis
+        }
+        val localCal = Calendar.getInstance().apply {
+            timeInMillis = referenceLocalMillis
+            set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+            set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+        }
+        return localCal.timeInMillis
+    }
 }

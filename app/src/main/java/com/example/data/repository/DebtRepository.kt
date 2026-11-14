@@ -82,7 +82,8 @@ class DebtRepository(
             phone = if (phone.isNotBlank()) phone.trim() else null,
             address = if (!address.isNullOrBlank()) address.trim() else null,
             folderId = folderId,
-            profileImgColorIndex = colorIndex
+            profileImgColorIndex = colorIndex,
+            createdAt = System.currentTimeMillis()
         )
         val id = personDao.insert(person)
         triggerAutoBackup()

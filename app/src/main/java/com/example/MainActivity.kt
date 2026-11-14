@@ -173,7 +173,10 @@ class MainActivity : ComponentActivity() {
                                 AddPersonScreen(
                                     viewModel = viewModel,
                                     prefilledFolderId = currentScreen.prefilledFolderId,
-                                    onNavigateBack = { navigateBack() }
+                                    onNavigateBack = { navigateBack() },
+                                    onPersonCreated = { newId ->
+                                        screenStack = screenStack.dropLast(1) + Screen.ContactDetail(newId)
+                                    }
                                 )
                             }
                             is Screen.AddDebt -> {

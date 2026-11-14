@@ -370,5 +370,25 @@ object ThemeHelper {
     fun setPdfIncludeHeaderFooter(context: Context, include: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_PDF_INCLUDE_HEADER_FOOTER, include).apply()
     }
+
+    // --- Sort Order Persistence ---
+    private const val KEY_HOME_SORT_OPTION = "home_sort_option"
+    private const val KEY_CONTACT_SORT_OPTION = "contact_sort_option"
+
+    fun getSortOption(context: Context): String {
+        return getPrefs(context).getString(KEY_HOME_SORT_OPTION, "DATE_DESC") ?: "DATE_DESC"
+    }
+
+    fun setSortOption(context: Context, sortName: String) {
+        getPrefs(context).edit().putString(KEY_HOME_SORT_OPTION, sortName).apply()
+    }
+
+    fun getContactSortOption(context: Context): String {
+        return getPrefs(context).getString(KEY_CONTACT_SORT_OPTION, "DATE_DESC") ?: "DATE_DESC"
+    }
+
+    fun setContactSortOption(context: Context, sortName: String) {
+        getPrefs(context).edit().putString(KEY_CONTACT_SORT_OPTION, sortName).apply()
+    }
 }
 
