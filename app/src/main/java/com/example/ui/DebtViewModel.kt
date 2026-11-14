@@ -1264,6 +1264,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isLatestRecurringWithFutureEvents(item: DebtPaybackEntity): Boolean {
         if (!item.isRecurring) return false
+        if (item.isRecurrenceActive) return true
         val personRecurring = allItems.value.filter {
             !it.isDeleted && it.personId == item.personId && it.isRecurring
         }
@@ -1274,56 +1275,78 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
         val latest = matchingSeries.maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
         val seriesHasActive = matchingSeries.any { it.isRecurrenceActive }
-        return seriesHasActive && (latest == null || latest.id == item.id || item.isRecurrenceActive)
+        return seriesHasActive && (latest == null || latest.id == item.id)
     }
 
     fun deleteRecurringDebtWithStopOption(item: DebtPaybackEntity, stopFutureEvents: Boolean) {
+        deleteDebtsWithStopOption(listOf(item.id), stopFutureEvents)
+    }
+
+    fun deleteDebtsWithStopOption(
+        debtIds: List<Long>,
+        stopFutureEvents: Boolean,
+        folderIds: List<Long> = emptyList(),
+        personIds: List<Long> = emptyList(),
+        onComplete: () -> Unit = {}
+    ) {
+        if (debtIds.isEmpty() && folderIds.isEmpty() && personIds.isEmpty()) return
         viewModelScope.launch {
-            val idsToStop = if (stopFutureEvents) {
-                allItems.value.filter {
-                    !it.isDeleted &&
-                        it.personId == item.personId &&
-                        it.isRecurring &&
-                        it.isRecurrenceActive &&
-                        (it.id == item.id ||
-                            (item.note != null && it.note == item.note) ||
-                            (item.note == null && it.recurrenceInterval == item.recurrenceInterval))
-                }.map { it.id }.distinct()
+            val allActive = allItems.value
+            val selectedDebts = debtIds.mapNotNull { id -> allActive.find { it.id == id } }
+            val idsToStop = if (stopFutureEvents && selectedDebts.isNotEmpty()) {
+                selectedDebts.flatMap { item ->
+                    if (!item.isRecurring) emptyList()
+                    else allActive.filter {
+                        !it.isDeleted &&
+                            it.personId == item.personId &&
+                            it.isRecurring &&
+                            it.isRecurrenceActive &&
+                            (it.id == item.id ||
+                                (item.note != null && it.note == item.note) ||
+                                (item.note == null && it.recurrenceInterval == item.recurrenceInterval))
+                    }.map { it.id }
+                }.distinct()
             } else emptyList()
 
             if (idsToStop.isNotEmpty()) {
                 repository.setMultipleRecurrenceActive(idsToStop, false)
             }
-            repository.moveDebtToRecycleBin(item.id)
+            if (personIds.isNotEmpty()) {
+                repository.moveMultiplePersonsToRecycleBin(personIds)
+            }
+            if (debtIds.isNotEmpty()) {
+                repository.moveMultipleDebtsToRecycleBin(debtIds)
+            }
+            folderIds.forEach { repository.deleteFolder(it) }
 
             hasPendingUndo.value = true
             hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
-                    repository.restoreDebtFromRecycleBin(item.id)
-                    if (idsToStop.isNotEmpty()) {
-                        repository.setMultipleRecurrenceActive(idsToStop, true)
-                    }
+                    if (personIds.isNotEmpty()) repository.restoreMultiplePersonsFromRecycleBin(personIds)
+                    if (debtIds.isNotEmpty()) repository.restoreMultipleDebtsFromRecycleBin(debtIds)
+                    if (idsToStop.isNotEmpty()) repository.setMultipleRecurrenceActive(idsToStop, true)
                     hasPendingUndo.value = false
                     hasPendingRedo.value = true
-                    snackbarMessage.value = "Recurring debt restored"
+                    snackbarMessage.value = "Deleted item(s) restored"
                 }
             }
             pendingRedoAction = {
                 viewModelScope.launch {
-                    if (idsToStop.isNotEmpty()) {
-                        repository.setMultipleRecurrenceActive(idsToStop, false)
-                    }
-                    repository.moveDebtToRecycleBin(item.id)
+                    if (idsToStop.isNotEmpty()) repository.setMultipleRecurrenceActive(idsToStop, false)
+                    if (personIds.isNotEmpty()) repository.moveMultiplePersonsToRecycleBin(personIds)
+                    if (debtIds.isNotEmpty()) repository.moveMultipleDebtsToRecycleBin(debtIds)
                     hasPendingRedo.value = false
                     hasPendingUndo.value = true
                 }
             }
-            snackbarMessage.value = if (stopFutureEvents) {
-                "Debt moved to Recycle Bin & future recurring events stopped"
-            } else {
-                "Debt moved to Recycle Bin (future recurring kept active)"
+            val total = folderIds.size + personIds.size + debtIds.size
+            snackbarMessage.value = when {
+                idsToStop.isNotEmpty() -> "Moved $total item(s) to Recycle Bin & stopped future recurring events"
+                selectedDebts.any { isLatestRecurringWithFutureEvents(it) } -> "Moved $total item(s) to Recycle Bin (future recurring kept active)"
+                else -> "Moved $total item(s) to Recycle Bin"
             }
+            onComplete()
         }
     }
 

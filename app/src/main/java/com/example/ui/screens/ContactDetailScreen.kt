@@ -2153,29 +2153,74 @@ fun ContactDetailScreen(
 
     // Delete Multiple Debts Confirmation
     if (showDeleteBatchDebtsDialog && selectedDebtIds.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { showDeleteBatchDebtsDialog = false },
-            title = { Text("Move ${selectedDebtIds.size} Debt(s) to Recycle Bin?", fontWeight = FontWeight.Bold) },
-            text = { Text("Are you sure you want to move ${selectedDebtIds.size} selected transaction(s) to the Recycle Bin? You can restore them within 30 days.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteDebtsByIds(selectedDebtIds.toList()) {
-                            isSelectionMode = false
-                            selectedDebtIds = emptySet()
-                            lastSelectedIndex = null
-                            showDeleteBatchDebtsDialog = false
+        val selectedList = filteredDisplayItems.filter { selectedDebtIds.contains(it.id) }
+        val hasRecurringToStop = selectedList.any { viewModel.isLatestRecurringWithFutureEvents(it) }
+        if (hasRecurringToStop) {
+            AlertDialog(
+                onDismissRequest = { showDeleteBatchDebtsDialog = false },
+                title = { Text("Delete Recurring Debt(s)?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Your selection includes active recurring debt(s). Would you like to delete only the selected records (future recurring events continue) or delete them and stop future recurring events?")
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.deleteDebtsWithStopOption(selectedDebtIds.toList(), stopFutureEvents = false) {
+                                    isSelectionMode = false
+                                    selectedDebtIds = emptySet()
+                                    lastSelectedIndex = null
+                                    showDeleteBatchDebtsDialog = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete Selected Only", fontWeight = FontWeight.SemiBold)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Move to Bin")
+                        Button(
+                            onClick = {
+                                viewModel.deleteDebtsWithStopOption(selectedDebtIds.toList(), stopFutureEvents = true) {
+                                    isSelectionMode = false
+                                    selectedDebtIds = emptySet()
+                                    lastSelectedIndex = null
+                                    showDeleteBatchDebtsDialog = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete & Stop Future Events", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { showDeleteBatchDebtsDialog = false }) { Text("Cancel") }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteBatchDebtsDialog = false }) { Text("Cancel") }
-            }
-        )
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { showDeleteBatchDebtsDialog = false },
+                title = { Text("Move ${selectedDebtIds.size} Debt(s) to Recycle Bin?", fontWeight = FontWeight.Bold) },
+                text = { Text("Are you sure you want to move ${selectedDebtIds.size} selected transaction(s) to the Recycle Bin? You can restore them within 30 days.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.deleteDebtsByIds(selectedDebtIds.toList()) {
+                                isSelectionMode = false
+                                selectedDebtIds = emptySet()
+                                lastSelectedIndex = null
+                                showDeleteBatchDebtsDialog = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Move to Bin")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteBatchDebtsDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
     }
 
     // Stop Recurring Confirmation Dialog

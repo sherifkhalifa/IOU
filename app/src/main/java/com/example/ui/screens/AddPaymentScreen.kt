@@ -574,7 +574,12 @@ fun AddPaymentScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { /* consume taps inside calculator area */ },
                     shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp,

@@ -104,6 +104,7 @@ fun CalculatorKeypad(
                     expressionText = evaluated
                     onAmountChange(evaluated)
                 }
+                onDone()
             }
             "+", "-", "×", "÷" -> {
                 if (expressionText.isNotEmpty()) {
@@ -210,6 +211,10 @@ fun CalculatorKeypad(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null
+            ) { /* consume taps on spaces between buttons so calculator stays open */ }
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(keySpacing)
     ) {
@@ -335,7 +340,25 @@ fun CalculatorKeypad(
             )
         }
 
-        // Rows 2-3: [7,8,9] & [4,5,6] on the left, and an extra-large 2-row-tall '+' on the right!
+        // Row 2: 7, 8, 9, -
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(keySpacing)
+        ) {
+            CalcKey("7", modifier = Modifier.weight(1f))
+            CalcKey("8", modifier = Modifier.weight(1f))
+            CalcKey("9", modifier = Modifier.weight(1f))
+            CalcKey(
+                label = "-",
+                modifier = Modifier.weight(1f),
+                containerColor = opBg,
+                contentColor = primaryColor,
+                fontSize = 26,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        // Rows 3-4: [4,5,6] & [1,2,3] on the left, and an extra-large 2-row-tall '+' directly above '=' on the right!
         val plusHeight = standardKeyHeight * 2 + keySpacing
         Row(
             modifier = Modifier
@@ -351,21 +374,21 @@ fun CalculatorKeypad(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(keySpacing)
                 ) {
-                    CalcKey("7", modifier = Modifier.weight(1f))
-                    CalcKey("8", modifier = Modifier.weight(1f))
-                    CalcKey("9", modifier = Modifier.weight(1f))
+                    CalcKey("4", modifier = Modifier.weight(1f))
+                    CalcKey("5", modifier = Modifier.weight(1f))
+                    CalcKey("6", modifier = Modifier.weight(1f))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(keySpacing)
                 ) {
-                    CalcKey("4", modifier = Modifier.weight(1f))
-                    CalcKey("5", modifier = Modifier.weight(1f))
-                    CalcKey("6", modifier = Modifier.weight(1f))
+                    CalcKey("1", modifier = Modifier.weight(1f))
+                    CalcKey("2", modifier = Modifier.weight(1f))
+                    CalcKey("3", modifier = Modifier.weight(1f))
                 }
             }
 
-            // Extra-large, high-visibility '+' button spanning 2 full rows
+            // Extra-large, high-visibility '+' button spanning 2 full rows directly above '='
             Surface(
                 modifier = Modifier
                     .weight(1f)
@@ -389,24 +412,6 @@ fun CalculatorKeypad(
                     )
                 }
             }
-        }
-
-        // Row 4: 1, 2, 3, -
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(keySpacing)
-        ) {
-            CalcKey("1", modifier = Modifier.weight(1f))
-            CalcKey("2", modifier = Modifier.weight(1f))
-            CalcKey("3", modifier = Modifier.weight(1f))
-            CalcKey(
-                label = "-",
-                modifier = Modifier.weight(1f),
-                containerColor = opBg,
-                contentColor = primaryColor,
-                fontSize = 26,
-                fontWeight = FontWeight.ExtraBold
-            )
         }
 
         // Row 5: 00, 0, ., =

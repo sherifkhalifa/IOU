@@ -2706,38 +2706,84 @@ fun HomeScreen(
     // Delete Confirmation Dialog for Multi-Selection
     if (showDeleteBatchConfirmDialog) {
         val totalCount = if (currentTabOrdinal == 2) tab2SelectedDebts.size else (selectedPersonIds.size + selectedFolderIds.size)
-        AlertDialog(
-            onDismissRequest = { showDeleteBatchConfirmDialog = false },
-            title = { Text(if (currentTabOrdinal == 2) "Delete Selected Debts?" else "Delete Selected Items?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    if (currentTabOrdinal == 2)
-                        "Are you sure you want to delete $totalCount selected debt(s)? They will be moved to the Recycle Bin."
-                    else
-                        "Are you sure you want to delete $totalCount selected item(s)? They will be moved to the Recycle Bin and can be restored if needed."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (currentTabOrdinal == 2) {
-                            viewModel.deleteSelectedDebts()
-                        } else {
-                            viewModel.deleteSelectedItems()
+        val selectedTab2Entities = if (currentTabOrdinal == 2) {
+            displayedAllDebts.filter { tab2SelectedDebts.contains(it.first.id) }.map { it.first }
+        } else emptyList()
+        val hasRecurringToStop = currentTabOrdinal == 2 && selectedTab2Entities.any { viewModel.isLatestRecurringWithFutureEvents(it) }
+
+        if (hasRecurringToStop) {
+            AlertDialog(
+                onDismissRequest = { showDeleteBatchConfirmDialog = false },
+                title = { Text("Delete Recurring Debt(s)?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Your selection includes active recurring debt(s). Would you like to delete only the selected debt(s) (future recurring events continue) or delete them and stop future recurring events?")
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.deleteDebtsWithStopOption(tab2SelectedDebts.toList(), stopFutureEvents = false) {
+                                    viewModel.exitMultiSelectMode()
+                                    showDeleteBatchConfirmDialog = false
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete Selected Only", fontWeight = FontWeight.SemiBold)
                         }
-                        showDeleteBatchConfirmDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete", color = Color.White)
+                        Button(
+                            onClick = {
+                                viewModel.deleteDebtsWithStopOption(tab2SelectedDebts.toList(), stopFutureEvents = true) {
+                                    viewModel.exitMultiSelectMode()
+                                    showDeleteBatchConfirmDialog = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete & Stop Future Events", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { showDeleteBatchConfirmDialog = false }) {
+                        Text("Cancel")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteBatchConfirmDialog = false }) {
-                    Text("Cancel")
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { showDeleteBatchConfirmDialog = false },
+                title = { Text(if (currentTabOrdinal == 2) "Delete Selected Debts?" else "Delete Selected Items?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        if (currentTabOrdinal == 2)
+                            "Are you sure you want to delete $totalCount selected debt(s)? They will be moved to the Recycle Bin."
+                        else
+                            "Are you sure you want to delete $totalCount selected item(s)? They will be moved to the Recycle Bin and can be restored if needed."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (currentTabOrdinal == 2) {
+                                viewModel.deleteSelectedDebts()
+                            } else {
+                                viewModel.deleteSelectedItems()
+                            }
+                            showDeleteBatchConfirmDialog = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Delete", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteBatchConfirmDialog = false }) {
+                        Text("Cancel")
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     // Stop Recurring Confirmation Dialog for Debts Tab

@@ -165,17 +165,20 @@ fun AdvancedSearchScreen(
     var selectedPersonIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var selectedDebtIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var isSelectionMode by remember { mutableStateOf(false) }
+    var lastSelectedGlobalIndex by remember { mutableStateOf<Int?>(null) }
 
     fun clearSelection() {
         selectedFolderIds = emptySet()
         selectedPersonIds = emptySet()
         selectedDebtIds = emptySet()
         isSelectionMode = false
+        lastSelectedGlobalIndex = null
     }
 
     fun syncSelectionFlag() {
         if (selectedFolderIds.isEmpty() && selectedPersonIds.isEmpty() && selectedDebtIds.isEmpty()) {
             isSelectionMode = false
+            lastSelectedGlobalIndex = null
         }
     }
 
@@ -293,6 +296,66 @@ fun AdvancedSearchScreen(
 
             matchesQuery && matchesType && matchesDate && matchesMin && matchesMax
         }
+    }
+
+    val orderedSearchEntries = remember(matchingFolders, matchingPersons, matchingDebts) {
+        buildList {
+            matchingFolders.forEach { add("FOLDER" to it.id) }
+            matchingPersons.forEach { add("PERSON" to it.person.id) }
+            matchingDebts.forEach { add("DEBT" to it.id) }
+        }
+    }
+
+    fun handleSearchLongPress(entryType: String, itemId: Long) {
+        val globalIdx = orderedSearchEntries.indexOf(entryType to itemId)
+        if (!isSelectionMode) {
+            isSelectionMode = true
+            when (entryType) {
+                "FOLDER" -> selectedFolderIds = setOf(itemId)
+                "PERSON" -> selectedPersonIds = setOf(itemId)
+                "DEBT" -> selectedDebtIds = setOf(itemId)
+            }
+            lastSelectedGlobalIndex = if (globalIdx >= 0) globalIdx else null
+        } else if (globalIdx >= 0) {
+            val start = lastSelectedGlobalIndex ?: globalIdx
+            val min = minOf(start, globalIdx)
+            val max = maxOf(start, globalIdx)
+            val newFolders = selectedFolderIds.toMutableSet()
+            val newPersons = selectedPersonIds.toMutableSet()
+            val newDebts = selectedDebtIds.toMutableSet()
+            for (i in min..max) {
+                if (i in orderedSearchEntries.indices) {
+                    val (t, id) = orderedSearchEntries[i]
+                    when (t) {
+                        "FOLDER" -> newFolders.add(id)
+                        "PERSON" -> newPersons.add(id)
+                        "DEBT" -> newDebts.add(id)
+                    }
+                }
+            }
+            selectedFolderIds = newFolders
+            selectedPersonIds = newPersons
+            selectedDebtIds = newDebts
+            lastSelectedGlobalIndex = globalIdx
+        }
+        syncSelectionFlag()
+    }
+
+    fun handleSearchTapInSelection(entryType: String, itemId: Long) {
+        val globalIdx = orderedSearchEntries.indexOf(entryType to itemId)
+        when (entryType) {
+            "FOLDER" -> {
+                selectedFolderIds = if (selectedFolderIds.contains(itemId)) selectedFolderIds - itemId else selectedFolderIds + itemId
+            }
+            "PERSON" -> {
+                selectedPersonIds = if (selectedPersonIds.contains(itemId)) selectedPersonIds - itemId else selectedPersonIds + itemId
+            }
+            "DEBT" -> {
+                selectedDebtIds = if (selectedDebtIds.contains(itemId)) selectedDebtIds - itemId else selectedDebtIds + itemId
+            }
+        }
+        lastSelectedGlobalIndex = if (globalIdx >= 0) globalIdx else null
+        syncSelectionFlag()
     }
 
     fun selectAllVisibleResults() {
@@ -741,8 +804,7 @@ fun AdvancedSearchScreen(
                                 focusManager.clearFocus()
                                 keyboardController?.hide()
                                 if (isSelectionMode) {
-                                    selectedFolderIds = if (isSelected) selectedFolderIds - folder.id else selectedFolderIds + folder.id
-                                    syncSelectionFlag()
+                                    handleSearchTapInSelection("FOLDER", folder.id)
                                 } else {
                                     viewModel.setCurrentFolder(folder.id)
                                     onNavigateBack()
@@ -751,9 +813,7 @@ fun AdvancedSearchScreen(
                             onLongClick = {
                                 focusManager.clearFocus()
                                 keyboardController?.hide()
-                                isSelectionMode = true
-                                selectedFolderIds = if (isSelected) selectedFolderIds - folder.id else selectedFolderIds + folder.id
-                                syncSelectionFlag()
+                                handleSearchLongPress("FOLDER", folder.id)
                             },
                             onOptionsClick = {}
                         )
@@ -784,8 +844,7 @@ fun AdvancedSearchScreen(
                                         focusManager.clearFocus()
                                         keyboardController?.hide()
                                         if (isSelectionMode) {
-                                            selectedPersonIds = if (isSelected) selectedPersonIds - summary.person.id else selectedPersonIds + summary.person.id
-                                            syncSelectionFlag()
+                                            handleSearchTapInSelection("PERSON", summary.person.id)
                                         } else {
                                             onNavigateToContact(summary.person.id)
                                         }
@@ -793,9 +852,7 @@ fun AdvancedSearchScreen(
                                     onLongClick = {
                                         focusManager.clearFocus()
                                         keyboardController?.hide()
-                                        isSelectionMode = true
-                                        selectedPersonIds = if (isSelected) selectedPersonIds - summary.person.id else selectedPersonIds + summary.person.id
-                                        syncSelectionFlag()
+                                        handleSearchLongPress("PERSON", summary.person.id)
                                     }
                                 ),
                             shape = RoundedCornerShape(14.dp),
@@ -899,8 +956,7 @@ fun AdvancedSearchScreen(
                                         focusManager.clearFocus()
                                         keyboardController?.hide()
                                         if (isSelectionMode) {
-                                            selectedDebtIds = if (isSelected) selectedDebtIds - debt.id else selectedDebtIds + debt.id
-                                            syncSelectionFlag()
+                                            handleSearchTapInSelection("DEBT", debt.id)
                                         } else if (onNavigateToEditDebt != null) {
                                             onNavigateToEditDebt(debt.id)
                                         } else if (p != null) {
@@ -910,9 +966,7 @@ fun AdvancedSearchScreen(
                                     onLongClick = {
                                         focusManager.clearFocus()
                                         keyboardController?.hide()
-                                        isSelectionMode = true
-                                        selectedDebtIds = if (isSelected) selectedDebtIds - debt.id else selectedDebtIds + debt.id
-                                        syncSelectionFlag()
+                                        handleSearchLongPress("DEBT", debt.id)
                                     }
                                 ),
                             shape = RoundedCornerShape(13.dp),
@@ -1346,32 +1400,81 @@ fun AdvancedSearchScreen(
 
     // Delete Confirmation Dialog
     if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Delete Selected Items?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Are you sure you want to delete $totalSelectedCount selected item(s)? Contacts and debts will be moved to the Recycle Bin.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.batchDeleteMixedSelection(
-                            folderIds = selectedFolderIds.toList(),
-                            personIds = selectedPersonIds.toList(),
-                            debtIds = selectedDebtIds.toList()
-                        )
-                        showDeleteConfirmDialog = false
-                        clearSelection()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete", color = Color.White)
+        val selectedDebtEntities = allDebts.filter { it.id in selectedDebtIds }
+        val hasRecurringToStop = selectedDebtEntities.any { viewModel.isLatestRecurringWithFutureEvents(it) }
+        if (hasRecurringToStop) {
+            AlertDialog(
+                onDismissRequest = { showDeleteConfirmDialog = false },
+                title = { Text("Delete Recurring Debt(s)?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Your selection includes active recurring debt(s). Delete only the selected items (future recurring events continue) or delete and stop future recurring events?")
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.deleteDebtsWithStopOption(
+                                    debtIds = selectedDebtIds.toList(),
+                                    stopFutureEvents = false,
+                                    folderIds = selectedFolderIds.toList(),
+                                    personIds = selectedPersonIds.toList()
+                                )
+                                showDeleteConfirmDialog = false
+                                clearSelection()
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete Selected Only", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.deleteDebtsWithStopOption(
+                                    debtIds = selectedDebtIds.toList(),
+                                    stopFutureEvents = true,
+                                    folderIds = selectedFolderIds.toList(),
+                                    personIds = selectedPersonIds.toList()
+                                )
+                                showDeleteConfirmDialog = false
+                                clearSelection()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete & Stop Future Events", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { showDeleteConfirmDialog = false }) { Text("Cancel") }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) { Text("Cancel") }
-            }
-        )
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { showDeleteConfirmDialog = false },
+                title = { Text("Delete Selected Items?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text("Are you sure you want to delete $totalSelectedCount selected item(s)? Contacts and debts will be moved to the Recycle Bin.")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.batchDeleteMixedSelection(
+                                folderIds = selectedFolderIds.toList(),
+                                personIds = selectedPersonIds.toList(),
+                                debtIds = selectedDebtIds.toList()
+                            )
+                            showDeleteConfirmDialog = false
+                            clearSelection()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Delete", color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteConfirmDialog = false }) { Text("Cancel") }
+                }
+            )
+        }
     }
 
     // Stop Recurring Confirmation Dialog

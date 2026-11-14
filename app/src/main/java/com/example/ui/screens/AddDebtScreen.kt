@@ -145,7 +145,7 @@ fun AddDebtScreen(
     var debtCurrency by remember { mutableStateOf(defaultCurrency) }
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
-    var isCalculatorVisible by remember { mutableStateOf(false) }
+    var isCalculatorVisible by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val currentDateFormat by viewModel.dateFormat.collectAsState()
@@ -863,7 +863,12 @@ fun AddDebtScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { /* consume taps inside calculator area */ },
                     shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp,
