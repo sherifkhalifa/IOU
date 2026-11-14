@@ -589,8 +589,7 @@ fun AddPaymentScreen(
                         onDone = { isCalculatorVisible = false },
                         onClose = { isCalculatorVisible = false },
                         modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
             }

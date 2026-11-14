@@ -131,8 +131,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -728,7 +732,7 @@ fun ContactDetailScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(28.dp)
                                     .clip(CircleShape)
                                     .background(avatarColor),
                                 contentAlignment = Alignment.Center
@@ -736,8 +740,18 @@ fun ContactDetailScreen(
                                 Text(
                                     text = initials.ifBlank { "•" },
                                     color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        lineHeightStyle = LineHeightStyle(
+                                            alignment = LineHeightStyle.Alignment.Center,
+                                            trim = LineHeightStyle.Trim.Both
+                                        )
+                                    ),
+                                    maxLines = 1
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -859,8 +873,18 @@ fun ContactDetailScreen(
                                         Text(
                                             text = initials.ifBlank { "•" },
                                             color = Color.White,
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.Bold
+                                            style = TextStyle(
+                                                fontSize = 17.sp,
+                                                lineHeight = 17.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center,
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                lineHeightStyle = LineHeightStyle(
+                                                    alignment = LineHeightStyle.Alignment.Center,
+                                                    trim = LineHeightStyle.Trim.Both
+                                                )
+                                            ),
+                                            maxLines = 1
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(12.dp))
