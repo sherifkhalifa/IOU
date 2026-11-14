@@ -21,6 +21,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -178,7 +180,7 @@ sealed interface IouListItem {
     data class Contact(val summary: PersonSummary, val originalIndex: Int) : IouListItem
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: DebtViewModel,
@@ -1571,9 +1573,16 @@ fun HomeScreen(
                                                             )
                                                         }
                                                         Spacer(modifier = Modifier.width(10.dp))
-                                                        Column {
+                                                        Column(modifier = Modifier.weight(1f)) {
                                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                                Text(person?.name ?: "Contact", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                                                Text(
+                                                                    text = person?.name ?: "Contact",
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    fontSize = 15.sp,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f, fill = false)
+                                                                )
                                                                 if (debt.isPinned) {
                                                                     Spacer(modifier = Modifier.width(4.dp))
                                                                     Icon(
@@ -1583,29 +1592,69 @@ fun HomeScreen(
                                                                         modifier = Modifier.size(13.dp)
                                                                     )
                                                                 }
+                                                            }
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(7.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
+                                                                )
+                                                                Spacer(modifier = Modifier.width(5.dp))
+                                                                Text(
+                                                                    text = debt.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
+                                                                    fontSize = 12.sp,
+                                                                    fontWeight = FontWeight.Medium,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                            Spacer(modifier = Modifier.height(2.dp))
+                                                            FlowRow(
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                            ) {
+                                                                Text(
+                                                                    text = IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(debt.date))),
+                                                                    fontSize = 10.sp,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                                                )
                                                                 if (debt.isRecurring) {
-                                                                    Spacer(modifier = Modifier.width(6.dp))
                                                                     Surface(
                                                                         shape = RoundedCornerShape(4.dp),
-                                                                        color = if (debt.isRecurrenceActive) Color(0xFF2563EB).copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                                                        modifier = if (!debt.isRecurrenceActive && !isAnySelectionActive) {
-                                                                            Modifier.clickable {
-                                                                                viewModel.resumeRecurring(debt.id)
-                                                                            }
-                                                                        } else Modifier
+                                                                        color = if (debt.isRecurrenceActive) Color(0xFF2563EB).copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                                        modifier = Modifier
+                                                                            .align(Alignment.CenterVertically)
+                                                                            .then(
+                                                                                if (!debt.isRecurrenceActive && !isAnySelectionActive) {
+                                                                                    Modifier.clickable {
+                                                                                        viewModel.resumeRecurring(debt.id)
+                                                                                    }
+                                                                                } else Modifier
+                                                                            )
                                                                     ) {
                                                                         Row(
                                                                             verticalAlignment = Alignment.CenterVertically,
-                                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                                                         ) {
+                                                                            Icon(
+                                                                                imageVector = if (debt.isRecurrenceActive) Icons.Default.Repeat else Icons.Default.EventBusy,
+                                                                                contentDescription = "Recurring",
+                                                                                tint = if (debt.isRecurrenceActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                                modifier = Modifier.size(10.dp)
+                                                                            )
+                                                                            Spacer(modifier = Modifier.width(3.dp))
                                                                             Text(
                                                                                 text = if (debt.isRecurrenceActive) {
-                                                                                    "🔁 ${RecurrenceHelper.formatRecurrenceBadge(debt.recurrenceInterval, true)}"
+                                                                                    RecurrenceHelper.formatRecurrenceBadge(debt.recurrenceInterval, true)
                                                                                 } else {
-                                                                                    "🔁 Stopped (Resume)"
+                                                                                    "Stopped (Resume)"
                                                                                 },
-                                                                                fontSize = 9.sp,
-                                                                                fontWeight = FontWeight.Bold,
+                                                                                fontSize = 10.sp,
+                                                                                fontWeight = FontWeight.SemiBold,
+                                                                                maxLines = 1,
+                                                                                softWrap = false,
                                                                                 color = if (debt.isRecurrenceActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant
                                                                             )
                                                                             if (!debt.isRecurrenceActive) {
@@ -1621,21 +1670,6 @@ fun HomeScreen(
                                                                     }
                                                                 }
                                                             }
-                                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                                Box(
-                                                                    modifier = Modifier
-                                                                        .size(7.dp)
-                                                                        .clip(CircleShape)
-                                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
-                                                                )
-                                                                Spacer(modifier = Modifier.width(5.dp))
-                                                                Text(
-                                                                    text = debt.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
-                                                                    fontSize = 12.sp,
-                                                                    fontWeight = FontWeight.Medium
-                                                                )
-                                                            }
-                                                            Text(IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(debt.date))), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                         }
                                                     }
 

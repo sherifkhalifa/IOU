@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -53,12 +54,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonSummary
@@ -81,6 +87,13 @@ fun AdvancedSearchScreen(
     BackHandler { onNavigateBack() }
 
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val searchFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(100)
+        searchFocusRequester.requestFocus()
+        keyboardController?.show()
+    }
     val themeOption by viewModel.themeOption.collectAsState()
     val currency by viewModel.currency.collectAsState()
     val summaries by viewModel.personSummaries.collectAsState()
@@ -151,8 +164,8 @@ fun AdvancedSearchScreen(
 
     // Filtered Debts
     val personMap = remember(summaries) { summaries.associate { it.person.id to it.person } }
-    val matchingDebts = remember(searchQuery, searchScope, typeFilter, isCustomDateRange, startDateMillis, endDateMillis, minAmountText, maxAmountText, allDebts) {
-        if (searchScope == "PEOPLE") return@remember emptyList<DebtPaybackEntity>()
+    val matchingDebts = remember(searchQuery, searchScope, typeFilter, isCustomDateRange, startDateMillis, endDateMillis, minAmountText, maxAmountText, allDebts, personMap) {
+        if (searchScope == "PEOPLE" || searchScope == "FOLDERS") return@remember emptyList<DebtPaybackEntity>()
         val q = searchQuery.trim().lowercase()
         val minAmt = minAmountText.toDoubleOrNull()
         val maxAmt = maxAmountText.toDoubleOrNull()
@@ -165,7 +178,15 @@ fun AdvancedSearchScreen(
             val note = debt.note?.lowercase() ?: ""
             val amtStr = debt.amount.toString()
 
-            val matchesQuery = q.isEmpty() || pName.contains(q) || note.contains(q) || amtStr.contains(q)
+            val matchesQuery = if (q.isEmpty()) {
+                true
+            } else if (searchScope == "DEBTS") {
+                pName.contains(q) || note.contains(q) || amtStr.contains(q)
+            } else {
+                // In "ALL" mode, only include debts whose note or amount matches directly
+                // so searching for a person's name returns the person without flooding every debt.
+                note.contains(q) || amtStr.contains(q)
+            }
 
             val matchesType = when (typeFilter) {
                 "THEY_OWE" -> (debt.isDebt == 0 && debt.amount >= 0) || (debt.amount > 0 && debt.isDebt != 1)
@@ -230,7 +251,10 @@ fun AdvancedSearchScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocusRequester),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -499,7 +523,7 @@ fun AdvancedSearchScreen(
                     }
                 }
 
-                if (matchingPersons.isEmpty() && matchingDebts.isEmpty()) {
+                if (matchingFolders.isEmpty() && matchingPersons.isEmpty() && matchingDebts.isEmpty()) {
                     item {
                         Box(
                             modifier = Modifier

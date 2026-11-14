@@ -121,15 +121,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.PersonEntity
 import com.example.ui.DebtViewModel
@@ -234,6 +240,15 @@ fun ContactDetailScreen(
     // In-contact search (searches debts only)
     var isSearchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+    val searchKeyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive) {
+            delay(100)
+            searchFocusRequester.requestFocus()
+            searchKeyboardController?.show()
+        }
+    }
 
     // In-contact filter and sort
     var showFilterSortDialog by remember { mutableStateOf(false) }
@@ -678,7 +693,9 @@ fun ContactDetailScreen(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(searchFocusRequester)
                             .padding(horizontal = 14.dp, vertical = 8.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
