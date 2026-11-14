@@ -110,16 +110,13 @@ fun IouContactCard(
                 ),
             shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                primaryColor.copy(alpha = 0.12f)
+                primaryColor.copy(alpha = 0.13f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
             },
-            border = BorderStroke(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-            ),
+            border = null,
             tonalElevation = 0.dp,
-            shadowElevation = if (isSelected) 0.dp else 1.dp
+            shadowElevation = 0.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-left: Quick Add Debt Button (Square mode)
@@ -323,16 +320,13 @@ fun IouContactCard(
                 ),
             shape = RoundedCornerShape(14.dp),
             color = if (isSelected) {
-                primaryColor.copy(alpha = 0.14f)
+                primaryColor.copy(alpha = 0.13f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
             },
-            border = BorderStroke(
-                width = if (isSelected) 1.5.dp else 1.dp,
-                color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
-            ),
-            tonalElevation = if (isSelected) 2.dp else 0.5.dp,
-            shadowElevation = if (isSelected) 0.dp else 1.dp
+            border = null,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp
         ) {
         Row(
             modifier = Modifier
@@ -523,8 +517,7 @@ fun IouContactCard(
                     Column(horizontalAlignment = Alignment.End) {
                         Surface(
                             shape = RoundedCornerShape(9.dp),
-                            color = badgeBg,
-                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.28f))
+                            color = badgeBg
                         ) {
                             Text(
                                 text = balanceText,

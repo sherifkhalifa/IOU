@@ -1464,6 +1464,370 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         stopMultipleRecurring(ids)
     }
 
+    // --- Explicit-ID Batch Operations (used by AdvancedSearchScreen multi-select) ---
+    fun batchMoveContactsAndFolders(personIds: List<Long>, folderIds: List<Long>, targetFolderId: Long) {
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            val previousFolders = mutableMapOf<Long, Long>()
+            personIds.forEach { personId ->
+                val p = personSummaries.value.find { it.person.id == personId }?.person
+                if (p != null) {
+                    previousFolders[personId] = p.folderId
+                    repository.setPersonFolder(personId, targetFolderId)
+                }
+            }
+            folderIds.forEach { fId ->
+                val peopleInFolder = personSummaries.value.filter { it.person.folderId == fId && !it.person.isArchived }
+                peopleInFolder.forEach { s ->
+                    previousFolders[s.person.id] = s.person.folderId
+                    repository.setPersonFolder(s.person.id, targetFolderId)
+                }
+            }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    previousFolders.forEach { (pId, oldFId) -> repository.setPersonFolder(pId, oldFId) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    previousFolders.keys.forEach { pId -> repository.setPersonFolder(pId, targetFolderId) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Moved ${personIds.size + folderIds.size} item(s) to folder"
+        }
+    }
+
+    fun batchCopyContactsAndFolders(personIds: List<Long>, folderIds: List<Long>, targetFolderId: Long) {
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            val createdPersonIds = mutableListOf<Long>()
+            val createdFolderIds = mutableListOf<Long>()
+            personIds.forEach { pId ->
+                val summary = personSummaries.value.find { it.person.id == pId }
+                if (summary != null) {
+                    val p = summary.person
+                    val uniqueName = getUniquePersonCopyName(p.name)
+                    val newPId = repository.addPerson(
+                        name = uniqueName,
+                        phone = p.phone ?: "",
+                        address = p.address,
+                        folderId = targetFolderId,
+                        colorIndex = p.profileImgColorIndex
+                    )
+                    createdPersonIds.add(newPId)
+                    summary.activeItems.forEach { d ->
+                        repository.insertRawDebtItem(
+                            DebtPaybackEntity(
+                                personId = newPId,
+                                amount = d.amount,
+                                date = d.date,
+                                isDebt = d.isDebt,
+                                note = d.note,
+                                currencyCode = d.currencyCode,
+                                isPinned = d.isPinned,
+                                isPinnedBottom = d.isPinnedBottom
+                            )
+                        )
+                    }
+                }
+            }
+            folderIds.forEach { fId ->
+                val folder = allFolders.value.find { it.id == fId }
+                if (folder != null) {
+                    val uniqueFolderName = getUniqueFolderCopyName(folder.name)
+                    val newFolderId = repository.createFolder(uniqueFolderName, folder.colorIndex, folder.iconIndex)
+                    createdFolderIds.add(newFolderId)
+                    val peopleInFolder = personSummaries.value.filter { it.person.folderId == fId && !it.person.isArchived }
+                    peopleInFolder.forEach { summary ->
+                        val p = summary.person
+                        val uniquePersonName = getUniquePersonCopyName(p.name)
+                        val newPId = repository.addPerson(
+                            name = uniquePersonName,
+                            phone = p.phone ?: "",
+                            address = p.address,
+                            folderId = newFolderId,
+                            colorIndex = p.profileImgColorIndex
+                        )
+                        createdPersonIds.add(newPId)
+                        summary.activeItems.forEach { d ->
+                            repository.insertRawDebtItem(
+                                DebtPaybackEntity(
+                                    personId = newPId,
+                                    amount = d.amount,
+                                    date = d.date,
+                                    isDebt = d.isDebt,
+                                    note = d.note,
+                                    currencyCode = d.currencyCode,
+                                    isPinned = d.isPinned,
+                                    isPinnedBottom = d.isPinnedBottom
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    createdPersonIds.forEach { repository.moveToRecycleBin(it) }
+                    createdFolderIds.forEach { repository.deleteFolder(it) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    createdPersonIds.forEach { repository.restorePersonFromRecycleBin(it) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Copied ${personIds.size + folderIds.size} item(s)"
+        }
+    }
+
+    fun batchSetPinnedContactsAndFolders(personIds: List<Long>, folderIds: List<Long>, pinned: Boolean) {
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonPinned(it, pinned) }
+            folderIds.forEach { repository.setFolderPinned(it, pinned) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinned(it, !pinned) }
+                    folderIds.forEach { repository.setFolderPinned(it, !pinned) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinned(it, pinned) }
+                    folderIds.forEach { repository.setFolderPinned(it, pinned) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            val label = if (pinned) "Pinned" else "Unpinned"
+            snackbarMessage.value = "$label ${personIds.size + folderIds.size} item(s)"
+        }
+    }
+
+    fun batchSetFavoriteContacts(personIds: List<Long>, favorite: Boolean) {
+        if (personIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonFavorite(it, favorite) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonFavorite(it, !favorite) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonFavorite(it, favorite) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = if (favorite) "Added ${personIds.size} contact(s) to Favorites" else "Removed ${personIds.size} contact(s) from Favorites"
+        }
+    }
+
+    fun batchArchiveContactsAndFolders(personIds: List<Long>, folderIds: List<Long>) {
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            if (personIds.isNotEmpty()) repository.setMultiplePersonsArchived(personIds, true)
+            folderIds.forEach { repository.setFolderArchived(it, true) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    if (personIds.isNotEmpty()) repository.setMultiplePersonsArchived(personIds, false)
+                    folderIds.forEach { repository.setFolderArchived(it, false) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    if (personIds.isNotEmpty()) repository.setMultiplePersonsArchived(personIds, true)
+                    folderIds.forEach { repository.setFolderArchived(it, true) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Archived ${personIds.size + folderIds.size} item(s)"
+        }
+    }
+
+    fun batchMoveDebtsToPerson(debtIds: List<Long>, targetPersonId: Long) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            val previousPersonIds = mutableMapOf<Long, Long>()
+            val targetName = personSummaries.value.find { it.person.id == targetPersonId }?.person?.name ?: "contact"
+            debtIds.forEach { id ->
+                val d = repository.getDebtById(id)
+                if (d != null) {
+                    previousPersonIds[id] = d.personId
+                    repository.updateDebt(d.copy(personId = targetPersonId))
+                }
+            }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    previousPersonIds.forEach { (dId, oldPId) ->
+                        repository.getDebtById(dId)?.let { repository.updateDebt(it.copy(personId = oldPId)) }
+                    }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    previousPersonIds.keys.forEach { dId ->
+                        repository.getDebtById(dId)?.let { repository.updateDebt(it.copy(personId = targetPersonId)) }
+                    }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Moved ${debtIds.size} debt(s) to $targetName"
+        }
+    }
+
+    fun batchCopyDebtsToPerson(debtIds: List<Long>, targetPersonId: Long) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            val createdDebtIds = mutableListOf<Long>()
+            val targetName = personSummaries.value.find { it.person.id == targetPersonId }?.person?.name ?: "contact"
+            debtIds.forEach { id ->
+                val d = repository.getDebtById(id)
+                if (d != null) {
+                    val newId = repository.insertRawDebtItem(
+                        DebtPaybackEntity(
+                            personId = targetPersonId,
+                            amount = d.amount,
+                            date = d.date,
+                            isDebt = d.isDebt,
+                            note = d.note,
+                            currencyCode = d.currencyCode,
+                            isPinned = d.isPinned,
+                            isPinnedBottom = d.isPinnedBottom
+                        )
+                    )
+                    createdDebtIds.add(newId)
+                }
+            }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    if (createdDebtIds.isNotEmpty()) repository.moveMultipleDebtsToRecycleBin(createdDebtIds)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    if (createdDebtIds.isNotEmpty()) repository.restoreMultipleDebtsFromRecycleBin(createdDebtIds)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = "Copied ${createdDebtIds.size} debt(s) to $targetName"
+        }
+    }
+
+    fun batchSetDebtsPinned(debtIds: List<Long>, pinned: Boolean) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            debtIds.forEach { repository.setDebtPinned(it, pinned) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    debtIds.forEach { repository.setDebtPinned(it, !pinned) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    debtIds.forEach { repository.setDebtPinned(it, pinned) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = if (pinned) "Pinned ${debtIds.size} debt(s) to top" else "Unpinned ${debtIds.size} debt(s)"
+        }
+    }
+
+    fun batchSetDebtsPinnedBottom(debtIds: List<Long>, pinnedBottom: Boolean) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            debtIds.forEach { repository.setDebtPinnedBottom(it, pinnedBottom) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    debtIds.forEach { repository.setDebtPinnedBottom(it, !pinnedBottom) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    debtIds.forEach { repository.setDebtPinnedBottom(it, pinnedBottom) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = if (pinnedBottom) "Pinned ${debtIds.size} debt(s) to bottom" else "Unpinned ${debtIds.size} debt(s) from bottom"
+        }
+    }
+
+    fun batchDeleteMixedSelection(folderIds: List<Long>, personIds: List<Long>, debtIds: List<Long>) {
+        if (folderIds.isEmpty() && personIds.isEmpty() && debtIds.isEmpty()) return
+        viewModelScope.launch {
+            if (personIds.isNotEmpty()) repository.moveMultiplePersonsToRecycleBin(personIds)
+            if (debtIds.isNotEmpty()) repository.moveMultipleDebtsToRecycleBin(debtIds)
+            folderIds.forEach { repository.deleteFolder(it) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    if (personIds.isNotEmpty()) repository.restoreMultiplePersonsFromRecycleBin(personIds)
+                    if (debtIds.isNotEmpty()) repository.restoreMultipleDebtsFromRecycleBin(debtIds)
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    if (personIds.isNotEmpty()) repository.moveMultiplePersonsToRecycleBin(personIds)
+                    if (debtIds.isNotEmpty()) repository.moveMultipleDebtsToRecycleBin(debtIds)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            val total = folderIds.size + personIds.size + debtIds.size
+            snackbarMessage.value = "Deleted $total item(s)"
+        }
+    }
+
     fun addPayment(
         personId: Long,
         amount: Double,

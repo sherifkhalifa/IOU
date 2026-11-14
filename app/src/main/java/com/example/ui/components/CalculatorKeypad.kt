@@ -168,9 +168,8 @@ fun CalculatorKeypad(
         label: String,
         modifier: Modifier = Modifier,
         height: Dp = standardKeyHeight,
-        containerColor: Color = MaterialTheme.colorScheme.surface,
+        containerColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
         contentColor: Color = MaterialTheme.colorScheme.onSurface,
-        borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
         fontSize: Int = 21,
         fontWeight: FontWeight = FontWeight.SemiBold,
         isBackspace: Boolean = false
@@ -182,9 +181,8 @@ fun CalculatorKeypad(
                 .clickable { onKeyClick(label) },
             color = containerColor,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, borderColor),
-            shadowElevation = 2.dp,
-            tonalElevation = 1.dp
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -219,9 +217,8 @@ fun CalculatorKeypad(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.5.dp, primaryColor.copy(alpha = 0.45f)),
-            tonalElevation = 2.dp
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+            tonalElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier
@@ -299,8 +296,7 @@ fun CalculatorKeypad(
             }
         }
 
-        val opBg = primaryColor.copy(alpha = 0.14f)
-        val opBorder = primaryColor.copy(alpha = 0.35f)
+        val opBg = primaryColor.copy(alpha = 0.13f)
 
         // Row 1: C, ÷, ×, ⌫
         Row(
@@ -312,7 +308,6 @@ fun CalculatorKeypad(
                 modifier = Modifier.weight(1f),
                 containerColor = Color(0xFFFEE2E2),
                 contentColor = Color(0xFFDC2626),
-                borderColor = Color(0xFFFCA5A5),
                 fontWeight = FontWeight.ExtraBold
             )
             CalcKey(
@@ -320,7 +315,6 @@ fun CalculatorKeypad(
                 modifier = Modifier.weight(1f),
                 containerColor = opBg,
                 contentColor = primaryColor,
-                borderColor = opBorder,
                 fontSize = 23,
                 fontWeight = FontWeight.Bold
             )
@@ -329,14 +323,13 @@ fun CalculatorKeypad(
                 modifier = Modifier.weight(1f),
                 containerColor = opBg,
                 contentColor = primaryColor,
-                borderColor = opBorder,
                 fontSize = 23,
                 fontWeight = FontWeight.Bold
             )
             CalcKey(
                 label = "⌫",
                 modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 isBackspace = true
             )
@@ -382,8 +375,7 @@ fun CalculatorKeypad(
                     .clickable { onKeyClick("+") },
                 color = primaryColor,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.5.dp, primaryColor),
-                shadowElevation = 4.dp
+                shadowElevation = 0.dp
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -412,7 +404,6 @@ fun CalculatorKeypad(
                 modifier = Modifier.weight(1f),
                 containerColor = opBg,
                 contentColor = primaryColor,
-                borderColor = opBorder,
                 fontSize = 26,
                 fontWeight = FontWeight.ExtraBold
             )
@@ -431,7 +422,6 @@ fun CalculatorKeypad(
                 modifier = Modifier.weight(1f),
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
                 fontSize = 24,
                 fontWeight = FontWeight.ExtraBold
             )

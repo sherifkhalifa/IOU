@@ -576,10 +576,9 @@ fun AddPaymentScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 10.dp,
-                    shadowElevation = 20.dp
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                    shadowElevation = 8.dp
                 ) {
                     CalculatorKeypad(
                         amountText = amountText,

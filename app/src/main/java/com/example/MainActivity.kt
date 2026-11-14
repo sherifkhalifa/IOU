@@ -214,6 +214,9 @@ class MainActivity : ComponentActivity() {
                                     onNavigateBack = { navigateBack() },
                                     onNavigateToContact = { id ->
                                         navigateTo(Screen.ContactDetail(id))
+                                    },
+                                    onNavigateToEditDebt = { debtId ->
+                                        navigateTo(Screen.EditDebt(debtId))
                                     }
                                 )
                             }

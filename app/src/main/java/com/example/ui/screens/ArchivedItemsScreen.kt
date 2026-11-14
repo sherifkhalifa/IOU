@@ -245,9 +245,8 @@ fun ArchivedItemsScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, folderColor.copy(alpha = 0.35f)),
-                                tonalElevation = 1.dp
+                                color = folderColor.copy(alpha = 0.055f),
+                                tonalElevation = 0.dp
                             ) {
                                 Row(
                                     modifier = Modifier

@@ -1149,9 +1149,8 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        tonalElevation = 2.dp
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
+                        tonalElevation = 0.dp
                     ) {
                         Row(
                             modifier = Modifier
@@ -1540,16 +1539,13 @@ fun HomeScreen(
                                                     ),
                                                 shape = RoundedCornerShape(13.dp),
                                                 color = when {
-                                                    isSelected -> primaryColor.copy(alpha = 0.14f)
-                                                    debt.isPinnedBottom -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                                    else -> MaterialTheme.colorScheme.surface
+                                                    isSelected -> primaryColor.copy(alpha = 0.13f)
+                                                    debt.isPinnedBottom -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                                                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
                                                 },
-                                                border = BorderStroke(
-                                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                                    color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
-                                                ),
-                                                tonalElevation = if (isSelected) 2.dp else 0.5.dp,
-                                                shadowElevation = if (isSelected) 0.dp else 1.dp
+                                                border = null,
+                                                tonalElevation = 0.dp,
+                                                shadowElevation = 0.dp
                                             ) {
                                             Column(
                                                 modifier = Modifier

@@ -87,13 +87,13 @@ fun IouFolderCard(
                 ),
             shape = RoundedCornerShape(18.dp),
             color = if (isSelected) {
-                primaryColor.copy(alpha = 0.12f)
+                primaryColor.copy(alpha = 0.13f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
             },
             border = null,
             tonalElevation = 0.dp,
-            shadowElevation = if (isSelected) 0.dp else 0.5.dp
+            shadowElevation = 0.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-right icons: Checkmark (if selected) or Pin
@@ -138,8 +138,7 @@ fun IouFolderCard(
                     // Larger, richer folder icon for Grid mode as requested
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = folderColor.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, folderColor.copy(alpha = 0.3f)),
+                        color = folderColor.copy(alpha = 0.15f),
                         modifier = Modifier.size(64.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -218,14 +217,11 @@ fun IouFolderCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            primaryColor.copy(alpha = 0.14f)
+            primaryColor.copy(alpha = 0.13f)
         } else {
-            folderColor.copy(alpha = 0.06f)
+            folderColor.copy(alpha = 0.055f)
         },
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) primaryColor else folderColor.copy(alpha = 0.42f)
-        ),
+        border = null,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp
     ) {

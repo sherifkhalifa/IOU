@@ -768,9 +768,8 @@ fun ContactDetailScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 4.dp),
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    tonalElevation = 1.dp
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
+                    tonalElevation = 0.dp
                 ) {
                     Row(
                         modifier = Modifier
@@ -831,17 +830,17 @@ fun ContactDetailScreen(
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Card(
+                    Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 6.dp, bottom = 8.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { showEditContactDialog = true },
                         shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
-                        ),
-                        border = BorderStroke(1.5.dp, primaryColor.copy(alpha = 0.32f)),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+                        border = null,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
@@ -897,8 +896,7 @@ fun ContactDetailScreen(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = balanceBadgeBg,
-                                        border = BorderStroke(1.dp, balanceTint.copy(alpha = 0.3f))
+                                        color = balanceBadgeBg
                                     ) {
                                         Text(
                                             text = summary?.formatBalancesSummary(currency) ?: "0.00",
@@ -964,10 +962,10 @@ fun ContactDetailScreen(
                             }
                         }
                     }
-                    // Strong visual separator separating hero summary card from transactions
+                    // Subtle separator between profile header and transactions
                     HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
-                        thickness = 1.5.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        thickness = 1.dp,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
                 }
@@ -1327,16 +1325,13 @@ fun ContactDetailScreen(
                                         ),
                                     shape = RoundedCornerShape(13.dp),
                                     color = when {
-                                        isSelected -> primaryColor.copy(alpha = 0.14f)
-                                        item.isPinnedBottom -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                        else -> MaterialTheme.colorScheme.surface
+                                        isSelected -> primaryColor.copy(alpha = 0.13f)
+                                        item.isPinnedBottom -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+                                        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
                                     },
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
-                                    ),
-                                    tonalElevation = if (isSelected) 2.dp else 0.5.dp,
-                                    shadowElevation = if (isSelected) 0.dp else 1.dp
+                                    border = null,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 0.dp
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                         // Row 1: Note / Description + Amount Display
