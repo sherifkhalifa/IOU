@@ -11,16 +11,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DebtPaybackDao {
-    @Query("SELECT * FROM debt_payback WHERE is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
+    @Query("SELECT * FROM debt_payback WHERE is_deleted = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, date DESC")
     fun getAllItemsFlow(): Flow<List<DebtPaybackEntity>>
 
-    @Query("SELECT * FROM debt_payback WHERE person_id = :personId AND is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
+    @Query("SELECT * FROM debt_payback WHERE person_id = :personId AND is_deleted = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, date DESC")
     fun getItemsForPersonFlow(personId: Long): Flow<List<DebtPaybackEntity>>
 
-    @Query("SELECT * FROM debt_payback WHERE is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
+    @Query("SELECT * FROM debt_payback WHERE is_deleted = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, date DESC")
     suspend fun getAllItems(): List<DebtPaybackEntity>
 
-    @Query("SELECT * FROM debt_payback WHERE person_id = :personId AND is_deleted = 0 ORDER BY is_pinned DESC, date DESC")
+    @Query("SELECT * FROM debt_payback WHERE person_id = :personId AND is_deleted = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, date DESC")
     suspend fun getItemsForPerson(personId: Long): List<DebtPaybackEntity>
 
     @Query("SELECT * FROM debt_payback WHERE id = :id LIMIT 1")
@@ -38,8 +38,11 @@ interface DebtPaybackDao {
     @Update
     suspend fun updateAll(items: List<DebtPaybackEntity>)
 
-    @Query("UPDATE debt_payback SET is_pinned = :isPinned WHERE id = :id")
+    @Query("UPDATE debt_payback SET is_pinned = :isPinned, is_pinned_bottom = CASE WHEN :isPinned = 1 THEN 0 ELSE is_pinned_bottom END WHERE id = :id")
     suspend fun setPinned(id: Long, isPinned: Boolean)
+
+    @Query("UPDATE debt_payback SET is_pinned_bottom = :isPinnedBottom, is_pinned = CASE WHEN :isPinnedBottom = 1 THEN 0 ELSE is_pinned END WHERE id = :id")
+    suspend fun setPinnedBottom(id: Long, isPinnedBottom: Boolean)
 
     @Query("UPDATE debt_payback SET folder_id = :folderId WHERE id = :id")
     suspend fun updateDebtFolder(id: Long, folderId: Long)

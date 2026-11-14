@@ -51,6 +51,9 @@ data class DebtPaybackEntity(
     @ColumnInfo(name = "is_pinned", defaultValue = "0")
     val isPinned: Boolean = false,
 
+    @ColumnInfo(name = "is_pinned_bottom", defaultValue = "0")
+    val isPinnedBottom: Boolean = false,
+
     @ColumnInfo(name = "is_deleted", defaultValue = "0")
     val isDeleted: Boolean = false,
 

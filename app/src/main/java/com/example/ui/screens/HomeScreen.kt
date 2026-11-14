@@ -87,6 +87,7 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.TabRowDefaults
@@ -374,13 +375,14 @@ fun HomeScreen(
     var showDeleteBatchConfirmDialog by remember { mutableStateOf(false) }
     var showStopRecurringBatchConfirmDialog by remember { mutableStateOf(false) }
 
-    // Helper for toolbar button with long-press tooltip description
+    // Helper for toolbar button with optional long-press handler
     @Composable
     fun ToolbarIconButton(
         icon: ImageVector,
         description: String,
         iconModifier: Modifier = Modifier,
         badgeContent: (@Composable () -> Unit)? = null,
+        onLongClick: (() -> Unit)? = null,
         onClick: () -> Unit
     ) {
         Box(
@@ -393,7 +395,7 @@ fun HomeScreen(
                     .clip(CircleShape)
                     .combinedClickable(
                         onClick = onClick,
-                        onLongClick = {
+                        onLongClick = onLongClick ?: {
                             Toast.makeText(context, description, Toast.LENGTH_SHORT).show()
                         }
                     ),
@@ -659,7 +661,8 @@ fun HomeScreen(
                             if (hasPendingUndo) {
                                 ToolbarIconButton(
                                     icon = Icons.Default.Undo,
-                                    description = IouStrings.undo()
+                                    description = "${IouStrings.undo()} (Long press to dismiss)",
+                                    onLongClick = { viewModel.dismissUndo() }
                                 ) {
                                     viewModel.undo()
                                 }
@@ -1380,8 +1383,8 @@ fun HomeScreen(
                                 LazyColumn(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     if (currentFolderId != null && pageTabOrdinal == 0) {
                                         item(key = "folder_breadcrumb") {
@@ -1500,7 +1503,7 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     itemsIndexed(displayedAllDebts, key = { _, item -> item.first.id }) { _, pair ->
                                         val debt = pair.first
@@ -1509,11 +1512,13 @@ fun HomeScreen(
                                         val itemCurr = debt.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                                         val isSelected = tab2SelectedDebts.contains(debt.id)
                                         val isActionsExpanded = expandedDebtTabActionIds.contains(debt.id)
+                                        var debtMenuExpanded by remember(debt.id) { mutableStateOf(false) }
 
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             Surface(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(13.dp))
                                                     .focusProperties { canFocus = false }
                                                     .combinedClickable(
                                                         onClick = {
@@ -1533,16 +1538,23 @@ fun HomeScreen(
                                                             viewModel.toggleSelectDebt(debt.id)
                                                         }
                                                     ),
-                                                shape = RoundedCornerShape(0.dp),
-                                                color = if (isSelected) primaryColor.copy(alpha = 0.12f) else Color.Transparent,
-                                                border = null,
-                                                tonalElevation = 0.dp,
-                                                shadowElevation = 0.dp
+                                                shape = RoundedCornerShape(13.dp),
+                                                color = when {
+                                                    isSelected -> primaryColor.copy(alpha = 0.14f)
+                                                    debt.isPinnedBottom -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                                    else -> MaterialTheme.colorScheme.surface
+                                                },
+                                                border = BorderStroke(
+                                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                                    color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
+                                                ),
+                                                tonalElevation = if (isSelected) 2.dp else 0.5.dp,
+                                                shadowElevation = if (isSelected) 0.dp else 1.dp
                                             ) {
                                             Column(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                                             ) {
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
@@ -1587,8 +1599,17 @@ fun HomeScreen(
                                                                     Spacer(modifier = Modifier.width(4.dp))
                                                                     Icon(
                                                                         imageVector = Icons.Default.PushPin,
-                                                                        contentDescription = "Pinned",
+                                                                        contentDescription = "Pinned to Top",
                                                                         tint = primaryColor,
+                                                                        modifier = Modifier.size(13.dp)
+                                                                    )
+                                                                }
+                                                                if (debt.isPinnedBottom) {
+                                                                    Spacer(modifier = Modifier.width(4.dp))
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.VerticalAlignBottom,
+                                                                        contentDescription = "Pinned to Bottom",
+                                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                         modifier = Modifier.size(13.dp)
                                                                     )
                                                                 }
@@ -1706,6 +1727,100 @@ fun HomeScreen(
                                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                 modifier = Modifier.size(18.dp)
                                                             )
+                                                        }
+
+                                                        Box {
+                                                            IconButton(
+                                                                onClick = { debtMenuExpanded = true },
+                                                                modifier = Modifier.size(28.dp)
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.MoreVert,
+                                                                    contentDescription = "Debt options",
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
+                                                            DropdownMenu(
+                                                                expanded = debtMenuExpanded,
+                                                                onDismissRequest = { debtMenuExpanded = false }
+                                                            ) {
+                                                                DropdownMenuItem(
+                                                                    text = { Text(if (debt.isPinned) "Unpin from Top" else "Pin to Top") },
+                                                                    leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = primaryColor) },
+                                                                    onClick = {
+                                                                        debtMenuExpanded = false
+                                                                        viewModel.toggleDebtPinned(debt.id, debt.isPinned)
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text(if (debt.isPinnedBottom) "Unpin from Bottom" else "Pin to Bottom") },
+                                                                    leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                                                    onClick = {
+                                                                        debtMenuExpanded = false
+                                                                        viewModel.toggleDebtPinnedBottom(debt.id, debt.isPinnedBottom)
+                                                                    }
+                                                                )
+                                                                if (person != null) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text("Record Payment") },
+                                                                        leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null, tint = primaryColor) },
+                                                                        onClick = {
+                                                                            debtMenuExpanded = false
+                                                                            onNavigateToAddPayment?.invoke(person.id, debt.id)
+                                                                        }
+                                                                    )
+                                                                }
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Edit Debt") },
+                                                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, tint = primaryColor) },
+                                                                    onClick = {
+                                                                        debtMenuExpanded = false
+                                                                        onNavigateToEditDebt?.invoke(debt.id)
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Copy Debt") },
+                                                                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                                                    onClick = {
+                                                                        debtMenuExpanded = false
+                                                                        viewModel.copyItem("DEBT", debt.id)
+                                                                    }
+                                                                )
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Cut / Move Debt") },
+                                                                    leadingIcon = { Icon(Icons.Default.ContentCut, contentDescription = null) },
+                                                                    onClick = {
+                                                                        debtMenuExpanded = false
+                                                                        viewModel.cutItem("DEBT", debt.id)
+                                                                    }
+                                                                )
+                                                                if (debt.isRecurring) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text(if (debt.isRecurrenceActive) "Pause Recurrence" else "Resume Recurrence") },
+                                                                        leadingIcon = {
+                                                                            Icon(
+                                                                                imageVector = if (debt.isRecurrenceActive) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                                                contentDescription = null,
+                                                                                tint = if (debt.isRecurrenceActive) MaterialTheme.colorScheme.error else Color(0xFF16A34A)
+                                                                            )
+                                                                        },
+                                                                        onClick = {
+                                                                            debtMenuExpanded = false
+                                                                            if (debt.isRecurrenceActive) viewModel.stopRecurring(debt.id)
+                                                                            else viewModel.resumeRecurring(debt.id)
+                                                                        }
+                                                                    )
+                                                                }
+                                                                DropdownMenuItem(
+                                                                    text = { Text("Delete Debt", color = MaterialTheme.colorScheme.error) },
+                                                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                                                    onClick = {
+                                                                        debtMenuExpanded = false
+                                                                        debtToDeleteConfirm = debt
+                                                                    }
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1863,11 +1978,6 @@ fun HomeScreen(
                                                 }
                                             }
                                         }
-                                        HorizontalDivider(
-                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                            thickness = 0.8.dp,
-                                            modifier = Modifier.padding(horizontal = 8.dp)
-                                        )
                                     }
                                 }
                             }
@@ -2018,28 +2128,64 @@ fun HomeScreen(
         )
     }
 
-    // Delete Debt Confirmation Dialog
+    // Delete Debt Confirmation Dialog (with Stop Future Events choice for recurring debts)
     debtToDeleteConfirm?.let { d ->
-        AlertDialog(
-            onDismissRequest = { debtToDeleteConfirm = null },
-            title = { Text("Move Debt to Recycle Bin?", fontWeight = FontWeight.Bold) },
-            text = { Text("This debt record will be moved to the Recycle Bin. You can restore it anytime within 30 days.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.deleteDebt(d.id)
-                        debtToDeleteConfirm = null
-                        Toast.makeText(context, "Debt moved to Recycle Bin", Toast.LENGTH_SHORT).show()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Move to Bin")
+        val askStopFuture = viewModel.isLatestRecurringWithFutureEvents(d)
+        if (askStopFuture) {
+            AlertDialog(
+                onDismissRequest = { debtToDeleteConfirm = null },
+                title = { Text("Delete Recurring Debt?", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("This is an active recurring debt. Do you want to delete only this debt (future recurring events continue) or delete it and stop future recurring events?")
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.deleteRecurringDebtWithStopOption(d, stopFutureEvents = false)
+                                debtToDeleteConfirm = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete This Only", fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.deleteRecurringDebtWithStopOption(d, stopFutureEvents = true)
+                                debtToDeleteConfirm = null
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Delete & Stop Future Events", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { debtToDeleteConfirm = null }) { Text("Cancel") }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { debtToDeleteConfirm = null }) { Text("Cancel") }
-            }
-        )
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { debtToDeleteConfirm = null },
+                title = { Text("Move Debt to Recycle Bin?", fontWeight = FontWeight.Bold) },
+                text = { Text("This debt record will be moved to the Recycle Bin. You can restore it anytime within 30 days.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.deleteDebt(d.id)
+                            debtToDeleteConfirm = null
+                            Toast.makeText(context, "Debt moved to Recycle Bin", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Move to Bin")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { debtToDeleteConfirm = null }) { Text("Cancel") }
+                }
+            )
+        }
     }
 
     // PDF Report Export Dialog (Brief vs Detailed with Language)

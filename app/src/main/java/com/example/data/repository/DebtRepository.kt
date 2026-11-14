@@ -111,6 +111,10 @@ class DebtRepository(
         debtPaybackDao.setPinned(id, isPinned)
     }
 
+    suspend fun setDebtPinnedBottom(id: Long, isPinnedBottom: Boolean) = withContext(Dispatchers.IO) {
+        debtPaybackDao.setPinnedBottom(id, isPinnedBottom)
+    }
+
     suspend fun setFolderPinned(id: Long, isPinned: Boolean) = withContext(Dispatchers.IO) {
         folderDao.setPinned(id, isPinned)
     }
@@ -231,7 +235,7 @@ class DebtRepository(
         isRecurrenceActive: Boolean = true,
         folderId: Long = 0L
     ): Long = withContext(Dispatchers.IO) {
-        val signedAmount = if (isIOwe) -abs(amount) else abs(amount)
+        val signedAmount = if (amount == 0.0) 0.0 else if (isIOwe) -abs(amount) else abs(amount)
         val entry = DebtPaybackEntity(
             personId = personId,
             folderId = folderId,

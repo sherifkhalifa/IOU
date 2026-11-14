@@ -116,7 +116,7 @@ object ThemeHelper {
     private const val KEY_SWIPE_ACTIONS = "swipe_actions_enabled"
 
     fun isSwipeActionsEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_SWIPE_ACTIONS, true)
+        return getPrefs(context).getBoolean(KEY_SWIPE_ACTIONS, false)
     }
 
     fun setSwipeActionsEnabled(context: Context, enabled: Boolean) {
@@ -321,7 +321,8 @@ object ThemeHelper {
         map.forEach { (k, v) ->
             when (k) {
                 KEY_SHOW_BALANCE_SUMMARY, KEY_APP_LOCK_ENABLED, KEY_BIOMETRIC_ENABLED,
-                KEY_SYNC_APP_START, KEY_SYNC_DAILY, KEY_INCLUDE_SETTINGS_BACKUP -> {
+                KEY_SYNC_APP_START, KEY_SYNC_DAILY, KEY_INCLUDE_SETTINGS_BACKUP,
+                KEY_SWIPE_ACTIONS -> {
                     editor.putBoolean(k, v.toBoolean())
                 }
                 "currency_code" -> {

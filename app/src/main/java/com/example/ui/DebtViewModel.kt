@@ -251,13 +251,30 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             else -> list
         }
 
-        // 4. Sort
+        // 4. Sort (Future-dated debts > end of today do not keep a contact stuck at the top)
+        val endOfTodayMillis = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 23)
+            set(java.util.Calendar.MINUTE, 59)
+            set(java.util.Calendar.SECOND, 59)
+            set(java.util.Calendar.MILLISECOND, 999)
+        }.timeInMillis
+
         val comparator = when (state.sort) {
             SortOption.DATE_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenByDescending { s -> maxOf(s.activeItems.maxOfOrNull { it.date } ?: 0L, s.person.createdAt) }
+                .thenByDescending { s ->
+                    val latestNonFutureDebt = s.activeItems
+                        .filter { it.date <= endOfTodayMillis }
+                        .maxOfOrNull { it.date } ?: 0L
+                    maxOf(latestNonFutureDebt, s.person.createdAt)
+                }
                 .thenByDescending { it.person.id }
             SortOption.DATE_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenBy { s -> s.activeItems.minOfOrNull { it.date } ?: s.person.createdAt.takeIf { it > 0L } ?: Long.MAX_VALUE }
+                .thenBy { s ->
+                    val earliestNonFutureDebt = s.activeItems
+                        .filter { it.date <= endOfTodayMillis }
+                        .minOfOrNull { it.date }
+                    earliestNonFutureDebt ?: s.person.createdAt.takeIf { it > 0L } ?: Long.MAX_VALUE
+                }
                 .thenBy { it.person.id }
             SortOption.NAME_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.person.name }
@@ -268,7 +285,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             SortOption.AMOUNT_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
                 .thenBy { kotlin.math.abs(it.netBalance) }
             else -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenByDescending { s -> maxOf(s.activeItems.maxOfOrNull { it.date } ?: 0L, s.person.createdAt) }
+                .thenByDescending { s ->
+                    val latestNonFutureDebt = s.activeItems
+                        .filter { it.date <= endOfTodayMillis }
+                        .maxOfOrNull { it.date } ?: 0L
+                    maxOf(latestNonFutureDebt, s.person.createdAt)
+                }
                 .thenByDescending { it.person.id }
         }
 
@@ -311,19 +333,37 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
         when (sort) {
             SortOption.DATE_DESC -> mapped.sortedWith(
-                compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }
+                compareBy<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinnedBottom }
+                    .thenByDescending { it.first.isPinned }
                     .thenByDescending { it.first.date }
                     .thenByDescending { it.first.id }
             )
             SortOption.DATE_ASC -> mapped.sortedWith(
-                compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }
+                compareBy<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinnedBottom }
+                    .thenByDescending { it.first.isPinned }
                     .thenBy { it.first.date }
                     .thenBy { it.first.id }
             )
-            SortOption.AMOUNT_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending { kotlin.math.abs(it.first.amount) })
-            SortOption.AMOUNT_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy { kotlin.math.abs(it.first.amount) })
-            SortOption.NAME_ASC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" })
-            SortOption.NAME_DESC -> mapped.sortedWith(compareByDescending<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinned }.thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" })
+            SortOption.AMOUNT_DESC -> mapped.sortedWith(
+                compareBy<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinnedBottom }
+                    .thenByDescending { it.first.isPinned }
+                    .thenByDescending { kotlin.math.abs(it.first.amount) }
+            )
+            SortOption.AMOUNT_ASC -> mapped.sortedWith(
+                compareBy<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinnedBottom }
+                    .thenByDescending { it.first.isPinned }
+                    .thenBy { kotlin.math.abs(it.first.amount) }
+            )
+            SortOption.NAME_ASC -> mapped.sortedWith(
+                compareBy<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinnedBottom }
+                    .thenByDescending { it.first.isPinned }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" }
+            )
+            SortOption.NAME_DESC -> mapped.sortedWith(
+                compareBy<Pair<DebtPaybackEntity, PersonEntity?>> { it.first.isPinnedBottom }
+                    .thenByDescending { it.first.isPinned }
+                    .thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" }
+            )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -827,7 +867,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                                 isDebt = d.isDebt,
                                 note = d.note,
                                 currencyCode = d.currencyCode,
-                                isPinned = d.isPinned
+                                isPinned = d.isPinned,
+                                isPinnedBottom = d.isPinnedBottom
                             )
                         )
                     }
@@ -863,7 +904,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                                     isDebt = d.isDebt,
                                     note = d.note,
                                     currencyCode = d.currencyCode,
-                                    isPinned = d.isPinned
+                                    isPinned = d.isPinned,
+                                    isPinnedBottom = d.isPinnedBottom
                                 )
                             )
                         }
@@ -926,6 +968,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setDebtPinned(debtId, !currentPinned)
             snackbarMessage.value = if (!currentPinned) "Debt pinned to top" else "Debt unpinned"
+        }
+    }
+
+    fun toggleDebtPinnedBottom(debtId: Long, currentPinnedBottom: Boolean) {
+        viewModelScope.launch {
+            repository.setDebtPinnedBottom(debtId, !currentPinnedBottom)
+            snackbarMessage.value = if (!currentPinnedBottom) "Debt pinned to bottom" else "Debt unpinned from bottom"
         }
     }
 
@@ -1161,6 +1210,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dismissUndo() {
+        pendingUndoAction = null
+        hasPendingUndo.value = false
+        snackbarMessage.value = "Undo dismissed"
+    }
+
     fun redo() {
         val action = pendingRedoAction
         if (action != null) {
@@ -1204,6 +1259,71 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             )
             snackbarMessage.value = if (isRecurring) "Recurring debt scheduled" else "Debt recorded"
             onComplete()
+        }
+    }
+
+    fun isLatestRecurringWithFutureEvents(item: DebtPaybackEntity): Boolean {
+        if (!item.isRecurring) return false
+        val personRecurring = allItems.value.filter {
+            !it.isDeleted && it.personId == item.personId && it.isRecurring
+        }
+        val matchingSeries = personRecurring.filter {
+            (item.note != null && it.note == item.note) ||
+                (item.note == null && it.recurrenceInterval == item.recurrenceInterval) ||
+                it.id == item.id
+        }
+        val latest = matchingSeries.maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
+        val seriesHasActive = matchingSeries.any { it.isRecurrenceActive }
+        return seriesHasActive && (latest == null || latest.id == item.id || item.isRecurrenceActive)
+    }
+
+    fun deleteRecurringDebtWithStopOption(item: DebtPaybackEntity, stopFutureEvents: Boolean) {
+        viewModelScope.launch {
+            val idsToStop = if (stopFutureEvents) {
+                allItems.value.filter {
+                    !it.isDeleted &&
+                        it.personId == item.personId &&
+                        it.isRecurring &&
+                        it.isRecurrenceActive &&
+                        (it.id == item.id ||
+                            (item.note != null && it.note == item.note) ||
+                            (item.note == null && it.recurrenceInterval == item.recurrenceInterval))
+                }.map { it.id }.distinct()
+            } else emptyList()
+
+            if (idsToStop.isNotEmpty()) {
+                repository.setMultipleRecurrenceActive(idsToStop, false)
+            }
+            repository.moveDebtToRecycleBin(item.id)
+
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    repository.restoreDebtFromRecycleBin(item.id)
+                    if (idsToStop.isNotEmpty()) {
+                        repository.setMultipleRecurrenceActive(idsToStop, true)
+                    }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Recurring debt restored"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    if (idsToStop.isNotEmpty()) {
+                        repository.setMultipleRecurrenceActive(idsToStop, false)
+                    }
+                    repository.moveDebtToRecycleBin(item.id)
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            snackbarMessage.value = if (stopFutureEvents) {
+                "Debt moved to Recycle Bin & future recurring events stopped"
+            } else {
+                "Debt moved to Recycle Bin (future recurring kept active)"
+            }
         }
     }
 
@@ -2066,7 +2186,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                                         isDebt = d.isDebt,
                                         note = d.note,
                                         currencyCode = d.currencyCode,
-                                        isPinned = d.isPinned
+                                        isPinned = d.isPinned,
+                                        isPinnedBottom = d.isPinnedBottom
                                     )
                                 )
                             }

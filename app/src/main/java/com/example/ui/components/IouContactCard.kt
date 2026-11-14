@@ -114,9 +114,12 @@ fun IouContactCard(
             } else {
                 MaterialTheme.colorScheme.surface
             },
-            border = null,
+            border = BorderStroke(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+            ),
             tonalElevation = 0.dp,
-            shadowElevation = if (isSelected) 0.dp else 0.5.dp
+            shadowElevation = if (isSelected) 0.dp else 1.dp
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // Top-left: Quick Add Debt Button (Square mode)
@@ -306,6 +309,7 @@ fun IouContactCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
                 .focusProperties { canFocus = false }
                 .combinedClickable(
                     onClick = {
@@ -317,15 +321,18 @@ fun IouContactCard(
                         onLongClick()
                     }
                 ),
-            shape = RoundedCornerShape(0.dp),
+            shape = RoundedCornerShape(14.dp),
             color = if (isSelected) {
-                primaryColor.copy(alpha = 0.12f)
+                primaryColor.copy(alpha = 0.14f)
             } else {
-                Color.Transparent
+                MaterialTheme.colorScheme.surface
             },
-            border = null,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp
+            border = BorderStroke(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.78f)
+            ),
+            tonalElevation = if (isSelected) 2.dp else 0.5.dp,
+            shadowElevation = if (isSelected) 0.dp else 1.dp
         ) {
         Row(
             modifier = Modifier
@@ -454,7 +461,7 @@ fun IouContactCard(
                                 Text(
                                     text = "${summary.activeItems.size} $txLabel",
                                     fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -466,8 +473,9 @@ fun IouContactCard(
                                     isIOwe -> "you owe them"
                                     else -> "settled"
                                 },
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -476,7 +484,7 @@ fun IouContactCard(
                         val activeRec = summary.activeRecurringCount
                         val pausedRec = summary.pausedRecurringCount
                         if (activeRec > 0 || pausedRec > 0) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             val isPausedOnly = activeRec == 0 && pausedRec > 0
                             val recColor = if (isPausedOnly) Color(0xFFD97706) else Color(0xFF2563EB)
                             val recIcon = if (isPausedOnly) Icons.Default.EventBusy else Icons.Default.Repeat
@@ -495,12 +503,12 @@ fun IouContactCard(
                                     imageVector = recIcon,
                                     contentDescription = null,
                                     tint = recColor,
-                                    modifier = Modifier.size(10.dp)
+                                    modifier = Modifier.size(11.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = recurringText,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = recColor,
                                     maxLines = 1,
@@ -514,31 +522,33 @@ fun IouContactCard(
 
                     Column(horizontalAlignment = Alignment.End) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = badgeBg
+                            shape = RoundedCornerShape(9.dp),
+                            color = badgeBg,
+                            border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.28f))
                         ) {
                             Text(
                                 text = balanceText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 color = badgeColor,
-                                fontSize = if (balanceText.length > 16) 11.sp else if (isListMode) 12.sp else 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = if (balanceText.length > 16) 11.5.sp else if (isListMode) 12.5.sp else 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 maxLines = 2,
-                                lineHeight = 15.sp,
+                                lineHeight = 16.sp,
                                 textAlign = TextAlign.End
                             )
                         }
 
                         if (!isListMode) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = when {
                                     isTheyOwe -> "they owe you"
                                     isIOwe -> "you owe them"
                                     else -> "settled"
                                 },
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1
                             )
                         }
@@ -547,11 +557,6 @@ fun IouContactCard(
             }
         }
         }
-        HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-            thickness = 0.8.dp,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        )
     }
 }
 

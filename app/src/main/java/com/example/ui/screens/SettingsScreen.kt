@@ -469,14 +469,6 @@ fun SettingsScreen(
                 onClick = { showLateCustomerDialog = true }
             )
 
-            SettingsItemRow(
-                icon = Icons.Default.CloudDone,
-                iconTint = Color(0xFF16A34A),
-                title = str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"),
-                subtitle = str("Local & Cloud Backup", "نسخ احتياطي محلي وسحابي", "Sauvegarde locale et cloud", "Copia local y nube", "Lokales & Cloud-Backup"),
-                onClick = { showBackupRestoreDialog = true }
-            )
-
             // ==========================================
             // 2. DISPLAY
             // ==========================================
@@ -547,9 +539,17 @@ fun SettingsScreen(
             )
 
             // ==========================================
-            // 4. CLOUD SYNC (NO "OPTIONAL" BADGE)
+            // 4. BACKUP & SYNC (GROUPED TOGETHER)
             // ==========================================
-            SettingsCategoryHeader(title = str("Cloud Sync", "المزامنة السحابية", "Synchronisation Cloud", "Sincronización Nube", "Cloud-Synchronisation"))
+            SettingsCategoryHeader(title = str("Backup & Sync", "النسخ الاحتياطي والمزامنة", "Sauvegarde & Synchronisation", "Copia y Sincronización", "Sicherung & Synchronisation"))
+
+            SettingsItemRow(
+                icon = Icons.Default.CloudDone,
+                iconTint = Color(0xFF16A34A),
+                title = str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"),
+                subtitle = str("Local & Cloud Backup", "نسخ احتياطي محلي وسحابي", "Sauvegarde locale et cloud", "Copia local y nube", "Lokales & Cloud-Backup"),
+                onClick = { showBackupRestoreDialog = true }
+            )
 
             SettingsItemRow(
                 icon = Icons.Default.CloudUpload,

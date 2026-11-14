@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.FlowRow
@@ -792,8 +794,8 @@ fun AddDebtScreen(
                 Button(
                     onClick = {
                         val amt = CurrencyHelper.parseAmount(amountText)
-                        if (amt == null || amt <= 0.0) {
-                            errorMessage = "Please enter a valid amount"
+                        if (amt == null || amt < 0.0) {
+                            errorMessage = "Please enter 0 or a valid positive amount"
                             return@Button
                         }
                         val personId = selectedPersonId
@@ -862,10 +864,11 @@ fun AddDebtScreen(
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 8.dp,
-                    shadowElevation = 16.dp
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 10.dp,
+                    shadowElevation = 20.dp
                 ) {
                     CalculatorKeypad(
                         amountText = amountText,
@@ -879,7 +882,9 @@ fun AddDebtScreen(
                         onClose = {
                             isCalculatorVisible = false
                         },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
                     )
                 }
             }

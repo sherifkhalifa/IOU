@@ -218,13 +218,16 @@ fun IouFolderCard(
             ),
         shape = RoundedCornerShape(14.dp),
         color = if (isSelected) {
-            primaryColor.copy(alpha = 0.12f)
+            primaryColor.copy(alpha = 0.14f)
         } else {
-            MaterialTheme.colorScheme.surface
+            folderColor.copy(alpha = 0.06f)
         },
-        border = null,
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) primaryColor else folderColor.copy(alpha = 0.42f)
+        ),
         tonalElevation = 0.dp,
-        shadowElevation = if (isSelected) 0.dp else 0.5.dp
+        shadowElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
