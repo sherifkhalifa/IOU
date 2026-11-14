@@ -1432,7 +1432,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshBackups() {
         viewModelScope.launch {
             localBackups.value = SqliteBackupHelper.getLocalBackups(getApplication())
+            lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
             lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+            isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
             currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(getApplication())
             maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(getApplication())
             cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(getApplication())
@@ -1670,6 +1672,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val file = SqliteBackupHelper.createBackup(getApplication())
+                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
                 refreshBackups()
                 snackbarMessage.value = "Backup created: ${file.name}"
                 onComplete?.invoke(Result.success(file))

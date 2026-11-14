@@ -199,6 +199,7 @@ fun HomeScreen(
     val currency by viewModel.currency.collectAsState()
     val activeTab by viewModel.activeTab.collectAsState()
     val debtSubFilter by viewModel.debtSubFilter.collectAsState()
+    val allPersonSummaries by viewModel.personSummaries.collectAsState()
     val displayedSummaries by viewModel.displayedSummaries.collectAsState()
     val displayedAllDebts by viewModel.displayedAllDebts.collectAsState()
     val allFolders by viewModel.allFolders.collectAsState()
@@ -313,10 +314,18 @@ fun HomeScreen(
     BackHandler(enabled = true) {
         snackbarHostState.currentSnackbarData?.dismiss()
         viewModel.clearSnackbar()
+        val defaultTabOrdinal = defaultStartTab.coerceIn(0, 2)
         if (isAnySelectionActive) {
             viewModel.exitMultiSelectMode()
-        } else if (currentFolderId != null) {
+        } else if (currentTabOrdinal == 0 && currentFolderId != null) {
             viewModel.setCurrentFolder(null)
+        } else if (currentTabOrdinal != defaultTabOrdinal) {
+            lastBackPressTime = 0L
+            scope.launch {
+                val current = pagerState.currentPage
+                val target = current + (defaultTabOrdinal - (current % 3))
+                pagerState.animateScrollToPage(target)
+            }
         } else {
             val now = System.currentTimeMillis()
             if (now - lastBackPressTime < 2000) {
@@ -523,22 +532,31 @@ fun HomeScreen(
                                                 viewModel.unpinSelectedItems()
                                             }
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text("Add Selected to Favorites") },
-                                            leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
-                                            onClick = {
-                                                showMultiSelectMoreMenu = false
-                                                viewModel.favoriteSelectedItems()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Remove from Favorites") },
-                                            leadingIcon = { Icon(Icons.Default.StarBorder, contentDescription = null) },
-                                            onClick = {
-                                                showMultiSelectMoreMenu = false
-                                                viewModel.unfavoriteSelectedItems()
-                                            }
-                                        )
+                                        val selectedPersons = remember(selectedPersonIds, allPersonSummaries) {
+                                            allPersonSummaries.filter { it.person.id in selectedPersonIds }.map { it.person }
+                                        }
+                                        val canAddFavorite = selectedPersons.any { !it.isFavorite }
+                                        val canRemoveFavorite = selectedPersons.any { it.isFavorite }
+                                        if (canAddFavorite) {
+                                            DropdownMenuItem(
+                                                text = { Text("Add Selected to Favorites") },
+                                                leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                                onClick = {
+                                                    showMultiSelectMoreMenu = false
+                                                    viewModel.favoriteSelectedItems()
+                                                }
+                                            )
+                                        }
+                                        if (canRemoveFavorite) {
+                                            DropdownMenuItem(
+                                                text = { Text("Remove from Favorites") },
+                                                leadingIcon = { Icon(Icons.Default.StarBorder, contentDescription = null) },
+                                                onClick = {
+                                                    showMultiSelectMoreMenu = false
+                                                    viewModel.unfavoriteSelectedItems()
+                                                }
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text("Archive Selected") },
                                             leadingIcon = { Icon(Icons.Default.Archive, contentDescription = null) },
@@ -2236,7 +2254,7 @@ fun HomeScreen(
 
     // Add Favorite Dialog (Select from existing contacts)
     if (showAddFavoriteDialog) {
-        val nonFavoritePersons = displayedSummaries
+        val nonFavoritePersons = allPersonSummaries
             .map { it.person }
             .filter { !it.isFavorite }
 

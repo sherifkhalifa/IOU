@@ -221,8 +221,8 @@ fun IouContactCard(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = Int.MAX_VALUE,
+                        lineHeight = 19.sp,
                         textAlign = TextAlign.Center
                     )
 
@@ -337,7 +337,7 @@ fun IouContactCard(
             // Left: Avatar (transforms into checkmark when selected) + Details
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f)
             ) {
                 val avatarSize = if (isListMode) 38.dp else 46.dp
                 Box(
@@ -370,15 +370,16 @@ fun IouContactCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                Column(modifier = Modifier.weight(1f, fill = false)) {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = summary.person.name,
                             fontSize = if (isListMode) 15.sp else 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            lineHeight = if (isListMode) 19.sp else 20.sp,
+                            maxLines = Int.MAX_VALUE,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
 
                         if (summary.person.isPinned) {
