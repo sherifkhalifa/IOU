@@ -11,16 +11,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FolderDao {
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND (person_id = 0 OR person_id IS NULL) ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND (person_id = 0 OR person_id IS NULL) ORDER BY is_pinned_bottom ASC, is_pinned DESC, name ASC")
     fun getAllFoldersFlow(): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND (person_id = 0 OR person_id IS NULL) ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND (person_id = 0 OR person_id IS NULL) ORDER BY is_pinned_bottom ASC, is_pinned DESC, name ASC")
     suspend fun getAllFolders(): List<FolderEntity>
 
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND person_id = :personId ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND person_id = :personId ORDER BY is_pinned_bottom ASC, is_pinned DESC, name ASC")
     fun getFoldersForPersonFlow(personId: Long): Flow<List<FolderEntity>>
 
-    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND person_id = :personId ORDER BY is_pinned DESC, name ASC")
+    @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 0 AND person_id = :personId ORDER BY is_pinned_bottom ASC, is_pinned DESC, name ASC")
     suspend fun getFoldersForPerson(personId: Long): List<FolderEntity>
 
     @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name ASC")
@@ -38,8 +38,14 @@ interface FolderDao {
     @Update
     suspend fun update(folder: FolderEntity)
 
-    @Query("UPDATE iou_folder SET is_pinned = :isPinned WHERE id = :id")
+    @Query("UPDATE iou_folder SET is_pinned = :isPinned, is_pinned_bottom = CASE WHEN :isPinned = 1 THEN 0 ELSE is_pinned_bottom END WHERE id = :id")
     suspend fun setPinned(id: Long, isPinned: Boolean)
+
+    @Query("UPDATE iou_folder SET is_pinned_bottom = :isPinnedBottom, is_pinned = CASE WHEN :isPinnedBottom = 1 THEN 0 ELSE is_pinned END WHERE id = :id")
+    suspend fun setPinnedBottom(id: Long, isPinnedBottom: Boolean)
+
+    @Query("UPDATE iou_folder SET is_pinned = 0, is_pinned_bottom = 0 WHERE id = :id")
+    suspend fun unpin(id: Long)
 
     @Query("UPDATE iou_folder SET is_archived = :isArchived WHERE id = :id")
     suspend fun setArchived(id: Long, isArchived: Boolean)

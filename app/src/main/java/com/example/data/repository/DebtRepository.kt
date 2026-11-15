@@ -103,6 +103,14 @@ class DebtRepository(
         personDao.setPinned(id, isPinned)
     }
 
+    suspend fun setPersonPinnedBottom(id: Long, isPinnedBottom: Boolean) = withContext(Dispatchers.IO) {
+        personDao.setPinnedBottom(id, isPinnedBottom)
+    }
+
+    suspend fun unpinPerson(id: Long) = withContext(Dispatchers.IO) {
+        personDao.unpin(id)
+    }
+
     suspend fun setPersonFavorite(id: Long, isFavorite: Boolean) = withContext(Dispatchers.IO) {
         personDao.setFavorite(id, isFavorite)
     }
@@ -115,8 +123,20 @@ class DebtRepository(
         debtPaybackDao.setPinnedBottom(id, isPinnedBottom)
     }
 
+    suspend fun unpinDebt(id: Long) = withContext(Dispatchers.IO) {
+        debtPaybackDao.unpin(id)
+    }
+
     suspend fun setFolderPinned(id: Long, isPinned: Boolean) = withContext(Dispatchers.IO) {
         folderDao.setPinned(id, isPinned)
+    }
+
+    suspend fun setFolderPinnedBottom(id: Long, isPinnedBottom: Boolean) = withContext(Dispatchers.IO) {
+        folderDao.setPinnedBottom(id, isPinnedBottom)
+    }
+
+    suspend fun unpinFolder(id: Long) = withContext(Dispatchers.IO) {
+        folderDao.unpin(id)
     }
 
     // Soft delete to Recycle Bin (cascades person's debts to recycle bin)

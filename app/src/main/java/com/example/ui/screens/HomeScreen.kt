@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -205,6 +206,8 @@ fun HomeScreen(
     val debtSubFilter by viewModel.debtSubFilter.collectAsState()
     val allPersonSummaries by viewModel.personSummaries.collectAsState()
     val displayedSummaries by viewModel.displayedSummaries.collectAsState()
+    val displayedPeopleSummaries by viewModel.displayedPeopleSummaries.collectAsState()
+    val displayedFavoriteSummaries by viewModel.displayedFavoriteSummaries.collectAsState()
     val displayedAllDebts by viewModel.displayedAllDebts.collectAsState()
     val allFolders by viewModel.allFolders.collectAsState()
     val currentFolderId by viewModel.currentFolderId.collectAsState()
@@ -321,7 +324,7 @@ fun HomeScreen(
         val defaultTabOrdinal = defaultStartTab.coerceIn(0, 2)
         if (isAnySelectionActive) {
             viewModel.exitMultiSelectMode()
-        } else if (currentTabOrdinal == 0 && currentFolderId != null) {
+        } else if (currentTabOrdinal == 1 && currentFolderId != null) {
             viewModel.setCurrentFolder(null)
         } else if (currentTabOrdinal != defaultTabOrdinal) {
             lastBackPressTime = 0L
@@ -372,6 +375,7 @@ fun HomeScreen(
     )
 
     var showMultiSelectMoreMenu by remember { mutableStateOf(false) }
+    var showDebtMultiSelectMoreMenu by remember { mutableStateOf(false) }
     var showDeleteBatchConfirmDialog by remember { mutableStateOf(false) }
     var showStopRecurringBatchConfirmDialog by remember { mutableStateOf(false) }
 
@@ -476,6 +480,57 @@ fun HomeScreen(
                                 ) {
                                     viewModel.selectAllDebts(displayedAllDebts.map { it.first.id })
                                 }
+                                val selectedDebtEntities = remember(tab2SelectedDebts, displayedAllDebts) {
+                                    displayedAllDebts.filter { tab2SelectedDebts.contains(it.first.id) }.map { it.first }
+                                }
+                                val canPinDebtTop = selectedDebtEntities.any { !it.isPinned }
+                                val canPinDebtBottom = selectedDebtEntities.any { !it.isPinnedBottom }
+                                val canUnpinDebt = selectedDebtEntities.any { it.isPinned || it.isPinnedBottom }
+                                if (canPinDebtTop || canPinDebtBottom || canUnpinDebt) {
+                                    Box {
+                                        ToolbarIconButton(
+                                            icon = Icons.Default.MoreVert,
+                                            description = "More selection actions"
+                                        ) {
+                                            showDebtMultiSelectMoreMenu = true
+                                        }
+                                        DropdownMenu(
+                                            expanded = showDebtMultiSelectMoreMenu,
+                                            onDismissRequest = { showDebtMultiSelectMoreMenu = false }
+                                        ) {
+                                            if (canPinDebtTop) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Pin Selected to Top") },
+                                                    leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                                    onClick = {
+                                                        showDebtMultiSelectMoreMenu = false
+                                                        viewModel.pinSelectedDebtsToTop()
+                                                    }
+                                                )
+                                            }
+                                            if (canPinDebtBottom) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Pin Selected to Bottom") },
+                                                    leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null) },
+                                                    onClick = {
+                                                        showDebtMultiSelectMoreMenu = false
+                                                        viewModel.pinSelectedDebtsToBottom()
+                                                    }
+                                                )
+                                            }
+                                            if (canUnpinDebt) {
+                                                DropdownMenuItem(
+                                                    text = { Text("Unpin Selected") },
+                                                    leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                                    onClick = {
+                                                        showDebtMultiSelectMoreMenu = false
+                                                        viewModel.unpinSelectedDebts()
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             } else {
                                 // Move to folder (Scissors icon as requested)
                                 ToolbarIconButton(
@@ -503,10 +558,14 @@ fun HomeScreen(
                                     icon = Icons.Default.SelectAll,
                                     description = IouStrings.selectAll()
                                 ) {
-                                    val visibleFolderIds = if (currentTabOrdinal == 0 && currentFolderId == null) {
+                                    val visibleFolderIds = if (currentTabOrdinal == 1 && currentFolderId == null) {
                                         allFolders.filter { !it.isArchived }.map { it.id }
                                     } else emptyList()
-                                    val visiblePersonIds = displayedSummaries.map { it.person.id }
+                                    val visiblePersonIds = if (currentTabOrdinal == 0) {
+                                        displayedFavoriteSummaries.map { it.person.id }
+                                    } else {
+                                        displayedPeopleSummaries.map { it.person.id }
+                                    }
                                     viewModel.selectAll(visibleFolderIds, visiblePersonIds)
                                 }
                                 // More selection options (Pin, Favorite, Archive)
@@ -521,24 +580,44 @@ fun HomeScreen(
                                         expanded = showMultiSelectMoreMenu,
                                         onDismissRequest = { showMultiSelectMoreMenu = false }
                                     ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Pin Selected to Top") },
-                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                            onClick = {
-                                                showMultiSelectMoreMenu = false
-                                                viewModel.pinSelectedItems()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Unpin Selected") },
-                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                            onClick = {
-                                                showMultiSelectMoreMenu = false
-                                                viewModel.unpinSelectedItems()
-                                            }
-                                        )
                                         val selectedPersons = remember(selectedPersonIds, allPersonSummaries) {
                                             allPersonSummaries.filter { it.person.id in selectedPersonIds }.map { it.person }
+                                        }
+                                        val selectedFolders = remember(selectedFolderIds, allFolders) {
+                                            allFolders.filter { it.id in selectedFolderIds }
+                                        }
+                                        val canPinTop = selectedPersons.any { !it.isPinned } || selectedFolders.any { !it.isPinned }
+                                        val canPinBottom = selectedPersons.any { !it.isPinnedBottom } || selectedFolders.any { !it.isPinnedBottom }
+                                        val canUnpin = selectedPersons.any { it.isPinned || it.isPinnedBottom } || selectedFolders.any { it.isPinned || it.isPinnedBottom }
+                                        if (canPinTop) {
+                                            DropdownMenuItem(
+                                                text = { Text("Pin Selected to Top") },
+                                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                                onClick = {
+                                                    showMultiSelectMoreMenu = false
+                                                    viewModel.pinSelectedItems()
+                                                }
+                                            )
+                                        }
+                                        if (canPinBottom) {
+                                            DropdownMenuItem(
+                                                text = { Text("Pin Selected to Bottom") },
+                                                leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null) },
+                                                onClick = {
+                                                    showMultiSelectMoreMenu = false
+                                                    viewModel.pinSelectedItemsBottom()
+                                                }
+                                            )
+                                        }
+                                        if (canUnpin) {
+                                            DropdownMenuItem(
+                                                text = { Text("Unpin Selected") },
+                                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                                onClick = {
+                                                    showMultiSelectMoreMenu = false
+                                                    viewModel.unpinSelectedItems()
+                                                }
+                                            )
                                         }
                                         val canAddFavorite = selectedPersons.any { !it.isFavorite }
                                         val canRemoveFavorite = selectedPersons.any { it.isFavorite }
@@ -829,7 +908,7 @@ fun HomeScreen(
                         }
                     }
                 ) {
-                    // Tab 0: People
+                    // Tab 0: Favorites
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -850,7 +929,7 @@ fun HomeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = IouStrings.peopleTab(),
+                                text = IouStrings.favoritesTab(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = Color.White
@@ -871,13 +950,13 @@ fun HomeScreen(
                                 onClick = {
                                     viewModel.setDefaultStartTab(0)
                                     defaultTabMenuIndex = null
-                                    Toast.makeText(context, "People set as default tab", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Favorites set as default tab", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
                     }
 
-                    // Tab 1: Favorites (star icon removed next to text per request)
+                    // Tab 1: People
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -898,7 +977,7 @@ fun HomeScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = IouStrings.favoritesTab(),
+                                text = IouStrings.peopleTab(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 color = Color.White
@@ -919,7 +998,7 @@ fun HomeScreen(
                                 onClick = {
                                     viewModel.setDefaultStartTab(1)
                                     defaultTabMenuIndex = null
-                                    Toast.makeText(context, "Favorites set as default tab", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "People set as default tab", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -1023,7 +1102,7 @@ fun HomeScreen(
             }
         },
         floatingActionButton = {
-            if (currentTabOrdinal == 1) {
+            if (currentTabOrdinal == 0) {
                 // In Favorites Tab: Replace "Add Person" with "Add Favorite"
                 ExtendedFloatingActionButton(
                     onClick = {
@@ -1206,11 +1285,11 @@ fun HomeScreen(
                     val pageTabOrdinal = page % 3
                     when (pageTabOrdinal) {
                         0, 1 -> {
-                            // People (0) or Favorites (1)
-                            val summariesToDisplay = if (pageTabOrdinal == 1) {
-                                displayedSummaries.filter { it.person.isFavorite || it.person.isPinned }
+                            // Favorites (0) or People (1)
+                            val summariesToDisplay = if (pageTabOrdinal == 0) {
+                                displayedFavoriteSummaries
                             } else {
-                                displayedSummaries
+                                displayedPeopleSummaries
                             }
 
                             val activeFolders = allFolders.filter { !it.isArchived }
@@ -1221,44 +1300,43 @@ fun HomeScreen(
                                 activeFolders,
                                 summariesToDisplay
                             ) {
-                                if (pageTabOrdinal == 1) {
+                                if (pageTabOrdinal == 0) {
                                     summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
                                 } else if (currentFolderId != null) {
                                     summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
                                 } else {
-                                    val pinned = summariesToDisplay.filter { it.person.isPinned }
-                                    val unpinned = summariesToDisplay.filter { !it.person.isPinned }
-                                    val folderItems = activeFolders.map { IouListItem.Folder(it) }
+                                    val indexedContacts = summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
+                                    val pinnedTopContacts = indexedContacts.filter { it.summary.person.isPinned }
+                                    val pinnedBottomContacts = indexedContacts.filter { it.summary.person.isPinnedBottom }
+                                    val normalContacts = indexedContacts.filter { !it.summary.person.isPinned && !it.summary.person.isPinnedBottom }
 
-                                    when (folderPosition) {
-                                        ThemeHelper.FOLDER_POS_VERY_TOP -> {
-                                            folderItems +
-                                                pinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx) } +
-                                                unpinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx + pinned.size) }
-                                        }
-                                        ThemeHelper.FOLDER_POS_MIXED -> {
-                                            pinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx) } +
-                                                (folderItems + unpinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx + pinned.size) })
-                                                    .sortedBy { item ->
-                                                        when (item) {
-                                                            is IouListItem.Folder -> item.folder.name.lowercase()
-                                                            is IouListItem.Contact -> item.summary.person.name.lowercase()
-                                                        }
-                                                    }
-                                        }
-                                        else -> { // FOLDER_POS_AFTER_PINNED (Default)
-                                            pinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx) } +
-                                                folderItems +
-                                                unpinned.mapIndexed { idx, s -> IouListItem.Contact(s, idx + pinned.size) }
-                                        }
+                                    val pinnedTopFolders = activeFolders.filter { it.isPinned }.map { IouListItem.Folder(it) }
+                                    val pinnedBottomFolders = activeFolders.filter { it.isPinnedBottom }.map { IouListItem.Folder(it) }
+                                    val normalFolders = activeFolders.filter { !it.isPinned && !it.isPinnedBottom }.map { IouListItem.Folder(it) }
+
+                                    val topSection = when (folderPosition) {
+                                        ThemeHelper.FOLDER_POS_VERY_TOP -> pinnedTopFolders + normalFolders + pinnedTopContacts
+                                        else -> pinnedTopContacts + pinnedTopFolders
                                     }
+                                    val middleSection = when (folderPosition) {
+                                        ThemeHelper.FOLDER_POS_VERY_TOP -> normalContacts
+                                        ThemeHelper.FOLDER_POS_MIXED -> (normalFolders + normalContacts).sortedBy { item ->
+                                            when (item) {
+                                                is IouListItem.Folder -> item.folder.name.lowercase()
+                                                is IouListItem.Contact -> item.summary.person.name.lowercase()
+                                            }
+                                        }
+                                        else -> normalFolders + normalContacts
+                                    }
+                                    val bottomSection = pinnedBottomFolders + pinnedBottomContacts
+                                    topSection + middleSection + bottomSection
                                 }
                             }
 
                             if (listItems.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text(
-                                        text = if (pageTabOrdinal == 1) str("No favorite contacts yet. Star or pin contacts to see them here.", "لا توجد عناصر بالمفضلة بعد. قم بتمييز أي شخص أو تثبيته ليظهر هنا.", "Aucun favori pour le moment.", "No hay contactos favoritos aún.", "Noch keine Favoriten vorhanden.") else str("No contacts or folders yet. Tap 'Add Person' or use Menu > 'Add Folder' to start.", "لا يوجد أشخاص أو مجلدات بعد. اضغط 'إضافة شخص' للبدء.", "Aucun contact ou dossier.", "No hay contactos o carpetas aún.", "Noch keine Kontakte oder Ordner."),
+                                        text = if (pageTabOrdinal == 0) str("No favorite contacts yet. Star contacts to see them here.", "لا توجد عناصر بالمفضلة بعد. قم بتمييز أي شخص ليظهر هنا.", "Aucun favori pour le moment.", "No hay contactos favoritos aún.", "Noch keine Favoriten vorhanden.") else str("No contacts or folders yet. Tap 'Add Person' or use Menu > 'Add Folder' to start.", "لا يوجد أشخاص أو مجلدات بعد. اضغط 'إضافة شخص' للبدء.", "Aucun contact ou dossier.", "No hay contactos o carpetas aún.", "Noch keine Kontakte oder Ordner."),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(24.dp)
                                     )
@@ -1267,13 +1345,12 @@ fun HomeScreen(
                                 // Square 2-Column Grid
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(2),
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 96.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    if (currentFolderId != null && pageTabOrdinal == 0) {
+                                    if (currentFolderId != null && pageTabOrdinal == 1) {
                                         item(span = { GridItemSpan(2) }, key = "folder_breadcrumb") {
                                             Surface(
                                                 modifier = Modifier
@@ -1380,12 +1457,11 @@ fun HomeScreen(
                             } else {
                                 // List or Dialer Mode
                                 LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    if (currentFolderId != null && pageTabOrdinal == 0) {
+                                    if (currentFolderId != null && pageTabOrdinal == 1) {
                                         item(key = "folder_breadcrumb") {
                                             Surface(
                                                 modifier = Modifier
@@ -1499,9 +1575,8 @@ fun HomeScreen(
                                 }
                             } else {
                                 LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     itemsIndexed(displayedAllDebts, key = { _, item -> item.first.id }) { _, pair ->
@@ -1741,22 +1816,36 @@ fun HomeScreen(
                                                                 expanded = debtMenuExpanded,
                                                                 onDismissRequest = { debtMenuExpanded = false }
                                                             ) {
-                                                                DropdownMenuItem(
-                                                                    text = { Text(if (debt.isPinned) "Unpin from Top" else "Pin to Top") },
-                                                                    leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = primaryColor) },
-                                                                    onClick = {
-                                                                        debtMenuExpanded = false
-                                                                        viewModel.toggleDebtPinned(debt.id, debt.isPinned)
-                                                                    }
-                                                                )
-                                                                DropdownMenuItem(
-                                                                    text = { Text(if (debt.isPinnedBottom) "Unpin from Bottom" else "Pin to Bottom") },
-                                                                    leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                                                                    onClick = {
-                                                                        debtMenuExpanded = false
-                                                                        viewModel.toggleDebtPinnedBottom(debt.id, debt.isPinnedBottom)
-                                                                    }
-                                                                )
+                                                                if (!debt.isPinned) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text("Pin to Top") },
+                                                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = primaryColor) },
+                                                                        onClick = {
+                                                                            debtMenuExpanded = false
+                                                                            viewModel.setDebtPinned(debt.id, true)
+                                                                        }
+                                                                    )
+                                                                }
+                                                                if (!debt.isPinnedBottom) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text("Pin to Bottom") },
+                                                                        leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                                                        onClick = {
+                                                                            debtMenuExpanded = false
+                                                                            viewModel.setDebtPinnedBottom(debt.id, true)
+                                                                        }
+                                                                    )
+                                                                }
+                                                                if (debt.isPinned || debt.isPinnedBottom) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text("Unpin") },
+                                                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                                                        onClick = {
+                                                                            debtMenuExpanded = false
+                                                                            viewModel.unpinDebt(debt.id)
+                                                                        }
+                                                                    )
+                                                                }
                                                                 if (person != null) {
                                                                     DropdownMenuItem(
                                                                         text = { Text("Record Payment") },
@@ -1838,20 +1927,54 @@ fun HomeScreen(
                                                             horizontalArrangement = Arrangement.End,
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {
-                                                            // Pin Debt
-                                                            IconButton(
-                                                                onClick = {
-                                                                    viewModel.toggleDebtPinned(debt.id, debt.isPinned)
-                                                                    Toast.makeText(context, if (debt.isPinned) "Unpinned debt" else "Pinned debt to top", Toast.LENGTH_SHORT).show()
-                                                                },
-                                                                modifier = Modifier.size(30.dp)
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.Default.PushPin,
-                                                                    contentDescription = "Pin",
-                                                                    tint = if (debt.isPinned) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.size(15.dp)
-                                                                )
+                                                            // Pin / Unpin Debt
+                                                            if (!debt.isPinned) {
+                                                                IconButton(
+                                                                    onClick = {
+                                                                        viewModel.setDebtPinned(debt.id, true)
+                                                                        Toast.makeText(context, "Pinned debt to top", Toast.LENGTH_SHORT).show()
+                                                                    },
+                                                                    modifier = Modifier.size(30.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.PushPin,
+                                                                        contentDescription = "Pin to Top",
+                                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        modifier = Modifier.size(15.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (!debt.isPinnedBottom) {
+                                                                IconButton(
+                                                                    onClick = {
+                                                                        viewModel.setDebtPinnedBottom(debt.id, true)
+                                                                        Toast.makeText(context, "Pinned debt to bottom", Toast.LENGTH_SHORT).show()
+                                                                    },
+                                                                    modifier = Modifier.size(30.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.VerticalAlignBottom,
+                                                                        contentDescription = "Pin to Bottom",
+                                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                        modifier = Modifier.size(15.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (debt.isPinned || debt.isPinnedBottom) {
+                                                                IconButton(
+                                                                    onClick = {
+                                                                        viewModel.unpinDebt(debt.id)
+                                                                        Toast.makeText(context, "Unpinned debt", Toast.LENGTH_SHORT).show()
+                                                                    },
+                                                                    modifier = Modifier.size(30.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = if (debt.isPinnedBottom) Icons.Default.VerticalAlignBottom else Icons.Default.PushPin,
+                                                                        contentDescription = "Unpin",
+                                                                        tint = primaryColor,
+                                                                        modifier = Modifier.size(15.dp)
+                                                                    )
+                                                                }
                                                             }
 
                                                             // Record Payment for this debt
@@ -2343,16 +2466,46 @@ fun HomeScreen(
                         Text("Archive Folder")
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.toggleFolderPinned(folder.id, folder.isPinned)
-                            folderForOptions = null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(if (folder.isPinned) "Unpin Folder" else "Pin Folder to Top")
+                    if (!folder.isPinned) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setFolderPinned(folder.id, true)
+                                folderForOptions = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Pin Folder to Top")
+                        }
+                    }
+
+                    if (!folder.isPinnedBottom) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.setFolderPinnedBottom(folder.id, true)
+                                folderForOptions = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.VerticalAlignBottom, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Pin Folder to Bottom")
+                        }
+                    }
+
+                    if (folder.isPinned || folder.isPinnedBottom) {
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.unpinFolder(folder.id)
+                                folderForOptions = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Unpin Folder")
+                        }
                     }
 
                     Button(

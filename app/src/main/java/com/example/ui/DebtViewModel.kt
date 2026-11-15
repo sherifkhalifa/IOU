@@ -33,8 +33,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 enum class MainTab {
-    PEOPLE,
     FAVORITES,
+    PEOPLE,
     DEBTS
 }
 
@@ -76,8 +76,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     // Currency
     val currency = MutableStateFlow(CurrencyHelper.getSelectedCurrency(application))
 
-    // Navigation & Tabs: People, Favorites, Debts
-    val activeTab = MutableStateFlow(MainTab.PEOPLE)
+    // Navigation & Tabs: Favorites, People, Debts
+    val activeTab = MutableStateFlow(MainTab.entries[ThemeHelper.getDefaultStartTab(application).coerceIn(0, 2)])
     val debtSubFilter = MutableStateFlow(DebtSubFilter.ALL)
     val searchQuery = MutableStateFlow("")
 
@@ -111,10 +111,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val lastSelectedPersonIndex = MutableStateFlow<Int?>(null)
 
     // Per-tab selections so switching tabs remembers each tab's selection
-    val activeHomeTab = MutableStateFlow(0)
+    val activeHomeTab = MutableStateFlow(activeTab.value.ordinal)
     val tab0SelectedPersons = MutableStateFlow<Set<Long>>(emptySet())
-    val tab0SelectedFolders = MutableStateFlow<Set<Long>>(emptySet())
     val tab1SelectedPersons = MutableStateFlow<Set<Long>>(emptySet())
+    val tab1SelectedFolders = MutableStateFlow<Set<Long>>(emptySet())
     val tab2SelectedDebts = MutableStateFlow<Set<Long>>(emptySet())
 
     // Clipboard for copy & move
@@ -205,23 +205,15 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         FilterState(tab, query, folderId, filter, sort)
     }
 
-    // Filtered and Sorted summaries for active tab
-    val displayedSummaries: StateFlow<List<PersonSummary>> = combine(
-        personSummaries,
-        favoriteSummaries,
-        filterStateFlow
-    ) { pSummaries, fSummaries, state ->
-        val baseList = when (state.tab) {
-            MainTab.PEOPLE -> pSummaries
-            MainTab.FAVORITES -> fSummaries
-            MainTab.DEBTS -> pSummaries
-            else -> pSummaries
-        }
-
+    private fun filterAndSortSummaries(
+        baseList: List<PersonSummary>,
+        isPeopleTab: Boolean,
+        state: FilterState
+    ): List<PersonSummary> {
         val q = state.query.trim().lowercase()
 
         // 1. Filter by folder
-        var list = if (state.tab == MainTab.PEOPLE) {
+        var list = if (isPeopleTab) {
             if (state.folderId != null) {
                 baseList.filter { it.person.folderId == state.folderId }
             } else {
@@ -248,7 +240,6 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             FilterOption.WITH_PAYMENTS -> list.filter { s -> s.activeItems.any { it.isDebt == 0 } }
             FilterOption.SETTLED -> list.filter { it.netBalance == 0.0 }
             FilterOption.RECURRING -> list.filter { s -> s.activeItems.any { it.isRecurring } }
-            else -> list
         }
 
         // 4. Sort (Future-dated debts > end of today do not keep a contact stuck at the top)
@@ -260,7 +251,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }.timeInMillis
 
         val comparator = when (state.sort) {
-            SortOption.DATE_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
+            SortOption.DATE_DESC -> compareBy<PersonSummary> { it.person.isPinnedBottom }
+                .thenByDescending { it.person.isPinned }
                 .thenByDescending { s ->
                     val latestNonFutureDebt = s.activeItems
                         .filter { it.date <= endOfTodayMillis }
@@ -268,7 +260,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     maxOf(latestNonFutureDebt, s.person.createdAt)
                 }
                 .thenByDescending { it.person.id }
-            SortOption.DATE_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
+            SortOption.DATE_ASC -> compareBy<PersonSummary> { it.person.isPinnedBottom }
+                .thenByDescending { it.person.isPinned }
                 .thenBy { s ->
                     val earliestNonFutureDebt = s.activeItems
                         .filter { it.date <= endOfTodayMillis }
@@ -276,25 +269,44 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     earliestNonFutureDebt ?: s.person.createdAt.takeIf { it > 0L } ?: Long.MAX_VALUE
                 }
                 .thenBy { it.person.id }
-            SortOption.NAME_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
+            SortOption.NAME_ASC -> compareBy<PersonSummary> { it.person.isPinnedBottom }
+                .thenByDescending { it.person.isPinned }
                 .thenBy(String.CASE_INSENSITIVE_ORDER) { it.person.name }
-            SortOption.NAME_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
+            SortOption.NAME_DESC -> compareBy<PersonSummary> { it.person.isPinnedBottom }
+                .thenByDescending { it.person.isPinned }
                 .thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.person.name }
-            SortOption.AMOUNT_DESC -> compareByDescending<PersonSummary> { it.person.isPinned }
+            SortOption.AMOUNT_DESC -> compareBy<PersonSummary> { it.person.isPinnedBottom }
+                .thenByDescending { it.person.isPinned }
                 .thenByDescending { kotlin.math.abs(it.netBalance) }
-            SortOption.AMOUNT_ASC -> compareByDescending<PersonSummary> { it.person.isPinned }
+            SortOption.AMOUNT_ASC -> compareBy<PersonSummary> { it.person.isPinnedBottom }
+                .thenByDescending { it.person.isPinned }
                 .thenBy { kotlin.math.abs(it.netBalance) }
-            else -> compareByDescending<PersonSummary> { it.person.isPinned }
-                .thenByDescending { s ->
-                    val latestNonFutureDebt = s.activeItems
-                        .filter { it.date <= endOfTodayMillis }
-                        .maxOfOrNull { it.date } ?: 0L
-                    maxOf(latestNonFutureDebt, s.person.createdAt)
-                }
-                .thenByDescending { it.person.id }
         }
 
-        list.sortedWith(comparator)
+        return list.sortedWith(comparator)
+    }
+
+    val displayedPeopleSummaries: StateFlow<List<PersonSummary>> = combine(
+        personSummaries,
+        filterStateFlow
+    ) { pSummaries, state ->
+        filterAndSortSummaries(pSummaries, isPeopleTab = true, state = state)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val displayedFavoriteSummaries: StateFlow<List<PersonSummary>> = combine(
+        favoriteSummaries,
+        filterStateFlow
+    ) { fSummaries, state ->
+        filterAndSortSummaries(fSummaries, isPeopleTab = false, state = state)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Filtered and Sorted summaries for active tab
+    val displayedSummaries: StateFlow<List<PersonSummary>> = combine(
+        displayedFavoriteSummaries,
+        displayedPeopleSummaries,
+        activeTab
+    ) { fList, pList, tab ->
+        if (tab == MainTab.FAVORITES) fList else pList
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // All active debts sorted and filtered for Debts tab
@@ -484,13 +496,13 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         when (tabIndex) {
             0 -> {
                 selectedPersonIds.value = tab0SelectedPersons.value
-                selectedFolderIds.value = tab0SelectedFolders.value
-                isMultiSelectMode.value = tab0SelectedPersons.value.isNotEmpty() || tab0SelectedFolders.value.isNotEmpty()
+                selectedFolderIds.value = emptySet()
+                isMultiSelectMode.value = tab0SelectedPersons.value.isNotEmpty()
             }
             1 -> {
                 selectedPersonIds.value = tab1SelectedPersons.value
-                selectedFolderIds.value = emptySet()
-                isMultiSelectMode.value = tab1SelectedPersons.value.isNotEmpty()
+                selectedFolderIds.value = tab1SelectedFolders.value
+                isMultiSelectMode.value = tab1SelectedPersons.value.isNotEmpty() || tab1SelectedFolders.value.isNotEmpty()
             }
             2 -> {
                 selectedPersonIds.value = emptySet()
@@ -504,10 +516,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         when (activeHomeTab.value) {
             0 -> {
                 tab0SelectedPersons.value = persons
-                tab0SelectedFolders.value = folders
             }
             1 -> {
                 tab1SelectedPersons.value = persons
+                tab1SelectedFolders.value = folders
             }
             2 -> {
                 tab2SelectedDebts.value = emptySet()
@@ -607,8 +619,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             hasPendingRedo.value = false
             pendingUndoAction = {
                 viewModelScope.launch {
-                    personIds.forEach { repository.setPersonPinned(it, false) }
-                    folderIds.forEach { repository.setFolderPinned(it, false) }
+                    personIds.forEach { repository.unpinPerson(it) }
+                    folderIds.forEach { repository.unpinFolder(it) }
                     hasPendingUndo.value = false
                     hasPendingRedo.value = true
                     snackbarMessage.value = "Unpinned item(s)"
@@ -620,10 +632,42 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     folderIds.forEach { repository.setFolderPinned(it, true) }
                     hasPendingRedo.value = false
                     hasPendingUndo.value = true
-                    snackbarMessage.value = "Pinned item(s)"
+                    snackbarMessage.value = "Pinned item(s) to top"
                 }
             }
             snackbarMessage.value = "Pinned ${personIds.size + folderIds.size} item(s) to top"
+            exitMultiSelectMode()
+        }
+    }
+
+    fun pinSelectedItemsBottom() {
+        val personIds = selectedPersonIds.value.toList()
+        val folderIds = selectedFolderIds.value.toList()
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonPinnedBottom(it, true) }
+            folderIds.forEach { repository.setFolderPinnedBottom(it, true) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.unpinPerson(it) }
+                    folderIds.forEach { repository.unpinFolder(it) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                    snackbarMessage.value = "Unpinned item(s)"
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinnedBottom(it, true) }
+                    folderIds.forEach { repository.setFolderPinnedBottom(it, true) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                    snackbarMessage.value = "Pinned item(s) to bottom"
+                }
+            }
+            snackbarMessage.value = "Pinned ${personIds.size + folderIds.size} item(s) to bottom"
             exitMultiSelectMode()
         }
     }
@@ -633,31 +677,35 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         val folderIds = selectedFolderIds.value.toList()
         if (personIds.isEmpty() && folderIds.isEmpty()) return
         viewModelScope.launch {
-            personIds.forEach { repository.setPersonPinned(it, false) }
-            folderIds.forEach { repository.setFolderPinned(it, false) }
-            hasPendingUndo.value = true
-            hasPendingRedo.value = false
-            pendingUndoAction = {
-                viewModelScope.launch {
-                    personIds.forEach { repository.setPersonPinned(it, true) }
-                    folderIds.forEach { repository.setFolderPinned(it, true) }
-                    hasPendingUndo.value = false
-                    hasPendingRedo.value = true
-                    snackbarMessage.value = "Pinned item(s)"
-                }
-            }
-            pendingRedoAction = {
-                viewModelScope.launch {
-                    personIds.forEach { repository.setPersonPinned(it, false) }
-                    folderIds.forEach { repository.setFolderPinned(it, false) }
-                    hasPendingRedo.value = false
-                    hasPendingUndo.value = true
-                    snackbarMessage.value = "Unpinned item(s)"
-                }
-            }
+            personIds.forEach { repository.unpinPerson(it) }
+            folderIds.forEach { repository.unpinFolder(it) }
             snackbarMessage.value = "Unpinned ${personIds.size + folderIds.size} item(s)"
             exitMultiSelectMode()
         }
+    }
+
+    fun pinSelectedDebtsToTop() {
+        val ids = tab2SelectedDebts.value.toList()
+        if (ids.isEmpty()) return
+        batchSetDebtsPinned(ids, true)
+        tab2SelectedDebts.value = emptySet()
+        isMultiSelectMode.value = false
+    }
+
+    fun pinSelectedDebtsToBottom() {
+        val ids = tab2SelectedDebts.value.toList()
+        if (ids.isEmpty()) return
+        batchSetDebtsPinnedBottom(ids, true)
+        tab2SelectedDebts.value = emptySet()
+        isMultiSelectMode.value = false
+    }
+
+    fun unpinSelectedDebts() {
+        val ids = tab2SelectedDebts.value.toList()
+        if (ids.isEmpty()) return
+        batchUnpinDebts(ids)
+        tab2SelectedDebts.value = emptySet()
+        isMultiSelectMode.value = false
     }
 
     fun favoriteSelectedItems() {
@@ -942,7 +990,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         ThemeHelper.setDefaultStartTab(getApplication(), tabIndex)
         defaultStartTab.value = tabIndex
         val name = when (tabIndex) {
-            1 -> "Favorites"
+            0 -> "Favorites"
             2 -> "Debts"
             else -> "People"
         }
@@ -954,6 +1002,27 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setPersonPinned(personId, !currentPinned)
             snackbarMessage.value = if (!currentPinned) "Contact pinned to top" else "Contact unpinned"
+        }
+    }
+
+    fun setPersonPinned(personId: Long, isPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setPersonPinned(personId, isPinned)
+            snackbarMessage.value = if (isPinned) "Contact pinned to top" else "Contact unpinned"
+        }
+    }
+
+    fun setPersonPinnedBottom(personId: Long, isPinnedBottom: Boolean) {
+        viewModelScope.launch {
+            repository.setPersonPinnedBottom(personId, isPinnedBottom)
+            snackbarMessage.value = if (isPinnedBottom) "Contact pinned to bottom" else "Contact unpinned from bottom"
+        }
+    }
+
+    fun unpinPerson(personId: Long) {
+        viewModelScope.launch {
+            repository.unpinPerson(personId)
+            snackbarMessage.value = "Contact unpinned"
         }
     }
 
@@ -971,10 +1040,31 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDebtPinned(debtId: Long, isPinned: Boolean) {
+        viewModelScope.launch {
+            repository.setDebtPinned(debtId, isPinned)
+            snackbarMessage.value = if (isPinned) "Debt pinned to top" else "Debt unpinned"
+        }
+    }
+
     fun toggleDebtPinnedBottom(debtId: Long, currentPinnedBottom: Boolean) {
         viewModelScope.launch {
             repository.setDebtPinnedBottom(debtId, !currentPinnedBottom)
             snackbarMessage.value = if (!currentPinnedBottom) "Debt pinned to bottom" else "Debt unpinned from bottom"
+        }
+    }
+
+    fun setDebtPinnedBottom(debtId: Long, isPinnedBottom: Boolean) {
+        viewModelScope.launch {
+            repository.setDebtPinnedBottom(debtId, isPinnedBottom)
+            snackbarMessage.value = if (isPinnedBottom) "Debt pinned to bottom" else "Debt unpinned from bottom"
+        }
+    }
+
+    fun unpinDebt(debtId: Long) {
+        viewModelScope.launch {
+            repository.unpinDebt(debtId)
+            snackbarMessage.value = "Debt unpinned"
         }
     }
 
@@ -989,6 +1079,20 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setFolderPinned(folderId, isPinned)
             snackbarMessage.value = if (isPinned) "Folder pinned to top" else "Folder unpinned"
+        }
+    }
+
+    fun setFolderPinnedBottom(folderId: Long, isPinnedBottom: Boolean) {
+        viewModelScope.launch {
+            repository.setFolderPinnedBottom(folderId, isPinnedBottom)
+            snackbarMessage.value = if (isPinnedBottom) "Folder pinned to bottom" else "Folder unpinned from bottom"
+        }
+    }
+
+    fun unpinFolder(folderId: Long) {
+        viewModelScope.launch {
+            repository.unpinFolder(folderId)
+            snackbarMessage.value = "Folder unpinned"
         }
     }
 
@@ -1644,6 +1748,43 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun batchSetPinnedBottomContactsAndFolders(personIds: List<Long>, folderIds: List<Long>, pinnedBottom: Boolean) {
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.setPersonPinnedBottom(it, pinnedBottom) }
+            folderIds.forEach { repository.setFolderPinnedBottom(it, pinnedBottom) }
+            hasPendingUndo.value = true
+            hasPendingRedo.value = false
+            pendingUndoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinnedBottom(it, !pinnedBottom) }
+                    folderIds.forEach { repository.setFolderPinnedBottom(it, !pinnedBottom) }
+                    hasPendingUndo.value = false
+                    hasPendingRedo.value = true
+                }
+            }
+            pendingRedoAction = {
+                viewModelScope.launch {
+                    personIds.forEach { repository.setPersonPinnedBottom(it, pinnedBottom) }
+                    folderIds.forEach { repository.setFolderPinnedBottom(it, pinnedBottom) }
+                    hasPendingRedo.value = false
+                    hasPendingUndo.value = true
+                }
+            }
+            val label = if (pinnedBottom) "Pinned to bottom" else "Unpinned"
+            snackbarMessage.value = "$label ${personIds.size + folderIds.size} item(s)"
+        }
+    }
+
+    fun batchUnpinContactsAndFolders(personIds: List<Long>, folderIds: List<Long>) {
+        if (personIds.isEmpty() && folderIds.isEmpty()) return
+        viewModelScope.launch {
+            personIds.forEach { repository.unpinPerson(it) }
+            folderIds.forEach { repository.unpinFolder(it) }
+            snackbarMessage.value = "Unpinned ${personIds.size + folderIds.size} item(s)"
+        }
+    }
+
     fun batchSetFavoriteContacts(personIds: List<Long>, favorite: Boolean) {
         if (personIds.isEmpty()) return
         viewModelScope.launch {
@@ -1819,6 +1960,14 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             snackbarMessage.value = if (pinnedBottom) "Pinned ${debtIds.size} debt(s) to bottom" else "Unpinned ${debtIds.size} debt(s) from bottom"
+        }
+    }
+
+    fun batchUnpinDebts(debtIds: List<Long>) {
+        if (debtIds.isEmpty()) return
+        viewModelScope.launch {
+            debtIds.forEach { repository.unpinDebt(it) }
+            snackbarMessage.value = "Unpinned ${debtIds.size} debt(s)"
         }
     }
 
@@ -2333,7 +2482,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                             isDebt = item.isDebt,
                             note = item.note,
                             currencyCode = item.currencyCode,
-                            isPinned = item.isPinned
+                            isPinned = item.isPinned,
+                            isPinnedBottom = item.isPinnedBottom
                         )
                     )
                 }

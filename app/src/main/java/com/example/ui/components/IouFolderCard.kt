@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,10 +87,10 @@ fun IouFolderCard(
                     }
                 ),
             shape = RoundedCornerShape(18.dp),
-            color = if (isSelected) {
-                primaryColor.copy(alpha = 0.13f)
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
+            color = when {
+                isSelected -> primaryColor.copy(alpha = 0.13f)
+                folder.isPinnedBottom -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f)
             },
             border = null,
             tonalElevation = 0.dp,
@@ -122,8 +123,15 @@ fun IouFolderCard(
                     } else if (folder.isPinned) {
                         Icon(
                             imageVector = Icons.Default.PushPin,
-                            contentDescription = "Pinned",
+                            contentDescription = "Pinned to Top",
                             tint = folderColor,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    } else if (folder.isPinnedBottom) {
+                        Icon(
+                            imageVector = Icons.Default.VerticalAlignBottom,
+                            contentDescription = "Pinned to Bottom",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
                     }
@@ -216,10 +224,10 @@ fun IouFolderCard(
                 }
             ),
         shape = RoundedCornerShape(14.dp),
-        color = if (isSelected) {
-            primaryColor.copy(alpha = 0.13f)
-        } else {
-            folderColor.copy(alpha = 0.055f)
+        color = when {
+            isSelected -> primaryColor.copy(alpha = 0.13f)
+            folder.isPinnedBottom -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+            else -> folderColor.copy(alpha = 0.055f)
         },
         border = null,
         tonalElevation = 0.dp,
@@ -280,8 +288,16 @@ fun IouFolderCard(
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Default.PushPin,
-                                contentDescription = "Pinned",
+                                contentDescription = "Pinned to Top",
                                 tint = folderColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        } else if (folder.isPinnedBottom) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.VerticalAlignBottom,
+                                contentDescription = "Pinned to Bottom",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
                             )
                         }

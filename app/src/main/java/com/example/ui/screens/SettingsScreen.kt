@@ -505,7 +505,7 @@ fun SettingsScreen(
             )
 
             val startTabLabel = when (defaultStartTab) {
-                1 -> IouStrings.favoritesTab()
+                0 -> IouStrings.favoritesTab()
                 2 -> IouStrings.debtsTab()
                 else -> "People"
             }
@@ -1271,8 +1271,8 @@ fun SettingsScreen(
             text = {
                 Column {
                     listOf(
-                        0 to str("People Tab (Default)", "تبويب الأشخاص (الافتراضي)", "Personnes (Défaut)", "Personas (Por defecto)", "Personen (Standard)"),
-                        1 to IouStrings.favoritesTab(),
+                        0 to IouStrings.favoritesTab(),
+                        1 to str("People Tab (Default)", "تبويب الأشخاص (الافتراضي)", "Personnes (Défaut)", "Personas (Por defecto)", "Personen (Standard)"),
                         2 to IouStrings.debtsTab()
                     ).forEach { (tabIdx, label) ->
                         val isSelected = defaultStartTab == tabIdx

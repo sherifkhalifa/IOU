@@ -453,26 +453,44 @@ fun AdvancedSearchScreen(
                                 onDismissRequest = { showMoreActionsMenu = false }
                             ) {
                                 if (hasPeopleOrFolders) {
-                                    DropdownMenuItem(
-                                        text = { Text("Pin Contacts/Folders to Top") },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                        onClick = {
-                                            showMoreActionsMenu = false
-                                            viewModel.batchSetPinnedContactsAndFolders(selectedPersonIds.toList(), selectedFolderIds.toList(), true)
-                                            clearSelection()
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Unpin Contacts/Folders") },
-                                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                        onClick = {
-                                            showMoreActionsMenu = false
-                                            viewModel.batchSetPinnedContactsAndFolders(selectedPersonIds.toList(), selectedFolderIds.toList(), false)
-                                            clearSelection()
-                                        }
-                                    )
                                     val selectedPeople = remember(selectedPersonIds, summaries) {
                                         summaries.filter { it.person.id in selectedPersonIds }.map { it.person }
+                                    }
+                                    val selectedFoldersList = remember(selectedFolderIds, allFolders) {
+                                        allFolders.filter { it.id in selectedFolderIds }
+                                    }
+                                    if (selectedPeople.any { !it.isPinned } || selectedFoldersList.any { !it.isPinned }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Pin Contacts/Folders to Top") },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showMoreActionsMenu = false
+                                                viewModel.batchSetPinnedContactsAndFolders(selectedPersonIds.toList(), selectedFolderIds.toList(), true)
+                                                clearSelection()
+                                            }
+                                        )
+                                    }
+                                    if (selectedPeople.any { !it.isPinnedBottom } || selectedFoldersList.any { !it.isPinnedBottom }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Pin Contacts/Folders to Bottom") },
+                                            leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null) },
+                                            onClick = {
+                                                showMoreActionsMenu = false
+                                                viewModel.batchSetPinnedBottomContactsAndFolders(selectedPersonIds.toList(), selectedFolderIds.toList(), true)
+                                                clearSelection()
+                                            }
+                                        )
+                                    }
+                                    if (selectedPeople.any { it.isPinned || it.isPinnedBottom } || selectedFoldersList.any { it.isPinned || it.isPinnedBottom }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Unpin Contacts/Folders") },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showMoreActionsMenu = false
+                                                viewModel.batchUnpinContactsAndFolders(selectedPersonIds.toList(), selectedFolderIds.toList())
+                                                clearSelection()
+                                            }
+                                        )
                                     }
                                     if (selectedPeople.any { !it.isFavorite }) {
                                         DropdownMenuItem(
@@ -554,17 +572,6 @@ fun AdvancedSearchScreen(
                                             }
                                         )
                                     }
-                                    if (selectedDebtEntities.any { it.isPinned }) {
-                                        DropdownMenuItem(
-                                            text = { Text("Unpin Debts from Top") },
-                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
-                                            onClick = {
-                                                showMoreActionsMenu = false
-                                                viewModel.batchSetDebtsPinned(selectedDebtIds.toList(), false)
-                                                clearSelection()
-                                            }
-                                        )
-                                    }
                                     if (selectedDebtEntities.any { !it.isPinnedBottom }) {
                                         DropdownMenuItem(
                                             text = { Text("Pin Debts to Bottom") },
@@ -576,13 +583,13 @@ fun AdvancedSearchScreen(
                                             }
                                         )
                                     }
-                                    if (selectedDebtEntities.any { it.isPinnedBottom }) {
+                                    if (selectedDebtEntities.any { it.isPinned || it.isPinnedBottom }) {
                                         DropdownMenuItem(
-                                            text = { Text("Unpin Debts from Bottom") },
-                                            leadingIcon = { Icon(Icons.Default.VerticalAlignBottom, contentDescription = null) },
+                                            text = { Text("Unpin Debts") },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
                                             onClick = {
                                                 showMoreActionsMenu = false
-                                                viewModel.batchSetDebtsPinnedBottom(selectedDebtIds.toList(), false)
+                                                viewModel.batchUnpinDebts(selectedDebtIds.toList())
                                                 clearSelection()
                                             }
                                         )
@@ -856,7 +863,11 @@ fun AdvancedSearchScreen(
                                     }
                                 ),
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) primaryColor.copy(alpha = 0.13f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f),
+                            color = when {
+                                isSelected -> primaryColor.copy(alpha = 0.13f)
+                                summary.person.isPinnedBottom -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
+                            },
                             tonalElevation = 0.dp,
                             shadowElevation = 0.dp
                         ) {
@@ -887,7 +898,10 @@ fun AdvancedSearchScreen(
                                             Text(summary.person.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                             if (summary.person.isPinned) {
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Icon(Icons.Default.PushPin, contentDescription = null, tint = primaryColor, modifier = Modifier.size(13.dp))
+                                                Icon(Icons.Default.PushPin, contentDescription = "Pinned to Top", tint = primaryColor, modifier = Modifier.size(13.dp))
+                                            } else if (summary.person.isPinnedBottom) {
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(Icons.Default.VerticalAlignBottom, contentDescription = "Pinned to Bottom", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
                                             }
                                             if (summary.person.isFavorite) {
                                                 Spacer(modifier = Modifier.width(4.dp))

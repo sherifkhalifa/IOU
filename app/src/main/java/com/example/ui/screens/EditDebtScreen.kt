@@ -112,7 +112,7 @@ fun EditDebtScreen(
     }
 
     var amountText by remember { mutableStateOf(CurrencyHelper.formatAmountRaw(abs(initialItem.amount))) }
-    var isIOwe by remember { mutableStateOf(initialItem.amount < 0) }
+    var isIOwe by remember { mutableStateOf(initialItem.isDebt == 1 || initialItem.amount < 0) }
     var noteText by remember { mutableStateOf(initialItem.note ?: "") }
     var selectedDateMillis by remember { mutableLongStateOf(initialItem.date) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
@@ -743,6 +743,7 @@ fun EditDebtScreen(
                         } else null
 
                         val updated = initialItem.copy(
+                            isDebt = if (isIOwe) 1 else 0,
                             amount = signedAmount,
                             date = selectedDateMillis,
                             note = noteText.trim().ifEmpty { null },

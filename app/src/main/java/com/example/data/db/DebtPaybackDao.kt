@@ -44,6 +44,9 @@ interface DebtPaybackDao {
     @Query("UPDATE debt_payback SET is_pinned_bottom = :isPinnedBottom, is_pinned = CASE WHEN :isPinnedBottom = 1 THEN 0 ELSE is_pinned END WHERE id = :id")
     suspend fun setPinnedBottom(id: Long, isPinnedBottom: Boolean)
 
+    @Query("UPDATE debt_payback SET is_pinned = 0, is_pinned_bottom = 0 WHERE id = :id")
+    suspend fun unpin(id: Long)
+
     @Query("UPDATE debt_payback SET folder_id = :folderId WHERE id = :id")
     suspend fun updateDebtFolder(id: Long, folderId: Long)
 

@@ -28,6 +28,9 @@ data class FolderEntity(
     @ColumnInfo(name = "is_pinned", defaultValue = "0")
     val isPinned: Boolean = false,
 
+    @ColumnInfo(name = "is_pinned_bottom", defaultValue = "0")
+    val isPinnedBottom: Boolean = false,
+
     @ColumnInfo(name = "is_archived", defaultValue = "0")
     val isArchived: Boolean = false,
 

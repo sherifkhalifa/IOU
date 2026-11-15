@@ -62,15 +62,31 @@ object ThemeHelper {
         getPrefs(context).edit().putBoolean(KEY_SHOW_BALANCE_SUMMARY, show).apply()
     }
 
-    // --- Default Start Tab (0: People, 1: Favorites, 2: Debts) ---
+    // --- Default Start Tab (0: Favorites, 1: People, 2: Debts) ---
     private const val KEY_DEFAULT_START_TAB = "default_start_tab"
+    private const val KEY_DEFAULT_START_TAB_V2 = "default_start_tab_v2"
 
     fun getDefaultStartTab(context: Context): Int {
-        return getPrefs(context).getInt(KEY_DEFAULT_START_TAB, 0)
+        val prefs = getPrefs(context)
+        if (!prefs.contains(KEY_DEFAULT_START_TAB_V2)) {
+            val migrated = if (prefs.contains(KEY_DEFAULT_START_TAB)) {
+                when (prefs.getInt(KEY_DEFAULT_START_TAB, 0)) {
+                    0 -> 1 // Previous People -> Middle (1)
+                    1 -> 0 // Previous Favorites -> Left (0)
+                    2 -> 2 // Debts -> Right (2)
+                    else -> 1
+                }
+            } else {
+                1 // Default to People (Middle)
+            }
+            prefs.edit().putInt(KEY_DEFAULT_START_TAB_V2, migrated).apply()
+            return migrated
+        }
+        return prefs.getInt(KEY_DEFAULT_START_TAB_V2, 1)
     }
 
     fun setDefaultStartTab(context: Context, tabIndex: Int) {
-        getPrefs(context).edit().putInt(KEY_DEFAULT_START_TAB, tabIndex).apply()
+        getPrefs(context).edit().putInt(KEY_DEFAULT_START_TAB_V2, tabIndex).apply()
     }
 
     private const val KEY_CUSTOM_BACKUP_URI = "custom_backup_uri"
@@ -322,8 +338,14 @@ object ThemeHelper {
             when (k) {
                 KEY_SHOW_BALANCE_SUMMARY, KEY_APP_LOCK_ENABLED, KEY_BIOMETRIC_ENABLED,
                 KEY_SYNC_APP_START, KEY_SYNC_DAILY, KEY_INCLUDE_SETTINGS_BACKUP,
-                KEY_SWIPE_ACTIONS -> {
+                KEY_SWIPE_ACTIONS, KEY_PDF_INCLUDE_BALANCE, KEY_PDF_INCLUDE_HEADER_FOOTER -> {
                     editor.putBoolean(k, v.toBoolean())
+                }
+                KEY_DEFAULT_START_TAB, KEY_DEFAULT_START_TAB_V2, KEY_MAX_RETAINED_BACKUPS, KEY_LATE_CUSTOMER_DAYS -> {
+                    v.toIntOrNull()?.let { editor.putInt(k, it) }
+                }
+                KEY_LAST_LOCAL_BACKUP_TIME -> {
+                    v.toLongOrNull()?.let { editor.putLong(k, it) }
                 }
                 "currency_code" -> {
                     val curr = CurrencyHelper.POPULAR_CURRENCIES.find { it.code.equals(v, ignoreCase = true) }

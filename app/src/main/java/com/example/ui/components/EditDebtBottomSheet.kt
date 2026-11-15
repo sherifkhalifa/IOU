@@ -76,7 +76,7 @@ fun EditDebtBottomSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    val initialIsIOwe = item.amount < 0
+    val initialIsIOwe = item.isDebt == 1 || item.amount < 0
     var isIOwe by remember { mutableStateOf(initialIsIOwe) }
     var amountText by remember { mutableStateOf(if (abs(item.amount) == 0.0) "0" else abs(item.amount).toString().removeSuffix(".0")) }
     var noteText by remember { mutableStateOf(item.note ?: "") }

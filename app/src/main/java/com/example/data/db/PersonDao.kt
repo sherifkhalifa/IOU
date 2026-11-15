@@ -11,13 +11,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PersonDao {
-    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, name COLLATE NOCASE ASC")
     fun getAllPersonsFlow(): Flow<List<PersonEntity>>
 
-    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, name COLLATE NOCASE ASC")
     suspend fun getAllPersons(): List<PersonEntity>
 
-    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_favorite = 1 AND is_archived = 0 ORDER BY is_pinned DESC, name COLLATE NOCASE ASC")
+    @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_favorite = 1 AND is_archived = 0 ORDER BY is_pinned_bottom ASC, is_pinned DESC, name COLLATE NOCASE ASC")
     fun getFavoritePersonsFlow(): Flow<List<PersonEntity>>
 
     @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name COLLATE NOCASE ASC")
@@ -53,8 +53,14 @@ interface PersonDao {
     @Query("UPDATE person SET folder_id = :folderId WHERE id = :personId")
     suspend fun updatePersonFolder(personId: Long, folderId: Long)
 
-    @Query("UPDATE person SET is_pinned = :isPinned WHERE id = :id")
+    @Query("UPDATE person SET is_pinned = :isPinned, is_pinned_bottom = CASE WHEN :isPinned = 1 THEN 0 ELSE is_pinned_bottom END WHERE id = :id")
     suspend fun setPinned(id: Long, isPinned: Boolean)
+
+    @Query("UPDATE person SET is_pinned_bottom = :isPinnedBottom, is_pinned = CASE WHEN :isPinnedBottom = 1 THEN 0 ELSE is_pinned END WHERE id = :id")
+    suspend fun setPinnedBottom(id: Long, isPinnedBottom: Boolean)
+
+    @Query("UPDATE person SET is_pinned = 0, is_pinned_bottom = 0 WHERE id = :id")
+    suspend fun unpin(id: Long)
 
     @Query("UPDATE person SET is_favorite = :isFavorite WHERE id = :id")
     suspend fun setFavorite(id: Long, isFavorite: Boolean)

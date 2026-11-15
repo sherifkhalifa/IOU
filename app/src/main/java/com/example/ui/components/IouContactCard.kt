@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,10 +110,10 @@ fun IouContactCard(
                     }
                 ),
             shape = RoundedCornerShape(18.dp),
-            color = if (isSelected) {
-                primaryColor.copy(alpha = 0.13f)
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
+            color = when {
+                isSelected -> primaryColor.copy(alpha = 0.13f)
+                summary.person.isPinnedBottom -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
             },
             border = null,
             tonalElevation = 0.dp,
@@ -170,8 +171,15 @@ fun IouContactCard(
                         if (summary.person.isPinned) {
                             Icon(
                                 imageVector = Icons.Default.PushPin,
-                                contentDescription = "Pinned",
+                                contentDescription = "Pinned to Top",
                                 tint = primaryColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        } else if (summary.person.isPinnedBottom) {
+                            Icon(
+                                imageVector = Icons.Default.VerticalAlignBottom,
+                                contentDescription = "Pinned to Bottom",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp)
                             )
                         }
@@ -319,10 +327,10 @@ fun IouContactCard(
                     }
                 ),
             shape = RoundedCornerShape(14.dp),
-            color = if (isSelected) {
-                primaryColor.copy(alpha = 0.13f)
-            } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
+            color = when {
+                isSelected -> primaryColor.copy(alpha = 0.13f)
+                summary.person.isPinnedBottom -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.06f)
+                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.038f)
             },
             border = null,
             tonalElevation = 0.dp,
@@ -392,8 +400,16 @@ fun IouContactCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Default.PushPin,
-                                contentDescription = "Pinned",
+                                contentDescription = "Pinned to Top",
                                 tint = primaryColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        } else if (summary.person.isPinnedBottom) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.VerticalAlignBottom,
+                                contentDescription = "Pinned to Bottom",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
