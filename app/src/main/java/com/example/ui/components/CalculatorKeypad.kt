@@ -55,9 +55,10 @@ fun CalculatorKeypad(
     // send ONLY the evaluated numeric final result back to the parent text box.
     var expressionText by remember { mutableStateOf(amountText) }
 
-    fun hasMathOperator(expr: String): Boolean {
+    fun hasMathExpression(expr: String): Boolean {
         val clean = expr.trim()
         if (clean.isEmpty()) return false
+        if (clean.contains('(') || clean.contains(')')) return true
         return clean.drop(1).any { it == '+' || it == '-' || it == '×' || it == '÷' || it == '*' || it == '/' }
     }
 
@@ -79,7 +80,7 @@ fun CalculatorKeypad(
             onAmountChange("")
             return
         }
-        if (!hasMathOperator(nextExpr)) {
+        if (!hasMathExpression(nextExpr)) {
             onAmountChange(nextExpr)
         } else {
             val evaluated = evaluateExpression(nextExpr)
@@ -95,7 +96,11 @@ fun CalculatorKeypad(
             "⌫" -> {
                 if (expressionText.isNotEmpty()) {
                     val trimmed = expressionText.trimEnd()
-                    updateExpression(if (trimmed.length > 1) trimmed.dropLast(1).trimEnd() else "")
+                    var next = if (trimmed.length > 1) trimmed.dropLast(1).trimEnd() else ""
+                    if (next.length >= 2 && next.last() in listOf('+', '-', '×', '÷', '*', '/') && next[next.length - 2] == ' ') {
+                        next += " "
+                    }
+                    updateExpression(next)
                 }
             }
             "=" -> {
@@ -106,56 +111,101 @@ fun CalculatorKeypad(
                 }
                 onDone()
             }
+            "(" -> {
+                val trimmed = expressionText.trimEnd()
+                val lastChar = trimmed.lastOrNull()
+                val prevChar = if (trimmed.length >= 2) trimmed[trimmed.length - 2] else null
+                val next = when {
+                    trimmed.isEmpty() || trimmed == "0" -> "("
+                    lastChar == '(' -> "$trimmed("
+                    lastChar == '-' && (prevChar == null || prevChar == '(') -> "$trimmed("
+                    lastChar in listOf('+', '-', '×', '÷', '*', '/') -> {
+                        if (expressionText.endsWith(" ")) "$expressionText(" else "$trimmed ("
+                    }
+                    lastChar == '.' -> "${trimmed.dropLast(1).ifEmpty { "0" }} × ("
+                    else -> "$trimmed × ("
+                }
+                updateExpression(next)
+            }
+            ")" -> {
+                val openCount = expressionText.count { it == '(' }
+                val closeCount = expressionText.count { it == ')' }
+                if (openCount > closeCount) {
+                    val trimmed = expressionText.trimEnd()
+                    val lastChar = trimmed.lastOrNull()
+                    if (lastChar != null && (lastChar.isDigit() || lastChar == ')' || lastChar == '.')) {
+                        val next = if (lastChar == '.') "${trimmed}0)" else "$trimmed)"
+                        updateExpression(next)
+                    }
+                }
+            }
             "+", "-", "×", "÷" -> {
                 if (expressionText.isNotEmpty()) {
-                    val trimmed = expressionText.trim()
+                    val trimmed = expressionText.trimEnd()
                     val lastChar = trimmed.lastOrNull()
-                    if (lastChar == '+' || lastChar == '-' || lastChar == '×' || lastChar == '÷' || lastChar == '*' || lastChar == '/') {
-                        val withoutLast = trimmed.dropLast(1).trimEnd()
-                        if (withoutLast.isNotEmpty()) {
-                            updateExpression("$withoutLast $key ")
+                    val prevChar = if (trimmed.length >= 2) trimmed[trimmed.length - 2] else null
+                    when {
+                        lastChar == '(' -> {
+                            if (key == "-") {
+                                updateExpression("$trimmed-")
+                            }
                         }
-                    } else {
-                        updateExpression("$trimmed $key ")
+                        lastChar == '-' && (prevChar == null || prevChar == '(') -> {
+                            if (key == "+" && prevChar == '(') {
+                                updateExpression(trimmed.dropLast(1))
+                            }
+                        }
+                        lastChar in listOf('+', '-', '×', '÷', '*', '/') -> {
+                            val withoutLast = trimmed.dropLast(1).trimEnd()
+                            if (withoutLast.isNotEmpty()) {
+                                updateExpression("$withoutLast $key ")
+                            }
+                        }
+                        else -> {
+                            val cleanTrimmed = if (lastChar == '.') trimmed.dropLast(1).ifEmpty { "0" } else trimmed
+                            updateExpression("$cleanTrimmed $key ")
+                        }
                     }
                 }
             }
             "." -> {
-                val tokens = expressionText.split(" ")
-                val lastToken = tokens.lastOrNull() ?: ""
-                if (!lastToken.contains(".")) {
+                val numericSuffix = expressionText.takeLastWhile { it.isDigit() || it == '.' }
+                if (!numericSuffix.contains('.')) {
+                    val trimmed = expressionText.trimEnd()
                     val next = when {
-                        expressionText.isEmpty() -> "0."
-                        expressionText.endsWith(" ") -> "${expressionText}0."
+                        trimmed.isEmpty() -> "0."
+                        trimmed.endsWith(")") -> "$trimmed × 0."
+                        numericSuffix.isEmpty() -> "${expressionText}0."
                         else -> "$expressionText."
                     }
                     updateExpression(next)
                 }
             }
             "00" -> {
-                val tokens = expressionText.split(" ")
-                val lastToken = tokens.lastOrNull() ?: ""
+                val numericSuffix = expressionText.takeLastWhile { it.isDigit() || it == '.' }
+                val trimmed = expressionText.trimEnd()
                 val next = when {
-                    expressionText.isEmpty() || expressionText.endsWith(" ") -> "${expressionText}0"
-                    lastToken == "0" -> expressionText
+                    trimmed.endsWith(")") -> "$trimmed × 0"
+                    numericSuffix.isEmpty() -> "${expressionText}0"
+                    numericSuffix == "0" -> expressionText
                     else -> "${expressionText}00"
                 }
                 updateExpression(next)
             }
             else -> {
-                val tokens = expressionText.split(" ")
-                val lastToken = tokens.lastOrNull() ?: ""
-                val next = if (lastToken == "0") {
-                    expressionText.dropLast(1) + key
-                } else {
-                    expressionText + key
+                val numericSuffix = expressionText.takeLastWhile { it.isDigit() || it == '.' }
+                val trimmed = expressionText.trimEnd()
+                val next = when {
+                    trimmed.endsWith(")") -> "$trimmed × $key"
+                    numericSuffix == "0" -> expressionText.dropLast(1) + key
+                    else -> expressionText + key
                 }
                 updateExpression(next)
             }
         }
     }
 
-    val isOperatorActive = hasMathOperator(expressionText)
+    val isOperatorActive = hasMathExpression(expressionText)
     val liveResultPreview = remember(expressionText) {
         evaluateExpression(expressionText)
     }
@@ -201,7 +251,8 @@ fun CalculatorKeypad(
                         text = label,
                         fontSize = fontSize.sp,
                         fontWeight = fontWeight,
-                        color = contentColor
+                        color = contentColor,
+                        maxLines = 1
                     )
                 }
             }
@@ -302,25 +353,43 @@ fun CalculatorKeypad(
         }
 
         val opBg = primaryColor.copy(alpha = 0.13f)
+        val parenBg = primaryColor.copy(alpha = 0.085f)
 
-        // Row 1: C, ÷, ×, ⌫
+        // Row 1: C, (, ), ÷, ×, ⌫
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(keySpacing)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             CalcKey(
                 label = "C",
                 modifier = Modifier.weight(1f),
                 containerColor = Color(0xFFFEE2E2),
                 contentColor = Color(0xFFDC2626),
+                fontSize = 19,
                 fontWeight = FontWeight.ExtraBold
+            )
+            CalcKey(
+                label = "(",
+                modifier = Modifier.weight(1f),
+                containerColor = parenBg,
+                contentColor = primaryColor,
+                fontSize = 20,
+                fontWeight = FontWeight.Bold
+            )
+            CalcKey(
+                label = ")",
+                modifier = Modifier.weight(1f),
+                containerColor = parenBg,
+                contentColor = primaryColor,
+                fontSize = 20,
+                fontWeight = FontWeight.Bold
             )
             CalcKey(
                 label = "÷",
                 modifier = Modifier.weight(1f),
                 containerColor = opBg,
                 contentColor = primaryColor,
-                fontSize = 23,
+                fontSize = 22,
                 fontWeight = FontWeight.Bold
             )
             CalcKey(
@@ -328,7 +397,7 @@ fun CalculatorKeypad(
                 modifier = Modifier.weight(1f),
                 containerColor = opBg,
                 contentColor = primaryColor,
-                fontSize = 23,
+                fontSize = 22,
                 fontWeight = FontWeight.Bold
             )
             CalcKey(

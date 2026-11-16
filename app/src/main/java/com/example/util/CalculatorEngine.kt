@@ -6,90 +6,144 @@ object CalculatorEngine {
     private val decimalFormat = DecimalFormat("#,##0.##")
 
     /**
-     * Evaluates simple arithmetic expressions consisting of numbers and +, -, *, / operators.
+     * Evaluates arithmetic expressions consisting of numbers, parentheses (, ),
+     * and +, -, *, / operators (including implicit multiplication such as 2(3+4)).
      * Returns null if expression is invalid or incomplete.
      */
     fun evaluate(expression: String): Double? {
         var clean = expression.replace(" ", "")
+            .replace(",", "")
             .replace("×", "*")
             .replace("÷", "/")
             .trim()
         if (clean.isBlank()) return null
 
-        // Trim any trailing operators or lonely decimal points
-        while (clean.isNotEmpty() && (clean.last() in "+-*/" || clean.last() == '.')) {
+        // Trim any trailing binary operators, open parentheses, or lonely decimal points
+        while (clean.isNotEmpty() && (clean.last() in "+-*/(" || clean.last() == '.')) {
             clean = clean.dropLast(1).trim()
         }
         if (clean.isBlank()) return null
 
+        // Auto-close unmatched '(' at the end so live evaluation works while typing inside parentheses
+        val openCount = clean.count { it == '(' }
+        val closeCount = clean.count { it == ')' }
+        if (openCount > closeCount) {
+            clean += ")".repeat(openCount - closeCount)
+        }
+
         return try {
-            parseExpression(clean)
+            val result = Parser(clean).parse()
+            if (result.isNaN() || result.isInfinite()) null else result
         } catch (_: Exception) {
-            clean.toDoubleOrNull()
+            null
         }
     }
 
-    private fun parseExpression(expr: String): Double {
-        // Tokenize into numbers and operators
-        val tokens = mutableListOf<String>()
-        var currentNum = StringBuilder()
+    private class Parser(private val expr: String) {
+        private var pos = 0
 
-        for (i in expr.indices) {
-            val c = expr[i]
-            if (c in "+-*/") {
-                if (currentNum.isNotEmpty()) {
-                    tokens.add(currentNum.toString())
-                    currentNum = StringBuilder()
-                } else if (c == '-' && (tokens.isEmpty() || tokens.last() in "+-*/")) {
-                    // Unary minus
-                    currentNum.append(c)
-                    continue
+        fun parse(): Double {
+            val value = parseAddSub()
+            if (pos != expr.length) {
+                throw IllegalArgumentException("Unexpected character '${expr[pos]}' at index $pos")
+            }
+            return value
+        }
+
+        private fun parseAddSub(): Double {
+            var left = parseMulDiv()
+            while (pos < expr.length) {
+                when (expr[pos]) {
+                    '+' -> {
+                        pos++
+                        left += parseMulDiv()
+                    }
+                    '-' -> {
+                        pos++
+                        left -= parseMulDiv()
+                    }
+                    else -> break
                 }
-                tokens.add(c.toString())
-            } else if (c.isDigit() || c == '.') {
-                currentNum.append(c)
             }
-        }
-        if (currentNum.isNotEmpty()) {
-            tokens.add(currentNum.toString())
+            return left
         }
 
-        if (tokens.isEmpty()) throw IllegalArgumentException("Empty tokens")
-
-        // First pass: multiplication and division
-        val pass1 = mutableListOf<String>()
-        var idx = 0
-        while (idx < tokens.size) {
-            val token = tokens[idx]
-            if (token == "*" || token == "/") {
-                val prevVal = pass1.removeAt(pass1.size - 1).toDouble()
-                val nextVal = tokens[++idx].toDouble()
-                val res = if (token == "*") prevVal * nextVal else {
-                    if (nextVal == 0.0) throw ArithmeticException("Division by zero")
-                    prevVal / nextVal
+        private fun parseMulDiv(): Double {
+            var left = parseFactor()
+            while (pos < expr.length) {
+                when (expr[pos]) {
+                    '*' -> {
+                        pos++
+                        left *= parseFactor()
+                    }
+                    '/' -> {
+                        pos++
+                        val right = parseFactor()
+                        if (right == 0.0) throw ArithmeticException("Division by zero")
+                        left /= right
+                    }
+                    '(' -> {
+                        // Implicit multiplication: e.g. 2(3+4) or (1+2)(3+4)
+                        left *= parseFactor()
+                    }
+                    else -> {
+                        // Implicit multiplication after closing paren followed by number: e.g. (2+3)4
+                        if (pos > 0 && expr[pos - 1] == ')' && (expr[pos].isDigit() || expr[pos] == '.')) {
+                            left *= parseFactor()
+                        } else {
+                            break
+                        }
+                    }
                 }
-                pass1.add(res.toString())
-            } else {
-                pass1.add(token)
             }
-            idx++
+            return left
         }
 
-        // Second pass: addition and subtraction
-        var result = pass1[0].toDouble()
-        var j = 1
-        while (j < pass1.size) {
-            val op = pass1[j]
-            val nextVal = pass1[j + 1].toDouble()
-            if (op == "+") {
-                result += nextVal
-            } else if (op == "-") {
-                result -= nextVal
+        private fun parseFactor(): Double {
+            if (pos >= expr.length) {
+                throw IllegalArgumentException("Unexpected end of expression")
             }
-            j += 2
+            return when (val c = expr[pos]) {
+                '+' -> {
+                    pos++
+                    parseFactor()
+                }
+                '-' -> {
+                    pos++
+                    -parseFactor()
+                }
+                '(' -> {
+                    pos++
+                    val value = parseAddSub()
+                    if (pos >= expr.length || expr[pos] != ')') {
+                        throw IllegalArgumentException("Missing closing parenthesis")
+                    }
+                    pos++
+                    value
+                }
+                else -> {
+                    if (!c.isDigit() && c != '.') {
+                        throw IllegalArgumentException("Unexpected character '$c'")
+                    }
+                    val start = pos
+                    var hasDot = false
+                    while (pos < expr.length) {
+                        val ch = expr[pos]
+                        if (ch.isDigit()) {
+                            pos++
+                        } else if (ch == '.' && !hasDot) {
+                            hasDot = true
+                            pos++
+                        } else {
+                            break
+                        }
+                    }
+                    val numStr = expr.substring(start, pos)
+                    numStr.toDoubleOrNull()
+                        ?: throw IllegalArgumentException("Invalid number '$numStr'")
+                }
+            }
         }
-
-        return result
     }
 
     fun formatResult(value: Double): String {
