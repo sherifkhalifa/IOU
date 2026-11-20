@@ -111,9 +111,16 @@ fun EditDebtScreen(
         return
     }
 
-    var amountText by remember { mutableStateOf(CurrencyHelper.formatAmountRaw(abs(initialItem.amount))) }
-    var isIOwe by remember { mutableStateOf(initialItem.isDebt == 1 || initialItem.amount < 0) }
-    var noteText by remember { mutableStateOf(initialItem.note ?: "") }
+    val initialAmountText = remember(initialItem.id) { CurrencyHelper.formatAmountRaw(abs(initialItem.amount)) }
+    val initialIsIOwe = remember(initialItem.id) { initialItem.isDebt == 1 || initialItem.amount < 0 }
+    val initialNoteText = remember(initialItem.id) { initialItem.note ?: "" }
+    val initialCurrencyCode = remember(initialItem.id, defaultCurrency.code) {
+        initialItem.currencyCode ?: defaultCurrency.code
+    }
+
+    var amountText by remember { mutableStateOf(initialAmountText) }
+    var isIOwe by remember { mutableStateOf(initialIsIOwe) }
+    var noteText by remember { mutableStateOf(initialNoteText) }
     var selectedDateMillis by remember { mutableLongStateOf(initialItem.date) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
 
@@ -126,18 +133,11 @@ fun EditDebtScreen(
 
     var isCalculatorVisible by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showUnsavedChangesDialog by remember { mutableStateOf(false) }
 
     val currentDateFormat by viewModel.dateFormat.collectAsState()
     val dateFormat = remember(currentDateFormat) {
         SimpleDateFormat(currentDateFormat, Locale.US)
-    }
-
-    BackHandler {
-        if (isCalculatorVisible) {
-            isCalculatorVisible = false
-        } else {
-            onNavigateBack()
-        }
     }
 
     // Recurring state
@@ -150,10 +150,145 @@ fun EditDebtScreen(
     var customIntervalValue by remember { mutableStateOf(parsedRecurrence.customValue) }
     var customIntervalUnit by remember { mutableStateOf(parsedRecurrence.customUnit) }
     var recurrenceEndType by remember { mutableStateOf(initialItem.recurrenceEndType ?: "INDEFINITE") }
-    var recurrenceEndDateMillis by remember { mutableLongStateOf(initialItem.recurrenceEndDate ?: (System.currentTimeMillis() + 90L * 24 * 3600 * 1000L)) }
+    val initialRecurrenceEndDateMillis = remember(initialItem.id) {
+        initialItem.recurrenceEndDate ?: (System.currentTimeMillis() + 90L * 24 * 3600 * 1000L)
+    }
+    var recurrenceEndDateMillis by remember { mutableLongStateOf(initialRecurrenceEndDateMillis) }
     var showRecurrenceDatePicker by remember { mutableStateOf(false) }
     var recurrenceCountText by remember { mutableStateOf(initialItem.recurrenceMaxCount?.toString() ?: "6") }
     var isRecurrenceActive by remember { mutableStateOf(initialItem.isRecurrenceActive) }
+
+    val recurrenceChanged = isRecurring != initialItem.isRecurring || (
+        isRecurring && (
+            recurrenceInterval != parsedRecurrence.baseInterval ||
+            (recurrenceInterval == "DAILY" && selectedDailyWeekdays != parsedRecurrence.selectedDays) ||
+            (recurrenceInterval == "CUSTOM" && (customIntervalValue != parsedRecurrence.customValue || customIntervalUnit != parsedRecurrence.customUnit)) ||
+            recurrenceEndType != (initialItem.recurrenceEndType ?: "INDEFINITE") ||
+            (recurrenceEndType == "UNTIL_DATE" && recurrenceEndDateMillis != initialRecurrenceEndDateMillis) ||
+            (recurrenceEndType == "OCCURRENCES" && recurrenceCountText != (initialItem.recurrenceMaxCount?.toString() ?: "6")) ||
+            isRecurrenceActive != initialItem.isRecurrenceActive
+        )
+    )
+
+    val hasUnsavedChanges =
+        amountText != initialAmountText ||
+        isIOwe != initialIsIOwe ||
+        noteText != initialNoteText ||
+        selectedDateMillis != initialItem.date ||
+        debtCurrency.code != initialCurrencyCode ||
+        recurrenceChanged
+
+    fun handleBackNavigation() {
+        if (hasUnsavedChanges) {
+            isCalculatorVisible = false
+            keyboardController?.hide()
+            focusManager.clearFocus()
+            showUnsavedChangesDialog = true
+        } else {
+            onNavigateBack()
+        }
+    }
+
+    fun attemptSave() {
+        val amt = CurrencyHelper.parseAmount(amountText)
+        if (amt == null || amt < 0.0) {
+            errorMessage = "Please enter 0 or a valid positive amount"
+            return
+        }
+        val signedAmount = if (amt == 0.0) 0.0 else if (isIOwe) -abs(amt) else abs(amt)
+
+        val finalInterval = if (isRecurring) {
+            when (recurrenceInterval) {
+                "CUSTOM" -> {
+                    val count = customIntervalValue.toIntOrNull()?.coerceAtLeast(1) ?: 3
+                    "Every $count $customIntervalUnit"
+                }
+                "DAILY" -> RecurrenceHelper.encodeDailyInterval(selectedDailyWeekdays)
+                else -> recurrenceInterval
+            }
+        } else null
+
+        val maxCount = if (isRecurring && recurrenceEndType == "OCCURRENCES") {
+            recurrenceCountText.toIntOrNull() ?: 6
+        } else null
+
+        val endDate = if (isRecurring && recurrenceEndType == "UNTIL_DATE") {
+            recurrenceEndDateMillis
+        } else null
+
+        val updated = initialItem.copy(
+            isDebt = if (isIOwe) 1 else 0,
+            amount = signedAmount,
+            date = selectedDateMillis,
+            note = noteText.trim().ifEmpty { null },
+            currencyCode = if (debtCurrency.code != defaultCurrency.code) debtCurrency.code else null,
+            isRecurring = isRecurring,
+            recurrenceInterval = finalInterval,
+            recurrenceEndType = if (isRecurring) recurrenceEndType else null,
+            recurrenceEndDate = endDate,
+            recurrenceMaxCount = maxCount,
+            isRecurrenceActive = if (isRecurring) isRecurrenceActive else false
+        )
+        viewModel.updateDebt(updated) {
+            onNavigateBack()
+        }
+    }
+
+    BackHandler {
+        if (isCalculatorVisible) {
+            isCalculatorVisible = false
+        } else {
+            handleBackNavigation()
+        }
+    }
+
+    if (showUnsavedChangesDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedChangesDialog = false },
+            title = {
+                Text(
+                    text = str("Unsaved Changes", "تغييرات غير محفوظة", "Modifications non enregistrées", "Cambios sin guardar", "Ungespeicherte Änderungen"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    str(
+                        "You have unsaved changes. Do you want to save or discard them?",
+                        "لديك تغييرات غير محفوظة. هل تريد حفظها أم تجاهلها؟",
+                        "Vous avez des modifications non enregistrées. Voulez-vous les enregistrer ou les ignorer ?",
+                        "Tienes cambios sin guardar. ¿Quieres guardarlos o descartarlos?",
+                        "Sie haben ungespeicherte Änderungen. Möchten Sie speichern oder verwerfen?"
+                    )
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showUnsavedChangesDialog = false
+                    attemptSave()
+                }) {
+                    Text(str("Save", "حفظ", "Enregistrer", "Guardar", "Speichern"), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { showUnsavedChangesDialog = false }) {
+                        Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                    }
+                    TextButton(onClick = {
+                        showUnsavedChangesDialog = false
+                        onNavigateBack()
+                    }) {
+                        Text(
+                            text = str("Discard", "تجاهل", "Ignorer", "Descartar", "Verwerfen"),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        )
+    }
 
     if (showDatePickerDialog) {
         val datePickerState = rememberDatePickerState(
@@ -257,7 +392,7 @@ fun EditDebtScreen(
             TopAppBar(
                 title = { Text(str("Edit Debt", "تعديل المعاملة", "Modifier la dette", "Editar deuda", "Schuld bearbeiten"), fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = { handleBackNavigation() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -294,7 +429,7 @@ fun EditDebtScreen(
                         focusManager.clearFocus()
                     }
                     .padding(horizontal = 18.dp, vertical = 12.dp)
-                    .padding(bottom = if (isCalculatorVisible) 280.dp else 10.dp)
+                    .padding(bottom = if (isCalculatorVisible) 300.dp else 10.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -715,50 +850,7 @@ fun EditDebtScreen(
 
                 // Save Changes Button
                 Button(
-                    onClick = {
-                        val amt = CurrencyHelper.parseAmount(amountText)
-                        if (amt == null || amt < 0.0) {
-                            errorMessage = "Please enter 0 or a valid positive amount"
-                            return@Button
-                        }
-                        val signedAmount = if (amt == 0.0) 0.0 else if (isIOwe) -abs(amt) else abs(amt)
-
-                        val finalInterval = if (isRecurring) {
-                            when (recurrenceInterval) {
-                                "CUSTOM" -> {
-                                    val count = customIntervalValue.toIntOrNull()?.coerceAtLeast(1) ?: 3
-                                    "Every $count $customIntervalUnit"
-                                }
-                                "DAILY" -> RecurrenceHelper.encodeDailyInterval(selectedDailyWeekdays)
-                                else -> recurrenceInterval
-                            }
-                        } else null
-
-                        val maxCount = if (isRecurring && recurrenceEndType == "OCCURRENCES") {
-                            recurrenceCountText.toIntOrNull() ?: 6
-                        } else null
-
-                        val endDate = if (isRecurring && recurrenceEndType == "UNTIL_DATE") {
-                            recurrenceEndDateMillis
-                        } else null
-
-                        val updated = initialItem.copy(
-                            isDebt = if (isIOwe) 1 else 0,
-                            amount = signedAmount,
-                            date = selectedDateMillis,
-                            note = noteText.trim().ifEmpty { null },
-                            currencyCode = if (debtCurrency.code != defaultCurrency.code) debtCurrency.code else null,
-                            isRecurring = isRecurring,
-                            recurrenceInterval = finalInterval,
-                            recurrenceEndType = if (isRecurring) recurrenceEndType else null,
-                            recurrenceEndDate = endDate,
-                            recurrenceMaxCount = maxCount,
-                            isRecurrenceActive = if (isRecurring) isRecurrenceActive else false
-                        )
-                        viewModel.updateDebt(updated) {
-                            onNavigateBack()
-                        }
-                    },
+                    onClick = { attemptSave() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),

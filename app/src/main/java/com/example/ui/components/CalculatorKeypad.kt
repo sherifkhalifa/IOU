@@ -2,8 +2,14 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -28,20 +35,26 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.util.CalculatorEngine
+import kotlinx.coroutines.launch
 
 @Composable
 fun CalculatorKeypad(
@@ -283,15 +296,166 @@ fun CalculatorKeypad(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = expressionText.ifBlank { "0" },
+                val textMeasurer = rememberTextMeasurer()
+                val line1ScrollState = rememberScrollState()
+                val coroutineScope = rememberCoroutineScope()
+                val exprTextStyle = remember {
+                    TextStyle(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontSize = 19.sp,
+                        lineHeight = 23.sp
                     )
+                }
+                val displayExpr = expressionText.ifBlank { "0" }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val containerWidthPx = constraints.maxWidth
+                        val twoLineMeasure = remember(displayExpr, containerWidthPx) {
+                            if (containerWidthPx > 0) {
+                                textMeasurer.measure(
+                                    text = AnnotatedString(displayExpr),
+                                    style = exprTextStyle,
+                                    maxLines = 2,
+                                    constraints = Constraints(maxWidth = containerWidthPx)
+                                )
+                            } else null
+                        }
+                        val overflowsTwoLines = twoLineMeasure?.hasVisualOverflow == true
+
+                        if (!overflowsTwoLines || containerWidthPx <= 0) {
+                            Text(
+                                text = displayExpr,
+                                style = exprTextStyle,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2
+                            )
+                        } else {
+                            // Find the longest trailing substring that fits cleanly on Line 2
+                            val splitIdx = remember(displayExpr, containerWidthPx) {
+                                var lo = 0
+                                var hi = displayExpr.length
+                                while (lo < hi) {
+                                    val mid = (lo + hi) / 2
+                                    val sub = displayExpr.substring(mid).trimStart()
+                                    val w = textMeasurer.measure(
+                                        text = AnnotatedString(sub),
+                                        style = exprTextStyle,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    ).size.width
+                                    if (w <= containerWidthPx) {
+                                        hi = mid
+                                    } else {
+                                        lo = mid + 1
+                                    }
+                                }
+                                val exactIdx = lo.coerceIn(0, (displayExpr.length - 1).coerceAtLeast(0))
+                                if (exactIdx > 0 && displayExpr[exactIdx - 1] != ' ' && displayExpr[exactIdx] != ' ') {
+                                    val nextSpace = displayExpr.indexOf(' ', startIndex = exactIdx)
+                                    if (nextSpace != -1 && nextSpace + 1 < displayExpr.length && nextSpace - exactIdx <= 12) {
+                                        nextSpace + 1
+                                    } else {
+                                        exactIdx
+                                    }
+                                } else {
+                                    exactIdx
+                                }
+                            }
+
+                            val line1Text = displayExpr.substring(0, splitIdx).trimEnd()
+                            val line2Text = displayExpr.substring(splitIdx).trimStart()
+
+                            LaunchedEffect(displayExpr, line1ScrollState.maxValue) {
+                                if (line1ScrollState.maxValue > 0) {
+                                    line1ScrollState.scrollTo(line1ScrollState.maxValue)
+                                }
+                            }
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (line1Text.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (line1ScrollState.value > 2) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = primaryColor.copy(alpha = 0.14f),
+                                                modifier = Modifier
+                                                    .padding(end = 4.dp)
+                                                    .clickable {
+                                                        coroutineScope.launch {
+                                                            line1ScrollState.animateScrollTo(0)
+                                                        }
+                                                    }
+                                            ) {
+                                                Text(
+                                                    text = "◀ …",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = primaryColor,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .horizontalScroll(line1ScrollState)
+                                        ) {
+                                            Text(
+                                                text = line1Text,
+                                                style = exprTextStyle,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        if (line1ScrollState.value < line1ScrollState.maxValue - 2) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = primaryColor.copy(alpha = 0.14f),
+                                                modifier = Modifier
+                                                    .padding(start = 4.dp)
+                                                    .clickable {
+                                                        coroutineScope.launch {
+                                                            line1ScrollState.animateScrollTo(line1ScrollState.maxValue)
+                                                        }
+                                                    }
+                                            ) {
+                                                Text(
+                                                    text = "… ▶",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = primaryColor,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = line2Text,
+                                    style = exprTextStyle,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .draggable(
+                                            orientation = Orientation.Horizontal,
+                                            state = rememberDraggableState { delta ->
+                                                coroutineScope.launch {
+                                                    line1ScrollState.scrollBy(-delta)
+                                                }
+                                            }
+                                        )
+                                )
+                            }
+                        }
+                    }
+
                     if (isOperatorActive && liveResultPreview.isNotEmpty()) {
                         Text(
                             text = "= $liveResultPreview",
