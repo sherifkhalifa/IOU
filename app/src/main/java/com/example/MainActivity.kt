@@ -50,6 +50,11 @@ sealed interface Screen {
 class MainActivity : ComponentActivity() {
     private val viewModel: DebtViewModel by viewModels()
 
+    override fun onResume() {
+        super.onResume()
+        viewModel.processRecurringDebts()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

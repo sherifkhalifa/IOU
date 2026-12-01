@@ -114,8 +114,23 @@ interface DebtPaybackDao {
     @Query("DELETE FROM debt_payback WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 
+    @Query("SELECT * FROM debt_payback ORDER BY date ASC, id ASC")
+    suspend fun getAllItemsIncludingDeleted(): List<DebtPaybackEntity>
+
     @Query("UPDATE debt_payback SET is_recurrence_active = :isActive WHERE id = :id")
     suspend fun setRecurrenceActive(id: Long, isActive: Boolean)
+
+    @Query("UPDATE debt_payback SET is_recurrence_active = :isActive WHERE id = :seriesId OR recurrence_series_id = :seriesId")
+    suspend fun setSeriesRecurrenceActive(seriesId: Long, isActive: Boolean)
+
+    @Query("UPDATE debt_payback SET recurrence_last_generated_day = :lastDay WHERE id = :id")
+    suspend fun setRecurrenceLastGeneratedDay(id: Long, lastDay: Long?)
+
+    @Query("UPDATE debt_payback SET recurrence_last_generated_day = :lastDay WHERE id = :seriesId OR recurrence_series_id = :seriesId")
+    suspend fun setSeriesRecurrenceLastGeneratedDay(seriesId: Long, lastDay: Long?)
+
+    @Query("UPDATE debt_payback SET recurrence_series_id = :seriesId, recurrence_instance_day = COALESCE(recurrence_instance_day, :instanceDay) WHERE id = :id")
+    suspend fun stampSeriesIdentity(id: Long, seriesId: Long, instanceDay: Long)
 
     @Query("UPDATE debt_payback SET is_recurrence_active = :isActive WHERE id IN (:ids)")
     suspend fun setMultipleRecurrenceActive(ids: List<Long>, isActive: Boolean)

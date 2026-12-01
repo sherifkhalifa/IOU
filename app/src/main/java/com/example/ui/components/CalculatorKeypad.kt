@@ -1,12 +1,19 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,11 +47,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +67,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.util.CalculatorEngine
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Composable
@@ -238,11 +253,56 @@ fun CalculatorKeypad(
         fontWeight: FontWeight = FontWeight.SemiBold,
         isBackspace: Boolean = false
     ) {
-        Surface(
-            modifier = modifier
+        val currentOnClick by rememberUpdatedState { onKeyClick(label) }
+        val keyModifier = if (isBackspace) {
+            val interactionSource = remember { MutableInteractionSource() }
+            val repeatScope = rememberCoroutineScope()
+            modifier
                 .height(height)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable { onKeyClick(label) },
+                .indication(interactionSource, LocalIndication.current)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Backspace"
+                }
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val press = PressInteraction.Press(down.position)
+                        interactionSource.tryEmit(press)
+                        currentOnClick()
+                        val repeatJob = repeatScope.launch {
+                            delay(380L)
+                            var step = 0
+                            while (isActive) {
+                                currentOnClick()
+                                step++
+                                delay(if (step < 6) 75L else 42L)
+                            }
+                        }
+                        val up = try {
+                            waitForUpOrCancellation()
+                        } finally {
+                            repeatJob.cancel()
+                        }
+                        if (up != null) {
+                            up.consume()
+                            interactionSource.tryEmit(PressInteraction.Release(press))
+                        } else {
+                            interactionSource.tryEmit(PressInteraction.Cancel(press))
+                        }
+                    }
+                }
+        } else {
+            modifier
+                .height(height)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { currentOnClick() }
+        }
+
+        Surface(
+            modifier = keyModifier,
             color = containerColor,
             shape = RoundedCornerShape(12.dp),
             shadowElevation = 0.dp,

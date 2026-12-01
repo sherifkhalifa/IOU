@@ -639,6 +639,9 @@ fun EditDebtScreen(
                                 checked = isRecurring,
                                 onCheckedChange = {
                                     isRecurring = it
+                                    if (it && !initialItem.isRecurring) {
+                                        isRecurrenceActive = true
+                                    }
                                     isCalculatorVisible = false
                                     keyboardController?.hide()
                                     focusManager.clearFocus()

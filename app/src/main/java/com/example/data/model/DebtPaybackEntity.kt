@@ -76,5 +76,14 @@ data class DebtPaybackEntity(
     val recurrenceMaxCount: Int? = null,
 
     @ColumnInfo(name = "is_recurrence_active", defaultValue = "1")
-    val isRecurrenceActive: Boolean = true
+    val isRecurrenceActive: Boolean = true,
+
+    @ColumnInfo(name = "recurrence_series_id")
+    val recurrenceSeriesId: Long? = null,
+
+    @ColumnInfo(name = "recurrence_instance_day")
+    val recurrenceInstanceDay: Long? = null,
+
+    @ColumnInfo(name = "recurrence_last_generated_day")
+    val recurrenceLastGeneratedDay: Long? = null
 )

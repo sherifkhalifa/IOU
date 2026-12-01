@@ -3,11 +3,13 @@ package com.example.data.repository
 import android.content.Context
 import android.net.Uri
 import android.provider.ContactsContract
+import androidx.room.withTransaction
 import com.example.data.db.AppDatabase
 import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 import com.example.data.model.PersonSummary
+import com.example.util.RecurrenceScheduler
 import com.example.util.SqliteBackupHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,8 +17,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.TimeZone
 import kotlin.math.abs
 
 data class PickedContactData(
@@ -31,6 +36,7 @@ class DebtRepository(
     private val personDao = db.personDao()
     private val debtPaybackDao = db.debtPaybackDao()
     private val folderDao = db.folderDao()
+    private val recurrenceMutex = Mutex()
 
     val allPersonsFlow: Flow<List<PersonEntity>> = personDao.getAllPersonsFlow()
     val favoritePersonsFlow: Flow<List<PersonEntity>> = personDao.getFavoritePersonsFlow()
@@ -166,28 +172,33 @@ class DebtRepository(
     suspend fun restorePersonFromRecycleBin(personId: Long) = withContext(Dispatchers.IO) {
         personDao.restoreFromRecycleBin(personId)
         debtPaybackDao.restoreByPersonIdFromRecycleBin(personId)
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreMultiplePersonsFromRecycleBin(personIds: List<Long>) = withContext(Dispatchers.IO) {
         personDao.restoreMultipleFromRecycleBin(personIds)
         debtPaybackDao.restoreMultipleByPersonIdsFromRecycleBin(personIds)
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreDebtFromRecycleBin(debtId: Long) = withContext(Dispatchers.IO) {
         debtPaybackDao.restoreFromRecycleBin(debtId)
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreMultipleDebtsFromRecycleBin(debtIds: List<Long>) = withContext(Dispatchers.IO) {
         debtPaybackDao.restoreMultipleFromRecycleBin(debtIds)
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreAllFromRecycleBin() = withContext(Dispatchers.IO) {
         personDao.restoreAll()
         debtPaybackDao.restoreAll()
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
@@ -256,6 +267,7 @@ class DebtRepository(
         folderId: Long = 0L
     ): Long = withContext(Dispatchers.IO) {
         val signedAmount = if (amount == 0.0) 0.0 else if (isIOwe) -abs(amount) else abs(amount)
+        val instanceDay = if (isRecurring) RecurrenceScheduler.toDayKey(date) else null
         val entry = DebtPaybackEntity(
             personId = personId,
             folderId = folderId,
@@ -269,21 +281,161 @@ class DebtRepository(
             recurrenceEndType = recurrenceEndType,
             recurrenceEndDate = recurrenceEndDate,
             recurrenceMaxCount = recurrenceMaxCount,
-            isRecurrenceActive = isRecurrenceActive
+            isRecurrenceActive = isRecurrenceActive,
+            recurrenceInstanceDay = instanceDay
         )
         val id = debtPaybackDao.insert(entry)
+        if (isRecurring) {
+            debtPaybackDao.stampSeriesIdentity(id, id, instanceDay ?: RecurrenceScheduler.toDayKey(date))
+            processDueRecurringDebts()
+        }
         triggerAutoBackup()
         id
     }
 
     suspend fun setRecurrenceActive(debtId: Long, isActive: Boolean) = withContext(Dispatchers.IO) {
-        debtPaybackDao.setRecurrenceActive(debtId, isActive)
+        val item = debtPaybackDao.getItemById(debtId)
+        val seriesId = item?.recurrenceSeriesId ?: debtId
+        debtPaybackDao.setSeriesRecurrenceActive(seriesId, isActive)
+        if (isActive) {
+            processDueRecurringDebts()
+        }
+        triggerAutoBackup()
+    }
+
+    suspend fun setSeriesRecurrenceActive(seriesId: Long, isActive: Boolean) = withContext(Dispatchers.IO) {
+        debtPaybackDao.setSeriesRecurrenceActive(seriesId, isActive)
+        if (isActive) {
+            processDueRecurringDebts()
+        }
         triggerAutoBackup()
     }
 
     suspend fun setMultipleRecurrenceActive(debtIds: List<Long>, isActive: Boolean) = withContext(Dispatchers.IO) {
-        debtPaybackDao.setMultipleRecurrenceActive(debtIds, isActive)
+        val seriesIds = debtIds.mapNotNull { id ->
+            val item = debtPaybackDao.getItemById(id)
+            item?.recurrenceSeriesId ?: id
+        }.distinct()
+        seriesIds.forEach { seriesId ->
+            debtPaybackDao.setSeriesRecurrenceActive(seriesId, isActive)
+        }
+        if (isActive) {
+            processDueRecurringDebts()
+        }
         triggerAutoBackup()
+    }
+
+    suspend fun processDueRecurringDebts(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = withContext(Dispatchers.IO) {
+        recurrenceMutex.withLock {
+            val allItems = debtPaybackDao.getAllItemsIncludingDeleted()
+            val recurringPool = allItems.filter { it.isRecurring || it.recurrenceSeriesId != null }
+            if (recurringPool.isEmpty()) return@withLock 0
+
+            val activePersonIds = personDao.getAllPersons().map { it.id }.toSet()
+            val timeZone = TimeZone.getDefault()
+            val groupedBySeries = recurringPool.groupBy { it.recurrenceSeriesId ?: it.id }
+
+            val toInsert = mutableListOf<DebtPaybackEntity>()
+            val seriesLastGeneratedUpdates = mutableListOf<Pair<Long, Long>>()
+            val seriesToDeactivate = mutableListOf<Long>()
+            val anchorsToStamp = mutableListOf<Triple<Long, Long, Long>>()
+
+            for ((seriesId, seriesItems) in groupedBySeries) {
+                val nonDeletedRecurring = seriesItems.filter { !it.isDeleted && it.isRecurring }
+                if (nonDeletedRecurring.isEmpty()) continue
+
+                val personId = nonDeletedRecurring.first().personId
+                if (personId !in activePersonIds) continue
+
+                val latestNonDeleted = nonDeletedRecurring.maxWith(
+                    compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
+                )
+                if (!latestNonDeleted.isRecurrenceActive) continue
+
+                val anchorItem = seriesItems.minWith(
+                    compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
+                )
+                val existingDays = seriesItems.map { item ->
+                    item.recurrenceInstanceDay ?: RecurrenceScheduler.toDayKey(item.date, timeZone)
+                }.toSet()
+                val maxSavedLastDay = seriesItems.mapNotNull { it.recurrenceLastGeneratedDay }.maxOrNull()
+
+                val plan = RecurrenceScheduler.planSeriesOccurrences(
+                    anchorMillis = anchorItem.date,
+                    interval = latestNonDeleted.recurrenceInterval,
+                    endType = latestNonDeleted.recurrenceEndType,
+                    endDateMillis = latestNonDeleted.recurrenceEndDate,
+                    maxCount = latestNonDeleted.recurrenceMaxCount,
+                    existingDays = existingDays,
+                    savedLastGeneratedDay = maxSavedLastDay,
+                    nowMillis = nowMillis,
+                    timeZone = timeZone
+                )
+
+                val targetLastDay = maxOf(plan.newHighWaterDay, maxSavedLastDay ?: plan.newHighWaterDay)
+                val itemsMissingIdentity = seriesItems.filter {
+                    it.recurrenceSeriesId == null || it.recurrenceInstanceDay == null
+                }
+                val needsHighWaterUpdate = seriesItems.any {
+                    (it.recurrenceLastGeneratedDay ?: -1L) < targetLastDay
+                }
+
+                if (plan.occurrencesToCreate.isNotEmpty() || itemsMissingIdentity.isNotEmpty() || needsHighWaterUpdate) {
+                    itemsMissingIdentity.forEach { item ->
+                        val day = item.recurrenceInstanceDay ?: RecurrenceScheduler.toDayKey(item.date, timeZone)
+                        anchorsToStamp.add(Triple(item.id, seriesId, day))
+                    }
+                    seriesLastGeneratedUpdates.add(seriesId to targetLastDay)
+                }
+
+                if (plan.occurrencesToCreate.isNotEmpty()) {
+                    plan.occurrencesToCreate.forEach { occ ->
+                        toInsert.add(
+                            latestNonDeleted.copy(
+                                id = 0L,
+                                date = occ.timestampMillis,
+                                isPinned = false,
+                                isPinnedBottom = false,
+                                isDeleted = false,
+                                deletedTimestamp = 0L,
+                                isRecurring = true,
+                                isRecurrenceActive = !plan.reachedEnd,
+                                recurrenceSeriesId = seriesId,
+                                recurrenceInstanceDay = occ.dayKey,
+                                recurrenceLastGeneratedDay = targetLastDay
+                            )
+                        )
+                    }
+                }
+
+                if (plan.reachedEnd) {
+                    seriesToDeactivate.add(seriesId)
+                }
+            }
+
+            if (toInsert.isNotEmpty() || anchorsToStamp.isNotEmpty() || seriesLastGeneratedUpdates.isNotEmpty() || seriesToDeactivate.isNotEmpty()) {
+                db.withTransaction {
+                    anchorsToStamp.forEach { (itemId, seriesId, day) ->
+                        debtPaybackDao.stampSeriesIdentity(itemId, seriesId, day)
+                    }
+                    if (toInsert.isNotEmpty()) {
+                        debtPaybackDao.insertAll(toInsert)
+                    }
+                    seriesLastGeneratedUpdates.forEach { (seriesId, lastDay) ->
+                        debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, lastDay)
+                    }
+                    seriesToDeactivate.forEach { seriesId ->
+                        debtPaybackDao.setSeriesRecurrenceActive(seriesId, false)
+                    }
+                }
+                if (toInsert.isNotEmpty()) {
+                    triggerAutoBackup()
+                }
+            }
+            toInsert.size
+        }
     }
 
     suspend fun addPayment(
@@ -328,7 +480,45 @@ class DebtRepository(
     }
 
     suspend fun updateDebt(item: DebtPaybackEntity) = withContext(Dispatchers.IO) {
-        debtPaybackDao.update(item)
+        val existing = debtPaybackDao.getItemById(item.id)
+        val tz = TimeZone.getDefault()
+        val seriesId = item.recurrenceSeriesId ?: if (item.isRecurring) item.id else null
+        val newInstanceDay = if (item.isRecurring) RecurrenceScheduler.toDayKey(item.date, tz) else null
+
+        val scheduleChanged = existing == null ||
+            existing.isRecurring != item.isRecurring ||
+            RecurrenceScheduler.toDayKey(existing.date, tz) != RecurrenceScheduler.toDayKey(item.date, tz) ||
+            existing.recurrenceInterval != item.recurrenceInterval ||
+            existing.recurrenceEndType != item.recurrenceEndType ||
+            existing.recurrenceEndDate != item.recurrenceEndDate ||
+            existing.recurrenceMaxCount != item.recurrenceMaxCount ||
+            (!existing.isRecurrenceActive && item.isRecurrenceActive)
+
+        val normalizedItem = if (item.isRecurring) {
+            item.copy(
+                recurrenceSeriesId = seriesId,
+                recurrenceInstanceDay = newInstanceDay,
+                recurrenceLastGeneratedDay = if (scheduleChanged) null else item.recurrenceLastGeneratedDay
+            )
+        } else {
+            item.copy(
+                isRecurrenceActive = false,
+                recurrenceLastGeneratedDay = null
+            )
+        }
+
+        debtPaybackDao.update(normalizedItem)
+        if (item.isRecurring && seriesId != null) {
+            if (scheduleChanged) {
+                debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
+            }
+            if (existing == null || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
+                debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
+            }
+        }
+        if (item.isRecurring && item.isRecurrenceActive) {
+            processDueRecurringDebts()
+        }
         triggerAutoBackup()
     }
 
@@ -523,11 +713,17 @@ class DebtRepository(
 
     suspend fun setPersonArchived(id: Long, isArchived: Boolean) = withContext(Dispatchers.IO) {
         personDao.setArchived(id, isArchived)
+        if (!isArchived) {
+            processDueRecurringDebts()
+        }
         triggerAutoBackup()
     }
 
     suspend fun setMultiplePersonsArchived(ids: List<Long>, isArchived: Boolean) = withContext(Dispatchers.IO) {
         personDao.setMultipleArchived(ids, isArchived)
+        if (!isArchived) {
+            processDueRecurringDebts()
+        }
         triggerAutoBackup()
     }
 

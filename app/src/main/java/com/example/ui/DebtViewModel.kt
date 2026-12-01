@@ -382,6 +382,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             repository.cleanupOrphanedDebts()
+            repository.processDueRecurringDebts()
             val localPruned = SqliteBackupHelper.pruneOldBackups(getApplication())
             val webDavPruned = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
                 WebDavSyncHelper.pruneRemoteBackups(getApplication())
@@ -391,6 +392,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         refreshBackups()
         viewModelScope.launch {
             repository.purgeExpiredRecycleBinItems()
+        }
+    }
+
+    fun processRecurringDebts() {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.processDueRecurringDebts()
         }
     }
 
@@ -1369,13 +1376,16 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun isLatestRecurringWithFutureEvents(item: DebtPaybackEntity): Boolean {
         if (!item.isRecurring) return false
         if (item.isRecurrenceActive) return true
+        val seriesId = item.recurrenceSeriesId ?: item.id
         val personRecurring = allItems.value.filter {
             !it.isDeleted && it.personId == item.personId && it.isRecurring
         }
         val matchingSeries = personRecurring.filter {
-            (item.note != null && it.note == item.note) ||
-                (item.note == null && it.recurrenceInterval == item.recurrenceInterval) ||
-                it.id == item.id
+            (it.recurrenceSeriesId ?: it.id) == seriesId ||
+                (item.recurrenceSeriesId == null && it.recurrenceSeriesId == null &&
+                    ((item.note != null && it.note == item.note) ||
+                        (item.note == null && it.recurrenceInterval == item.recurrenceInterval) ||
+                        it.id == item.id))
         }
         val latest = matchingSeries.maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
         val seriesHasActive = matchingSeries.any { it.isRecurrenceActive }
@@ -1397,18 +1407,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val allActive = allItems.value
             val selectedDebts = debtIds.mapNotNull { id -> allActive.find { it.id == id } }
+            val hadActiveRecurring = selectedDebts.any { it.isRecurring && it.isRecurrenceActive }
             val idsToStop = if (stopFutureEvents && selectedDebts.isNotEmpty()) {
                 selectedDebts.flatMap { item ->
                     if (!item.isRecurring) emptyList()
-                    else allActive.filter {
-                        !it.isDeleted &&
-                            it.personId == item.personId &&
-                            it.isRecurring &&
-                            it.isRecurrenceActive &&
-                            (it.id == item.id ||
-                                (item.note != null && it.note == item.note) ||
-                                (item.note == null && it.recurrenceInterval == item.recurrenceInterval))
-                    }.map { it.id }
+                    else {
+                        val seriesId = item.recurrenceSeriesId ?: item.id
+                        allActive.filter {
+                            !it.isDeleted &&
+                                it.personId == item.personId &&
+                                it.isRecurring &&
+                                it.isRecurrenceActive &&
+                                ((it.recurrenceSeriesId ?: it.id) == seriesId ||
+                                    (item.recurrenceSeriesId == null && it.recurrenceSeriesId == null &&
+                                        (it.id == item.id ||
+                                            (item.note != null && it.note == item.note) ||
+                                            (item.note == null && it.recurrenceInterval == item.recurrenceInterval))))
+                        }.map { it.id }
+                    }
                 }.distinct()
             } else emptyList()
 
@@ -1447,7 +1463,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             val total = folderIds.size + personIds.size + debtIds.size
             snackbarMessage.value = when {
                 idsToStop.isNotEmpty() -> "Moved $total item(s) to Recycle Bin & stopped future recurring events"
-                selectedDebts.any { isLatestRecurringWithFutureEvents(it) } -> "Moved $total item(s) to Recycle Bin (future recurring kept active)"
+                hadActiveRecurring -> "Moved $total item(s) to Recycle Bin (future recurring kept active)"
                 else -> "Moved $total item(s) to Recycle Bin"
             }
             onComplete()
