@@ -1428,7 +1428,6 @@ object SqliteBackupHelper {
             var orphanedParents = 0
             var orphanedPersonFolders = 0
             var orphanedDebtFolders = 0
-            var orphanedDebts = 0
 
             val sanitizedFolders = folderList.map { f ->
                 val cleanParent = if (f.parentFolderId != null && f.parentFolderId !in validFolderIds) {
@@ -1441,29 +1440,22 @@ object SqliteBackupHelper {
                 } else f.personId
                 f.copy(parentFolderId = cleanParent, personId = cleanPerson)
             }
-            val sanitizedPersons = personList.map { p ->
-                val cleanFolder = if (p.folderId > 0L && p.folderId !in validFolderIds) {
-                    orphanedPersonFolders++
+            // NEVER drop debts — keep every debt and let PersonIntegrityHelper recover missing contacts
+            val cleanFolderDebts = debtList.map { d ->
+                val cleanFolder = if (d.folderId > 0L && d.folderId !in validFolderIds) {
+                    orphanedDebtFolders++
                     0L
-                } else p.folderId
-                p.copy(folderId = cleanFolder)
-            }
-            val sanitizedDebts = debtList.mapNotNull { d ->
-                if (d.personId !in validPersonIds) {
-                    orphanedDebts++
-                    null
-                } else {
-                    val cleanFolder = if (d.folderId > 0L && d.folderId !in validFolderIds) {
-                        orphanedDebtFolders++
-                        0L
-                    } else d.folderId
-                    d.copy(folderId = cleanFolder)
-                }
+                } else d.folderId
+                d.copy(folderId = cleanFolder)
             }
 
-            if (orphanedDebts > 0) warnings.add("Skipped $orphanedDebts orphaned transaction(s) with missing contact.")
+            val repairPlan = PersonIntegrityHelper.planRepair(personList, sanitizedFolders, cleanFolderDebts)
+            val updatedPersonById = repairPlan.updatedPersons.associateBy { it.id }
+            val repairedPersons = personList.map { updatedPersonById[it.id] ?: it }
+
             if (orphanedDebtFolders > 0) warnings.add("Reset folder link on $orphanedDebtFolders transaction(s) with missing folder.")
             if (orphanedParents > 0 || orphanedPersonFolders > 0) warnings.add("Cleaned invalid folder link(s).")
+            warnings.addAll(repairPlan.warnings)
 
             appDb.withTransaction {
                 appDb.debtPaybackDao().clearAll()
@@ -1471,33 +1463,107 @@ object SqliteBackupHelper {
                 appDb.folderDao().clearAll()
 
                 if (sanitizedFolders.isNotEmpty()) appDb.folderDao().insertAll(sanitizedFolders)
-                if (sanitizedPersons.isNotEmpty()) appDb.personDao().insertAll(sanitizedPersons)
-                if (sanitizedDebts.isNotEmpty()) appDb.debtPaybackDao().insertAll(sanitizedDebts)
+                if (repairedPersons.isNotEmpty()) appDb.personDao().insertAll(repairedPersons)
+
+                val recoveredPersonIdMap = mutableMapOf<Long, Long>()
+                repairPlan.recoveredGroups.forEach { group ->
+                    val newPersonId = appDb.personDao().insert(group.personTemplate)
+                    recoveredPersonIdMap[group.missingPersonId] = newPersonId
+                }
+
+                val finalDebts = cleanFolderDebts.map { d ->
+                    val recoveredId = recoveredPersonIdMap[d.personId]
+                    if (recoveredId != null) d.copy(personId = recoveredId) else d
+                }
+                if (finalDebts.isNotEmpty()) appDb.debtPaybackDao().insertAll(finalDebts)
+
+                appDb.debtPaybackDao().syncDeletedPersonDebts()
 
                 // Verify exact row counts inside the transaction before committing
+                val expectedP = repairedPersons.size + repairPlan.recoveredGroups.size
                 val actualP = appDb.personDao().getAllPersonsIncludingDeletedAndArchived().size
                 val actualF = appDb.folderDao().getAllFoldersIncludingDeletedAndArchived().size
                 val actualD = appDb.debtPaybackDao().getAllItemsIncludingDeleted().size
-                if (actualP != sanitizedPersons.size || actualF != sanitizedFolders.size || actualD != sanitizedDebts.size) {
-                    throw IllegalStateException("Post-restore verification mismatch (P:$actualP/${sanitizedPersons.size}, F:$actualF/${sanitizedFolders.size}, D:$actualD/${sanitizedDebts.size})")
+                if (actualP != expectedP || actualF != sanitizedFolders.size || actualD != finalDebts.size) {
+                    throw IllegalStateException("Post-restore verification mismatch (P:$actualP/$expectedP, F:$actualF/${sanitizedFolders.size}, D:$actualD/${finalDebts.size})")
                 }
             }
         } else {
             appDb.withTransaction {
                 val existingPersons = appDb.personDao().getAllPersonsIncludingDeletedAndArchived()
+                val takenNonDeletedNames = existingPersons
+                    .filter { !it.isDeleted }
+                    .map { PersonIntegrityHelper.normalizeName(it.name) }
+                    .toMutableSet()
                 val personIdMap = mutableMapOf<Long, Long>()
+                var renamedIncomingCount = 0
 
                 personList.forEach { incomingPerson ->
+                    val cleanedName = PersonIntegrityHelper.cleanDisplayName(incomingPerson.name)
+                        .ifEmpty { "Recovered Contact #${incomingPerson.id}" }
+                    val incomingNorm = PersonIntegrityHelper.normalizeName(cleanedName)
                     val matched = existingPersons.find {
                         it.isDeleted == incomingPerson.isDeleted &&
-                            it.name.trim().equals(incomingPerson.name.trim(), ignoreCase = true)
+                            PersonIntegrityHelper.normalizeName(it.name) == incomingNorm
                     }
                     if (matched != null) {
                         personIdMap[incomingPerson.id] = matched.id
                     } else {
-                        val insertedId = appDb.personDao().insert(incomingPerson.copy(id = 0, folderId = 0L))
+                        val finalName = if (!incomingPerson.isDeleted) {
+                            val unique = PersonIntegrityHelper.makeUniqueName(cleanedName, takenNonDeletedNames)
+                            if (PersonIntegrityHelper.normalizeName(unique) != incomingNorm) {
+                                renamedIncomingCount++
+                            }
+                            takenNonDeletedNames.add(PersonIntegrityHelper.normalizeName(unique))
+                            unique
+                        } else {
+                            cleanedName
+                        }
+                        val insertedId = appDb.personDao().insert(
+                            incomingPerson.copy(id = 0, name = finalName, folderId = 0L)
+                        )
                         personIdMap[incomingPerson.id] = insertedId
                     }
+                }
+                if (renamedIncomingCount > 0) {
+                    warnings.add("Renamed $renamedIncomingCount imported contact(s) to keep names globally unique.")
+                }
+
+                // Recover any missing contact referenced by incoming debts before inserting debts
+                val orphanedIncomingByPersonId = debtList
+                    .filter { it.personId !in personIdMap }
+                    .groupBy { it.personId }
+                    .toSortedMap()
+                if (orphanedIncomingByPersonId.isNotEmpty()) {
+                    var totalOrphanIncomingDebts = 0
+                    orphanedIncomingByPersonId.forEach { (missingId, orphanDebts) ->
+                        totalOrphanIncomingDebts += orphanDebts.size
+                        val hasActiveDebt = orphanDebts.any { !it.isDeleted }
+                        val baseName = if (missingId > 0L) "Recovered Contact #$missingId" else "Recovered Contact"
+                        val uniqueName = PersonIntegrityHelper.makeUniqueName(baseName, takenNonDeletedNames)
+                        if (hasActiveDebt) {
+                            takenNonDeletedNames.add(PersonIntegrityHelper.normalizeName(uniqueName))
+                        }
+                        val createdAt = orphanDebts.map { it.date }.filter { it > 0L }.minOrNull()
+                            ?: System.currentTimeMillis()
+                        val deletedTs = if (!hasActiveDebt) {
+                            orphanDebts.maxOfOrNull { it.deletedTimestamp } ?: System.currentTimeMillis()
+                        } else 0L
+                        val insertedId = appDb.personDao().insert(
+                            PersonEntity(
+                                id = 0L,
+                                name = uniqueName,
+                                profileImgColorIndex = kotlin.math.abs(uniqueName.hashCode()) % 12,
+                                folderId = 0L,
+                                isArchived = false,
+                                isDeleted = !hasActiveDebt,
+                                deletedTimestamp = deletedTs,
+                                createdAt = createdAt
+                            )
+                        )
+                        personIdMap[missingId] = insertedId
+                    }
+                    warnings.add("Created ${orphanedIncomingByPersonId.size} recovered contact(s) for $totalOrphanIncomingDebts imported debt(s) without a contact.")
                 }
 
                 val existingFolders = appDb.folderDao().getAllFoldersIncludingDeletedAndArchived().toMutableList()
@@ -1586,6 +1652,19 @@ object SqliteBackupHelper {
                         }
                     }
                 }
+
+                // Final non-destructive integrity pass after merge
+                appDb.debtPaybackDao().syncDeletedPersonDebts()
+                val finalPersons = appDb.personDao().getAllPersonsIncludingDeletedAndArchived()
+                val finalFolders = appDb.folderDao().getAllFoldersIncludingDeletedAndArchived()
+                val finalDebts = appDb.debtPaybackDao().getAllItemsIncludingDeleted()
+                val postPlan = PersonIntegrityHelper.planRepair(finalPersons, finalFolders, finalDebts)
+                postPlan.updatedPersons.forEach { appDb.personDao().update(it) }
+                postPlan.recoveredGroups.forEach { group ->
+                    val newId = appDb.personDao().insert(group.personTemplate)
+                    appDb.debtPaybackDao().reassignPersonId(group.missingPersonId, newId)
+                }
+                warnings.addAll(postPlan.warnings)
             }
         }
     }

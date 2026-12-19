@@ -18,6 +18,7 @@ import com.example.util.CurrencyHelper
 import com.example.util.CurrencyOption
 import com.example.util.GoogleDriveSyncHelper
 import com.example.util.PdfStatementGenerator
+import com.example.util.PersonIntegrityHelper
 import com.example.util.SqliteBackupHelper
 import com.example.util.SyncStatus
 import com.example.util.ThemeHelper
@@ -382,7 +383,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            repository.cleanupOrphanedDebts()
+            val repairNotes = repository.repairDatabaseIntegrity()
+            if (repairNotes.isNotEmpty()) {
+                snackbarMessage.value = repairNotes.first()
+            }
             repository.processDueRecurringDebts()
             val localPruned = SqliteBackupHelper.pruneOldBackups(getApplication())
             val webDavPruned = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
@@ -1117,17 +1121,25 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         onComplete: (Long) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val id = repository.addPerson(name, phone, address, folderId)
-            snackbarMessage.value = "Contact added: $name"
-            onComplete(id)
+            try {
+                val id = repository.addPerson(name, phone, address, folderId)
+                snackbarMessage.value = "Contact added: ${PersonIntegrityHelper.cleanDisplayName(name)}"
+                onComplete(id)
+            } catch (e: Exception) {
+                snackbarMessage.value = e.message ?: "Could not add contact"
+            }
         }
     }
 
     fun updatePerson(person: PersonEntity, onComplete: () -> Unit = {}) {
         viewModelScope.launch {
-            repository.updatePerson(person)
-            snackbarMessage.value = "Contact updated"
-            onComplete()
+            try {
+                repository.updatePerson(person)
+                snackbarMessage.value = "Contact updated"
+                onComplete()
+            } catch (e: Exception) {
+                snackbarMessage.value = e.message ?: "Could not update contact"
+            }
         }
     }
 
@@ -2380,6 +2392,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         reloadAllSettingsFromPrefs()
+        repository.repairDatabaseIntegrity()
         repository.processDueRecurringDebts()
         refreshBackups()
         val action = if (merge) "Merged" else "Restored"
@@ -2721,15 +2734,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         return Pair(count, net)
     }
 
-    // --- Duplicate Name Prevention Helpers ---
+    // --- Duplicate Name Prevention Helpers (globally unique across root, all folders/subfolders & archive) ---
     fun isPersonNameDuplicate(name: String, excludeId: Long? = null): Boolean {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return false
-        return personSummaries.value.any {
-            (excludeId == null || it.person.id != excludeId) &&
-            it.person.name.equals(trimmed, ignoreCase = true) &&
-            !it.person.isArchived
-        }
+        val allNonDeleted = personSummaries.value.map { it.person } + archivedPersons.value
+        return PersonIntegrityHelper.isNameTaken(name, allNonDeleted, excludePersonId = excludeId)
     }
 
     fun isFolderNameDuplicate(name: String, excludeId: Long? = null): Boolean {
@@ -2743,13 +2751,11 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun getUniquePersonCopyName(baseName: String): String {
-        var candidate = "$baseName (Copy)"
-        var counter = 2
-        while (personSummaries.value.any { it.person.name.equals(candidate, ignoreCase = true) && !it.person.isArchived }) {
-            candidate = "$baseName (Copy $counter)"
-            counter++
-        }
-        return candidate
+        val taken = (personSummaries.value.map { it.person } + archivedPersons.value)
+            .filter { !it.isDeleted }
+            .map { PersonIntegrityHelper.normalizeName(it.name) }
+            .toSet()
+        return PersonIntegrityHelper.makeUniqueCopyName(baseName, taken)
     }
 
     fun getUniqueFolderCopyName(baseName: String): String {

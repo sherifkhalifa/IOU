@@ -9,6 +9,7 @@ import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 import com.example.data.model.PersonSummary
+import com.example.util.PersonIntegrityHelper
 import com.example.util.RecurrenceScheduler
 import com.example.util.SqliteBackupHelper
 import kotlinx.coroutines.CoroutineScope
@@ -83,21 +84,45 @@ class DebtRepository(
         folderId: Long = 0L,
         colorIndex: Int = (abs(name.hashCode()) % 12)
     ): Long = withContext(Dispatchers.IO) {
-        val person = PersonEntity(
-            name = name.trim(),
-            phone = if (phone.isNotBlank()) phone.trim() else null,
-            address = if (!address.isNullOrBlank()) address.trim() else null,
-            folderId = folderId,
-            profileImgColorIndex = colorIndex,
-            createdAt = System.currentTimeMillis()
-        )
-        val id = personDao.insert(person)
+        val cleanName = PersonIntegrityHelper.cleanDisplayName(name)
+        require(cleanName.isNotEmpty()) { "Contact name cannot be empty" }
+        val id = db.withTransaction {
+            val allPersons = personDao.getAllPersonsIncludingDeletedAndArchived()
+            if (PersonIntegrityHelper.isNameTaken(cleanName, allPersons)) {
+                throw IllegalArgumentException("A contact named '$cleanName' already exists")
+            }
+            val safeFolderId = if (folderId > 0L) {
+                val folder = folderDao.getFolderById(folderId)
+                if (folder != null && !folder.isDeleted && !folder.isArchived && folder.personId == 0L) folderId else 0L
+            } else 0L
+            val person = PersonEntity(
+                name = cleanName,
+                phone = if (phone.isNotBlank()) phone.trim() else null,
+                address = if (!address.isNullOrBlank()) address.trim() else null,
+                folderId = safeFolderId,
+                profileImgColorIndex = colorIndex,
+                createdAt = System.currentTimeMillis()
+            )
+            personDao.insert(person)
+        }
         triggerAutoBackup()
         id
     }
 
     suspend fun updatePerson(person: PersonEntity) = withContext(Dispatchers.IO) {
-        personDao.update(person)
+        val cleanName = PersonIntegrityHelper.cleanDisplayName(person.name)
+        require(cleanName.isNotEmpty()) { "Contact name cannot be empty" }
+        db.withTransaction {
+            val allPersons = personDao.getAllPersonsIncludingDeletedAndArchived()
+            if (PersonIntegrityHelper.isNameTaken(cleanName, allPersons, excludePersonId = person.id)) {
+                throw IllegalArgumentException("A contact named '$cleanName' already exists")
+            }
+            val safeFolderId = if (!person.isArchived && person.folderId > 0L) {
+                val folder = folderDao.getFolderById(person.folderId)
+                if (folder != null && !folder.isDeleted && !folder.isArchived && folder.personId == 0L) person.folderId else 0L
+            } else person.folderId
+            personDao.update(person.copy(name = cleanName, folderId = safeFolderId))
+        }
         triggerAutoBackup()
     }
 
@@ -170,36 +195,72 @@ class DebtRepository(
         triggerAutoBackup()
     }
 
-    // Restore from Recycle Bin
+    // Restore from Recycle Bin (safely renames colliding names so global uniqueness is preserved)
+    private suspend fun restorePersonsEnsuringUniqueNamesAndVisibleFolders(personIds: List<Long>) {
+        db.withTransaction {
+            val allPersons = personDao.getAllPersonsIncludingDeletedAndArchived()
+            val allFolders = folderDao.getAllFoldersIncludingDeletedAndArchived().associateBy { it.id }
+            val takenNormalized = allPersons
+                .filter { !it.isDeleted }
+                .map { PersonIntegrityHelper.normalizeName(it.name) }
+                .toMutableSet()
+
+            val targetPersons = allPersons.filter { it.id in personIds }
+            targetPersons.forEach { p ->
+                val uniqueName = PersonIntegrityHelper.makeUniqueName(p.name, takenNormalized)
+                takenNormalized.add(PersonIntegrityHelper.normalizeName(uniqueName))
+                val folder = allFolders[p.folderId]
+                val safeFolderId = if (!p.isArchived && p.folderId > 0L && (folder == null || folder.isDeleted || folder.isArchived || folder.personId != 0L)) {
+                    0L
+                } else p.folderId
+                personDao.update(
+                    p.copy(
+                        name = uniqueName,
+                        folderId = safeFolderId,
+                        isDeleted = false,
+                        deletedTimestamp = 0L
+                    )
+                )
+                debtPaybackDao.restoreByPersonIdFromRecycleBin(p.id)
+            }
+        }
+    }
+
     suspend fun restorePersonFromRecycleBin(personId: Long) = withContext(Dispatchers.IO) {
-        personDao.restoreFromRecycleBin(personId)
-        debtPaybackDao.restoreByPersonIdFromRecycleBin(personId)
+        restorePersonsEnsuringUniqueNamesAndVisibleFolders(listOf(personId))
         processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreMultiplePersonsFromRecycleBin(personIds: List<Long>) = withContext(Dispatchers.IO) {
-        personDao.restoreMultipleFromRecycleBin(personIds)
-        debtPaybackDao.restoreMultipleByPersonIdsFromRecycleBin(personIds)
+        restorePersonsEnsuringUniqueNamesAndVisibleFolders(personIds)
         processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreDebtFromRecycleBin(debtId: Long) = withContext(Dispatchers.IO) {
         debtPaybackDao.restoreFromRecycleBin(debtId)
+        repairDatabaseIntegrity()
         processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreMultipleDebtsFromRecycleBin(debtIds: List<Long>) = withContext(Dispatchers.IO) {
         debtPaybackDao.restoreMultipleFromRecycleBin(debtIds)
+        repairDatabaseIntegrity()
         processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun restoreAllFromRecycleBin() = withContext(Dispatchers.IO) {
-        personDao.restoreAll()
+        val deletedIds = personDao.getAllPersonsIncludingDeletedAndArchived()
+            .filter { it.isDeleted }
+            .map { it.id }
+        if (deletedIds.isNotEmpty()) {
+            restorePersonsEnsuringUniqueNamesAndVisibleFolders(deletedIds)
+        }
         debtPaybackDao.restoreAll()
+        repairDatabaseIntegrity()
         processDueRecurringDebts()
         triggerAutoBackup()
     }
@@ -239,14 +300,39 @@ class DebtRepository(
         debtPaybackDao.purgeOldDeleted(thirtyDaysAgo)
     }
 
-    suspend fun cleanupOrphanedDebts() = withContext(Dispatchers.IO) {
+    /**
+     * Non-destructive database integrity repair:
+     * - NEVER deletes any debt or contact, and NEVER merges two contacts.
+     * - Creates recovered contacts for any debts whose person is missing.
+     * - Moves active contacts out of missing, deleted, archived, or per-contact folders into root.
+     * - Ensures every non-deleted contact name is globally unique (even inside subfolders).
+     * - Keeps debts belonging to soft-deleted contacts synced in the Recycle Bin.
+     */
+    suspend fun repairDatabaseIntegrity(): List<String> = withContext(Dispatchers.IO) {
         try {
-            debtPaybackDao.syncDeletedPersonDebts()
-            debtPaybackDao.deleteOrphanedDebts()
+            db.withTransaction {
+                debtPaybackDao.syncDeletedPersonDebts()
+                val persons = personDao.getAllPersonsIncludingDeletedAndArchived()
+                val folders = folderDao.getAllFoldersIncludingDeletedAndArchived()
+                val debts = debtPaybackDao.getAllItemsIncludingDeleted()
+
+                val plan = PersonIntegrityHelper.planRepair(persons, folders, debts)
+                plan.updatedPersons.forEach { updated ->
+                    personDao.update(updated)
+                }
+                plan.recoveredGroups.forEach { group ->
+                    val newPersonId = personDao.insert(group.personTemplate)
+                    debtPaybackDao.reassignPersonId(group.missingPersonId, newPersonId)
+                }
+                plan.warnings
+            }
         } catch (e: Exception) {
             e.printStackTrace()
+            emptyList()
         }
     }
+
+    suspend fun cleanupOrphanedDebts() = repairDatabaseIntegrity()
 
     // Legacy delete methods
     suspend fun deletePerson(person: PersonEntity) = moveToRecycleBin(person.id)
@@ -270,25 +356,35 @@ class DebtRepository(
     ): Long = withContext(Dispatchers.IO) {
         val signedAmount = if (amount == 0.0) 0.0 else if (isIOwe) -abs(amount) else abs(amount)
         val instanceDay = if (isRecurring) RecurrenceScheduler.toDayKey(date) else null
-        val entry = DebtPaybackEntity(
-            personId = personId,
-            folderId = folderId,
-            amount = signedAmount,
-            date = date,
-            isDebt = if (isIOwe) 1 else 0,
-            note = note,
-            currencyCode = currencyCode,
-            isRecurring = isRecurring,
-            recurrenceInterval = recurrenceInterval,
-            recurrenceEndType = recurrenceEndType,
-            recurrenceEndDate = recurrenceEndDate,
-            recurrenceMaxCount = recurrenceMaxCount,
-            isRecurrenceActive = isRecurrenceActive,
-            recurrenceInstanceDay = instanceDay
-        )
-        val id = debtPaybackDao.insert(entry)
+        val id = db.withTransaction {
+            val owner = personDao.getPersonById(personId)
+                ?: throw IllegalStateException("Cannot create a debt without a valid contact")
+            if (owner.isDeleted) {
+                throw IllegalStateException("Cannot add a debt to a deleted contact")
+            }
+            val entry = DebtPaybackEntity(
+                personId = personId,
+                folderId = folderId,
+                amount = signedAmount,
+                date = date,
+                isDebt = if (isIOwe) 1 else 0,
+                note = note,
+                currencyCode = currencyCode,
+                isRecurring = isRecurring,
+                recurrenceInterval = recurrenceInterval,
+                recurrenceEndType = recurrenceEndType,
+                recurrenceEndDate = recurrenceEndDate,
+                recurrenceMaxCount = recurrenceMaxCount,
+                isRecurrenceActive = isRecurrenceActive,
+                recurrenceInstanceDay = instanceDay
+            )
+            val newId = debtPaybackDao.insert(entry)
+            if (isRecurring) {
+                debtPaybackDao.stampSeriesIdentity(newId, newId, instanceDay ?: RecurrenceScheduler.toDayKey(date))
+            }
+            newId
+        }
         if (isRecurring) {
-            debtPaybackDao.stampSeriesIdentity(id, id, instanceDay ?: RecurrenceScheduler.toDayKey(date))
             processDueRecurringDebts()
         }
         triggerAutoBackup()
@@ -834,7 +930,14 @@ class DebtRepository(
     }
 
     suspend fun insertRawDebtItem(item: DebtPaybackEntity): Long = withContext(Dispatchers.IO) {
-        val id = debtPaybackDao.insert(item)
+        val id = db.withTransaction {
+            val owner = personDao.getPersonById(item.personId)
+                ?: throw IllegalStateException("Cannot insert a debt without a valid contact")
+            if (owner.isDeleted) {
+                throw IllegalStateException("Cannot insert a debt for a deleted contact")
+            }
+            debtPaybackDao.insert(item)
+        }
         triggerAutoBackup()
         id
     }
@@ -857,7 +960,15 @@ class DebtRepository(
     }
 
     suspend fun setFolderArchived(id: Long, isArchived: Boolean) = withContext(Dispatchers.IO) {
-        folderDao.setArchived(id, isArchived)
+        db.withTransaction {
+            folderDao.setArchived(id, isArchived)
+            if (isArchived) {
+                // Keep active contacts visible in People tab instead of hiding them inside an archived folder
+                personDao.getAllPersons()
+                    .filter { it.folderId == id }
+                    .forEach { personDao.updatePersonFolder(it.id, 0L) }
+            }
+        }
         triggerAutoBackup()
     }
 
@@ -878,10 +989,11 @@ class DebtRepository(
     }
 
     suspend fun deleteFolder(id: Long) = withContext(Dispatchers.IO) {
-        folderDao.deleteById(id)
-        val allPersons = personDao.getAllPersons()
-        allPersons.filter { it.folderId == id }.forEach {
-            personDao.updatePersonFolder(it.id, 0L)
+        db.withTransaction {
+            folderDao.deleteById(id)
+            personDao.getAllPersonsIncludingDeletedAndArchived()
+                .filter { it.folderId == id }
+                .forEach { personDao.updatePersonFolder(it.id, 0L) }
         }
         triggerAutoBackup()
     }

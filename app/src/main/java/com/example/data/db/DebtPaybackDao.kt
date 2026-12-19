@@ -102,6 +102,9 @@ interface DebtPaybackDao {
     @Query("UPDATE debt_payback SET is_deleted = 1, deleted_timestamp = :timestamp WHERE is_deleted = 0 AND person_id IN (SELECT id FROM person WHERE is_deleted = 1)")
     suspend fun syncDeletedPersonDebts(timestamp: Long = System.currentTimeMillis())
 
+    @Query("UPDATE debt_payback SET person_id = :newPersonId WHERE person_id = :oldPersonId")
+    suspend fun reassignPersonId(oldPersonId: Long, newPersonId: Long)
+
     @Query("DELETE FROM debt_payback WHERE person_id NOT IN (SELECT id FROM person)")
     suspend fun deleteOrphanedDebts()
 
