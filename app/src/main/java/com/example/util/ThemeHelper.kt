@@ -240,6 +240,16 @@ object ThemeHelper {
         return getPrefs(context).getLong(KEY_LAST_LOCAL_BACKUP_TIME, 0L)
     }
 
+    fun getSyncIntervalMillis(context: Context): Long {
+        return when (getSyncFrequency(context)) {
+            "12_HOURS" -> 12L * 3600L * 1000L
+            "EVERYDAY", "DAILY_AND_APP_OPEN" -> 24L * 3600L * 1000L
+            "APP_OPEN" -> 0L
+            "MANUAL" -> Long.MAX_VALUE
+            else -> 24L * 3600L * 1000L
+        }
+    }
+
     fun isSyncOver24Hours(context: Context): Boolean {
         val now = System.currentTimeMillis()
         val lastSync = if (WebDavSyncHelper.isWebDavEnabled(context)) {
@@ -317,48 +327,157 @@ object ThemeHelper {
         }
     }
 
-    // Collect ALL settings into a key-value map for full database backup
-    fun getAllSettingsMap(context: Context): Map<String, String> {
-        val prefs = getPrefs(context)
-        val map = mutableMapOf<String, String>()
-        prefs.all.forEach { (k, v) ->
-            if (v != null) map[k] = v.toString()
+    private const val NS_THEME = "theme::"
+    private const val NS_CURRENCY = "currency::"
+    private const val NS_WEBDAV = "webdav::"
+    private const val NS_GDRIVE = "gdrive::"
+
+    private const val PREFS_THEME = "iou_theme_prefs"
+    private const val PREFS_CURRENCY = "debt_manager_prefs"
+    private const val PREFS_WEBDAV = "iou_webdav_prefs"
+    private const val PREFS_GDRIVE = "google_drive_prefs"
+
+    private fun encodePrefValue(value: Any?): String? {
+        return when (value) {
+            is Boolean -> "B:$value"
+            is Int -> "I:$value"
+            is Long -> "L:$value"
+            is Float -> "F:$value"
+            is String -> "S:$value"
+            is Set<*> -> {
+                val arr = org.json.JSONArray()
+                value.forEach { if (it is String) arr.put(it) }
+                "SS:$arr"
+            }
+            else -> null
         }
-        // Also include currency preference
-        map["currency_code"] = CurrencyHelper.getSelectedCurrency(context).code
+    }
+
+    private fun applyTypedPref(editor: android.content.SharedPreferences.Editor, key: String, encoded: String) {
+        when {
+            encoded.startsWith("B:") -> editor.putBoolean(key, encoded.substring(2).toBooleanStrictOrNull() ?: false)
+            encoded.startsWith("I:") -> encoded.substring(2).toIntOrNull()?.let { editor.putInt(key, it) }
+            encoded.startsWith("L:") -> encoded.substring(2).toLongOrNull()?.let { editor.putLong(key, it) }
+            encoded.startsWith("F:") -> encoded.substring(2).toFloatOrNull()?.let { editor.putFloat(key, it) }
+            encoded.startsWith("S:") -> editor.putString(key, encoded.substring(2))
+            encoded.startsWith("SS:") -> {
+                try {
+                    val arr = org.json.JSONArray(encoded.substring(3))
+                    val set = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) {
+                        set.add(arr.getString(i))
+                    }
+                    editor.putStringSet(key, set)
+                } catch (_: Exception) {}
+            }
+            else -> editor.putString(key, encoded)
+        }
+    }
+
+    // Collect ALL settings across ALL 4 SharedPreferences files with exact types (nothing excluded)
+    fun getAllSettingsMap(context: Context): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        val namespaces = listOf(
+            NS_THEME to PREFS_THEME,
+            NS_CURRENCY to PREFS_CURRENCY,
+            NS_WEBDAV to PREFS_WEBDAV,
+            NS_GDRIVE to PREFS_GDRIVE
+        )
+        namespaces.forEach { (prefix, prefsName) ->
+            val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+            prefs.all.forEach { (k, v) ->
+                val encoded = encodePrefValue(v)
+                if (encoded != null) {
+                    map["$prefix$k"] = encoded
+                }
+            }
+        }
+        // Guarantee currency code & symbol are always recorded even if still on default
+        val selectedCurrency = CurrencyHelper.getSelectedCurrency(context)
+        map.putIfAbsent("${NS_CURRENCY}currency_code", "S:${selectedCurrency.code}")
+        map.putIfAbsent("${NS_CURRENCY}currency_symbol", "S:${selectedCurrency.symbol}")
         return map
     }
 
-    // Restore settings from key-value map
-    fun restoreSettingsFromMap(context: Context, map: Map<String, String>) {
+    // Restore settings synchronously (commit) with exact type fidelity.
+    // Supports both full namespaced+typed backups and legacy un-namespaced backups.
+    // Returns number of settings entries restored.
+    fun restoreSettingsFromMap(
+        context: Context,
+        map: Map<String, String>,
+        replaceAll: Boolean = false
+    ): Int {
+        if (map.isEmpty()) return 0
+
+        val hasNamespacedKeys = map.keys.any {
+            it.startsWith(NS_THEME) || it.startsWith(NS_CURRENCY) ||
+                it.startsWith(NS_WEBDAV) || it.startsWith(NS_GDRIVE)
+        }
+
+        if (hasNamespacedKeys) {
+            val grouped = mapOf(
+                PREFS_THEME to map.filterKeys { it.startsWith(NS_THEME) }.mapKeys { it.key.removePrefix(NS_THEME) },
+                PREFS_CURRENCY to map.filterKeys { it.startsWith(NS_CURRENCY) }.mapKeys { it.key.removePrefix(NS_CURRENCY) },
+                PREFS_WEBDAV to map.filterKeys { it.startsWith(NS_WEBDAV) }.mapKeys { it.key.removePrefix(NS_WEBDAV) },
+                PREFS_GDRIVE to map.filterKeys { it.startsWith(NS_GDRIVE) }.mapKeys { it.key.removePrefix(NS_GDRIVE) }
+            )
+            var count = 0
+            grouped.forEach { (prefsName, entries) ->
+                if (entries.isNotEmpty() || replaceAll) {
+                    val editor = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE).edit()
+                    if (replaceAll && entries.isNotEmpty()) {
+                        editor.clear()
+                    }
+                    entries.forEach { (k, v) ->
+                        applyTypedPref(editor, k, v)
+                        count++
+                    }
+                    editor.commit()
+                }
+            }
+            return count
+        }
+
+        // Legacy un-namespaced backup format support (overlay only, never wipe)
         val editor = getPrefs(context).edit()
+        var count = 0
         map.forEach { (k, v) ->
             when (k) {
                 KEY_SHOW_BALANCE_SUMMARY, KEY_APP_LOCK_ENABLED, KEY_BIOMETRIC_ENABLED,
                 KEY_SYNC_APP_START, KEY_SYNC_DAILY, KEY_INCLUDE_SETTINGS_BACKUP,
                 KEY_SWIPE_ACTIONS, KEY_PDF_INCLUDE_BALANCE, KEY_PDF_INCLUDE_HEADER_FOOTER -> {
                     editor.putBoolean(k, v.toBoolean())
+                    count++
                 }
                 KEY_DEFAULT_START_TAB, KEY_DEFAULT_START_TAB_V2, KEY_MAX_RETAINED_BACKUPS, KEY_LATE_CUSTOMER_DAYS -> {
-                    v.toIntOrNull()?.let { editor.putInt(k, it) }
+                    v.toIntOrNull()?.let {
+                        editor.putInt(k, it)
+                        count++
+                    }
                 }
                 KEY_LAST_LOCAL_BACKUP_TIME -> {
-                    v.toLongOrNull()?.let { editor.putLong(k, it) }
+                    v.toLongOrNull()?.let {
+                        editor.putLong(k, it)
+                        count++
+                    }
                 }
                 "currency_code" -> {
                     val curr = CurrencyHelper.POPULAR_CURRENCIES.find { it.code.equals(v, ignoreCase = true) }
-                    if (curr != null) {
-                        CurrencyHelper.setCurrency(context, curr)
-                    } else {
-                        CurrencyHelper.setCurrency(context, CurrencyOption(v, v, v))
-                    }
+                        ?: CurrencyOption(v, v, v)
+                    context.getSharedPreferences(PREFS_CURRENCY, Context.MODE_PRIVATE).edit()
+                        .putString("currency_code", curr.code)
+                        .putString("currency_symbol", curr.symbol)
+                        .commit()
+                    count++
                 }
                 else -> {
                     editor.putString(k, v)
+                    count++
                 }
             }
         }
-        editor.apply()
+        editor.commit()
+        return count
     }
 
     // --- Late Customer Days (e.g. 30 days) ---

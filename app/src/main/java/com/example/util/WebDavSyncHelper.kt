@@ -73,6 +73,12 @@ object WebDavSyncHelper {
         }
     }
 
+    private fun encodePathSegment(segment: String): String {
+        return java.net.URLEncoder.encode(segment, "UTF-8")
+            .replace("+", "%20")
+            .replace("%2F", "/")
+    }
+
     fun normalizeUrl(baseUrl: String, subPath: String = ""): String {
         var base = baseUrl.trim()
         if (!base.startsWith("http://", ignoreCase = true) && !base.startsWith("https://", ignoreCase = true)) {
@@ -82,7 +88,33 @@ object WebDavSyncHelper {
             base = "$base/"
         }
         val cleanSub = subPath.trim().trim('/')
-        return if (cleanSub.isEmpty()) base else "$base$cleanSub/"
+        if (cleanSub.isEmpty()) return base
+        val encodedSub = cleanSub.split("/")
+            .filter { it.isNotBlank() }
+            .joinToString("/") { encodePathSegment(it) }
+        return "$base$encodedSub/"
+    }
+
+    private fun buildRemoteFileUrl(rawServerUrl: String, folder: String, fileName: String): String {
+        return "${normalizeUrl(rawServerUrl, folder)}${encodePathSegment(fileName)}"
+    }
+
+    private fun ensureRemoteFolderHierarchy(rawServerUrl: String, folder: String, auth: String) {
+        val segments = folder.trim().trim('/').split("/").filter { it.isNotBlank() }
+        var current = ""
+        for (segment in segments) {
+            current = if (current.isEmpty()) segment else "$current/$segment"
+            val dirUrl = normalizeUrl(rawServerUrl, current)
+            try {
+                val mkcolReq = Request.Builder()
+                    .url(dirUrl)
+                    .header("Authorization", auth)
+                    .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                    .method("MKCOL", null)
+                    .build()
+                client.newCall(mkcolReq).execute().use { }
+            } catch (_: Exception) {}
+        }
     }
 
     suspend fun testConnection(
@@ -222,21 +254,13 @@ object WebDavSyncHelper {
         }
 
         val auth = Credentials.basic(username, password.trim(), java.nio.charset.StandardCharsets.UTF_8)
-        val folderUrl = normalizeUrl(rawServerUrl, folder)
-        val fileUrl = "${folderUrl}${localFile.name}"
+        val expectedBytes = localFile.length()
+        val fileUrl = buildRemoteFileUrl(rawServerUrl, folder, localFile.name)
 
         try {
-            // Step 1: Ensure remote directory exists by sending MKCOL
+            // Step 1: Ensure every nested remote directory exists
             if (folder.isNotBlank()) {
-                try {
-                    val mkcolReq = Request.Builder()
-                        .url(folderUrl)
-                        .header("Authorization", auth)
-                        .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
-                        .method("MKCOL", null)
-                        .build()
-                    client.newCall(mkcolReq).execute().use { }
-                } catch (_: Exception) {}
+                ensureRemoteFolderHierarchy(rawServerUrl, folder, auth)
             }
 
             // Step 2: Upload file via HTTP PUT
@@ -250,11 +274,19 @@ object WebDavSyncHelper {
 
             client.newCall(putReq).execute().use { response ->
                 if (response.isSuccessful || response.code in 200..299) {
+                    // Step 3: Verify uploaded file exists and isn't truncated on the server
+                    val verifyResult = verifyRemoteFileSize(fileUrl, auth, expectedBytes)
+                    if (verifyResult.isFailure) {
+                        val reason = verifyResult.exceptionOrNull()?.message ?: "verification failed"
+                        setLastSyncStatus(context, "Error: Upload verify failed ($reason)")
+                        return@withContext Result.failure(Exception("Upload verification failed: $reason"))
+                    }
+
                     val now = System.currentTimeMillis()
                     setLastSyncTime(context, now)
 
-                    // Prune remote cloud backups past retention limit
-                    val pruned = pruneRemoteBackups(context)
+                    // Step 4: Prune old cloud backups ONLY AFTER upload + verification succeed
+                    val pruned = pruneRemoteBackups(context, protectedFileName = localFile.name)
                     val statusText = if (pruned > 0) {
                         "Synced: ${localFile.name} (Pruned $pruned cloud)"
                     } else {
@@ -282,10 +314,36 @@ object WebDavSyncHelper {
         }
     }
 
+    private fun verifyRemoteFileSize(fileUrl: String, auth: String, expectedBytes: Long): Result<Unit> {
+        return try {
+            val headReq = Request.Builder()
+                .url(fileUrl)
+                .header("Authorization", auth)
+                .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                .head()
+                .build()
+            client.newCall(headReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    // Some WebDAV servers disallow HEAD; allow through only for 405
+                    if (resp.code == 405) return Result.success(Unit)
+                    return Result.failure(Exception("Server returned HTTP ${resp.code} on verify"))
+                }
+                val remoteLength = resp.header("Content-Length")?.trim()?.toLongOrNull()
+                if (remoteLength != null && remoteLength != expectedBytes) {
+                    return Result.failure(Exception("Size mismatch (server=$remoteLength, local=$expectedBytes)"))
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun pruneRemoteBackups(
         context: Context,
         targetExtension: String? = null,
-        targetKeepOverride: Int? = null
+        targetKeepOverride: Int? = null,
+        protectedFileName: String? = null
     ): Int = withContext(Dispatchers.IO) {
         if (!isWebDavEnabled(context)) return@withContext 0
 
@@ -351,13 +409,14 @@ object WebDavSyncHelper {
                 }
 
                 val filename = decodedHref.substringAfterLast('/')
-                val isBackupFile = filename.endsWith(".sqlite", ignoreCase = true) ||
-                        filename.endsWith(".db", ignoreCase = true) ||
-                        filename.endsWith(".json", ignoreCase = true) ||
-                        filename.endsWith(".bak", ignoreCase = true) ||
-                        filename.endsWith(".txt", ignoreCase = true) ||
-                        filename.contains("iou_backup", ignoreCase = true) ||
-                        filename.contains("backup", ignoreCase = true)
+                val lowerName = filename.lowercase(Locale.US)
+                // Only prune backups actually created by this app
+                val isBackupFile = lowerName.startsWith("iou_backup_") && (
+                    lowerName.endsWith(".sqlite") ||
+                    lowerName.endsWith(".db") ||
+                    lowerName.endsWith(".json") ||
+                    lowerName.endsWith(".bak")
+                )
 
                 if (!isBackupFile) continue
 
@@ -392,8 +451,9 @@ object WebDavSyncHelper {
 
             var deletedCount = 0
 
-            // 1. Aggressively purge all 0-byte remote files
+            // 1. Aggressively purge all 0-byte remote files (never touch protectedFileName)
             for (zeroFile in zeroByteFiles) {
+                if (zeroFile.filename == protectedFileName) continue
                 try {
                     val cleanUrl = zeroFile.fullUrl.replace("([^:])//+".toRegex(), "$1/")
                     val delReq = Request.Builder()
@@ -410,35 +470,39 @@ object WebDavSyncHelper {
                 } catch (_: Exception) {}
             }
 
-            // 2. Group remote backups by extension and aggressively prune each group
-            val remoteGrouped = validFiles.groupBy { it.filename.substringAfterLast('.', "").lowercase() }
+            // 2. Group remote backups by extension and prune older ones beyond retention limit
+            val remoteGrouped = validFiles.groupBy { it.filename.substringAfterLast('.', "").lowercase(Locale.US) }
             for ((ext, files) in remoteGrouped) {
                 val sortedFiles = files.sortedWith { a, b ->
                     val timeA = SqliteBackupHelper.extractTimestampFromFilename(a.filename)
                     val timeB = SqliteBackupHelper.extractTimestampFromFilename(b.filename)
-                    if (timeA != timeB) timeB.compareTo(timeA) else b.filename.lowercase().compareTo(a.filename.lowercase())
+                    if (timeA != timeB) timeB.compareTo(timeA) else b.filename.lowercase(Locale.US).compareTo(a.filename.lowercase(Locale.US))
                 }
                 val effectiveKeep = if (targetKeepOverride != null && (targetExtension == null || targetExtension.equals(ext, ignoreCase = true))) {
                     targetKeepOverride
                 } else if (max > 0) max else Int.MAX_VALUE
 
                 if (sortedFiles.size > effectiveKeep) {
-                    for (i in effectiveKeep until sortedFiles.size) {
-                        val toDelete = sortedFiles[i]
-                        try {
-                            val cleanUrl = toDelete.fullUrl.replace("([^:])//+".toRegex(), "$1/")
-                            val delReq = Request.Builder()
-                                .url(cleanUrl)
-                                .header("Authorization", auth)
-                                .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
-                                .delete()
-                                .build()
-                            client.newCall(delReq).execute().use { delResp ->
-                                if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
-                                    deletedCount++
+                    var kept = 0
+                    for (toDelete in sortedFiles) {
+                        if (toDelete.filename == protectedFileName || kept < effectiveKeep) {
+                            kept++
+                        } else {
+                            try {
+                                val cleanUrl = toDelete.fullUrl.replace("([^:])//+".toRegex(), "$1/")
+                                val delReq = Request.Builder()
+                                    .url(cleanUrl)
+                                    .header("Authorization", auth)
+                                    .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                                    .delete()
+                                    .build()
+                                client.newCall(delReq).execute().use { delResp ->
+                                    if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
+                                        deletedCount++
+                                    }
                                 }
-                            }
-                        } catch (_: Exception) {}
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
             }
@@ -455,8 +519,9 @@ object WebDavSyncHelper {
         val username = getUsername(context).trim()
         val password = getPassword(context).trim()
         val folder = getRemoteFolder(context).trim().trim('/')
-        val fileUrl = "${normalizeUrl(rawServerUrl, folder)}$remoteFileName"
+        val fileUrl = buildRemoteFileUrl(rawServerUrl, folder, remoteFileName)
         val auth = Credentials.basic(username, password, java.nio.charset.StandardCharsets.UTF_8)
+        val tempFile = File(context.cacheDir, "dl_${System.currentTimeMillis()}.tmp")
 
         try {
             val req = Request.Builder()
@@ -467,19 +532,31 @@ object WebDavSyncHelper {
                 .build()
 
             client.newCall(req).execute().use { response ->
-                if (response.isSuccessful) {
-                    val body = response.body ?: return@withContext Result.failure(Exception("Empty response body"))
-                    FileOutputStream(destFile).use { fos ->
-                        body.byteStream().use { ins ->
-                            ins.copyTo(fos)
-                        }
-                    }
-                    Result.success(true)
-                } else {
-                    Result.failure(Exception("Download failed HTTP ${response.code}"))
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(Exception("Download failed HTTP ${response.code}"))
                 }
+                val body = response.body ?: return@withContext Result.failure(Exception("Empty response body"))
+                val expectedLen = response.header("Content-Length")?.trim()?.toLongOrNull()
+                var bytesWritten = 0L
+                FileOutputStream(tempFile).use { fos ->
+                    body.byteStream().use { ins ->
+                        bytesWritten = ins.copyTo(fos)
+                    }
+                }
+                if (bytesWritten <= 0L || (expectedLen != null && bytesWritten != expectedLen)) {
+                    tempFile.delete()
+                    return@withContext Result.failure(Exception("Downloaded file is incomplete ($bytesWritten bytes)"))
+                }
+                destFile.parentFile?.mkdirs()
+                if (destFile.exists()) destFile.delete()
+                if (!tempFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    tempFile.delete()
+                }
+                Result.success(true)
             }
         } catch (e: Exception) {
+            tempFile.delete()
             Result.failure(e)
         }
     }

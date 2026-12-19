@@ -360,6 +360,23 @@ fun SettingsScreen(
     var syncFrequency by remember { mutableStateOf(ThemeHelper.getSyncFrequency(context)) }
     var includeSettingsInBackup by remember { mutableStateOf(ThemeHelper.isIncludeSettingsInBackup(context)) }
 
+    val settingsVersion by viewModel.settingsVersion.collectAsState()
+    LaunchedEffect(settingsVersion) {
+        lateCustomerDays = ThemeHelper.getLateCustomerDays(context)
+        pdfIncludeBalance = ThemeHelper.isPdfIncludeBalance(context)
+        pdfIncludeHeaderFooter = ThemeHelper.isPdfIncludeHeaderFooter(context)
+        darkModeSetting = ThemeHelper.getDarkMode(context)
+        isAppLockEnabled = ThemeHelper.isAppLockEnabled(context)
+        isBiometricEnabled = ThemeHelper.isBiometricEnabled(context)
+        webDavEnabled = WebDavSyncHelper.isWebDavEnabled(context)
+        webDavUrl = WebDavSyncHelper.getServerUrl(context)
+        webDavUser = WebDavSyncHelper.getUsername(context)
+        webDavPass = WebDavSyncHelper.getPassword(context)
+        webDavFolder = WebDavSyncHelper.getRemoteFolder(context)
+        syncFrequency = ThemeHelper.getSyncFrequency(context)
+        includeSettingsInBackup = ThemeHelper.isIncludeSettingsInBackup(context)
+    }
+
     // Dialog Visibility States
     var showPdfFormatDialog by remember { mutableStateOf(false) }
     var showCurrencyDialog by remember { mutableStateOf(false) }
@@ -1704,13 +1721,36 @@ fun SettingsScreen(
     val restoreCloud = pendingRestoreCloudItem
 
     if (restoreFile != null || restoreUri != null || restoreCloud != null) {
+        val restoreKey = restoreFile?.absolutePath ?: restoreUri?.toString() ?: restoreCloud?.id ?: ""
         val fileName = when {
             restoreFile != null -> restoreFile.name
             restoreUri != null -> getFileNameFromUri(context, restoreUri)
             restoreCloud != null -> restoreCloud.name
             else -> "Selected Backup File"
         }
-        var selectedMode by remember { mutableStateOf("REPLACE") } // "REPLACE" or "MERGE"
+        var selectedMode by remember(restoreKey) { mutableStateOf("REPLACE") }
+        var restoreSettingsOption by remember(restoreKey) { mutableStateOf(true) }
+        var inspection by remember(restoreKey) { mutableStateOf<com.example.util.BackupInspection?>(null) }
+        var isInspecting by remember(restoreKey) { mutableStateOf(true) }
+
+        LaunchedEffect(restoreKey) {
+            isInspecting = true
+            inspection = when {
+                restoreFile != null -> SqliteBackupHelper.inspectBackupFile(restoreFile)
+                restoreUri != null -> SqliteBackupHelper.inspectBackupUri(context, restoreUri)
+                restoreCloud != null -> {
+                    val f = File(SqliteBackupHelper.getBackupDirectory(context), restoreCloud.id)
+                    SqliteBackupHelper.inspectBackupFile(f)
+                }
+                else -> null
+            }
+            if (inspection?.settingsCount == 0) {
+                restoreSettingsOption = false
+            }
+            isInspecting = false
+        }
+
+        val canProceed = !isInspecting && (inspection?.isValid == true)
 
         AlertDialog(
             onDismissRequest = {
@@ -1741,6 +1781,77 @@ fun SettingsScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Backup Inspection & Verification Preview
+                    if (isInspecting) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(str("Verifying backup integrity...", "جاري التحقق من سلامة النسخة...", "Vérification de l'intégrité...", "Verificando integridad...", "Integrität wird geprüft..."), fontSize = 12.sp)
+                        }
+                    } else if (inspection != null) {
+                        val info = inspection!!
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (info.isValid) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (info.isValid) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                if (!info.isValid) {
+                                    Text(
+                                        text = info.errorMessage ?: "Invalid backup file",
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (info.hasFullSchema) {
+                                            str("✓ Verified Full Backup", "✓ نسخة كاملة تم التحقق منها", "✓ Sauvegarde complète vérifiée", "✓ Copia completa verificada", "✓ Vollständige Sicherung geprüft")
+                                        } else {
+                                            str("⚠ Verified Legacy Backup", "⚠ نسخة قديمة (غير مكتملة الحقول)", "⚠ Ancienne sauvegarde vérifiée", "⚠ Copia antigua verificada", "⚠ Ältere Sicherung geprüft")
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        color = if (info.hasFullSchema) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "${info.personCount} contacts · ${info.folderCount} folders · ${info.debtCount} items · ${info.recurringCount} recurring",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${info.archivedCount} archived · ${info.recycleBinCount} in Recycle Bin · ${info.settingsCount} settings",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    info.warnings.forEach { warn ->
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = "• $warn",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(str("Choose restore mode:", "اختر طريقة الاسترجاع:", "Mode de restauration:", "Modo de restauración:", "Wiederherstellungsmodus:"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(6.dp))
@@ -1759,8 +1870,8 @@ fun SettingsScreen(
                             RadioButton(selected = selectedMode == "REPLACE", onClick = { selectedMode = "REPLACE" })
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text(str("Replace Database (Clean Restore)", "استبدال قاعدة البيانات (استرجاع نظيف)", "Remplacer la base", "Reemplazar base de datos", "Datenbank ersetzen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text(str("Clears current data and restores exact state.", "يمسح البيانات الحالية ويسترجع النسخة فقط.", "Efface les données actuelles.", "Borra datos actuales.", "Löscht aktuelle Daten."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(str("Replace Database (Exact Restore)", "استبدال قاعدة البيانات (استرجاع مطابق)", "Remplacer la base", "Reemplazar base de datos", "Datenbank ersetzen"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(str("Saves a safety snapshot first, then restores exact state.", "يحفظ نسخة أمان تلقائية أولاً ثم يسترجع الحالة بالكامل.", "Sauvegarde de sécurité puis restauration exacte.", "Crea copia de seguridad y restaura exacto.", "Erstellt Sicherheitskopie und stellt exakt wieder her."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1784,39 +1895,69 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    if ((inspection?.settingsCount ?: 0) > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { restoreSettingsOption = !restoreSettingsOption }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = restoreSettingsOption,
+                                onCheckedChange = { restoreSettingsOption = it }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column {
+                                Text(str("Restore App Settings (${inspection?.settingsCount ?: 0})", "استرجاع إعدادات التطبيق (${inspection?.settingsCount ?: 0})", "Restaurer les paramètres", "Restaurar ajustes", "Einstellungen wiederherstellen"), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                Text(str("Includes theme, currency, language, lock, view & sync settings.", "يشمل المظهر، العملة، اللغة، القفل، العرض وإعدادات المزامنة.", "Inclut thème, devise, langue et synchronisation.", "Incluye tema, moneda, idioma y sincronización.", "Enthält Design, Währung, Sprache & Sync."), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
+                    enabled = canProceed,
                     onClick = {
                         val isMerge = selectedMode == "MERGE"
+                        val shouldRestoreSettings = restoreSettingsOption && (inspection?.settingsCount ?: 0) > 0
                         isRestoringNow = true
-                        val onDone: (Result<Boolean>) -> Unit = { res ->
+                        val onDone: (Result<com.example.util.RestoreReport>) -> Unit = { res ->
                             isRestoringNow = false
                             pendingRestoreFile = null
                             pendingRestoreUri = null
                             pendingRestoreCloudItem = null
-                            res.onSuccess {
-                                val msg = if (isMerge) {
-                                    IouStrings.get(appLanguage, "✓ Database merged successfully! New contacts and records added.", "✓ تم دمج قاعدة البيانات بنجاح! تم إضافة السجلات الجديدة.", "✓ Base de données fusionnée avec succès!", "✓ ¡Base de datos fusionada con éxito!", "✓ Datenbank erfolgreich zusammengeführt!")
+                            res.onSuccess { report ->
+                                val base = if (isMerge) {
+                                    "✓ Merged successfully!\n${report.personCount} contacts · ${report.folderCount} folders · ${report.debtCount} items · ${report.recurringCount} recurring"
                                 } else {
-                                    IouStrings.get(appLanguage, "✓ Database restored successfully! All contacts and debts reloaded.", "✓ تم استرجاع قاعدة البيانات بنجاح! تم استعادة جميع جهات الاتصال والمعاملات.", "✓ Base de données restaurée avec succès!", "✓ ¡Copia de seguridad restaurada con éxito!", "✓ Datenbank erfolgreich wiederhergestellt!")
+                                    "✓ Restored successfully!\n${report.personCount} contacts · ${report.folderCount} folders · ${report.debtCount} items · ${report.recurringCount} recurring"
                                 }
+                                val settingsLine = if (report.settingsRestoredCount > 0) {
+                                    "\n${report.settingsRestoredCount} app settings restored."
+                                } else ""
+                                val warningsLine = if (report.warnings.isNotEmpty()) {
+                                    "\n\nNotes:\n" + report.warnings.joinToString("\n") { "• $it" }
+                                } else ""
+                                val msg = base + settingsLine + warningsLine
                                 restoreResultDialogMessage = msg
-                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, if (isMerge) "Merge complete" else "Restore complete", Toast.LENGTH_LONG).show()
                             }.onFailure { err ->
-                                val failMsg = IouStrings.get(appLanguage, "✗ Restore failed: ${err.message ?: "Unknown error"}", "✗ فشل الاسترجاع: ${err.message ?: "خطأ غير معروف"}", "✗ Échec de restauration: ${err.message}", "✗ Error al restaurar: ${err.message}", "✗ Fehler beim Wiederherstellen: ${err.message}")
+                                val failMsg = "✗ Restore failed (live data unchanged):\n${err.message ?: "Unknown error"}"
                                 restoreResultDialogMessage = failMsg
                                 Toast.makeText(context, failMsg, Toast.LENGTH_LONG).show()
                             }
                         }
 
                         if (restoreFile != null) {
-                            viewModel.restoreFromFile(file = restoreFile, merge = isMerge, onComplete = onDone)
+                            viewModel.restoreFromFile(file = restoreFile, merge = isMerge, restoreSettings = shouldRestoreSettings, onComplete = onDone)
                         } else if (restoreUri != null) {
-                            viewModel.restoreFromUri(uri = restoreUri, merge = isMerge, onComplete = onDone)
+                            viewModel.restoreFromUri(uri = restoreUri, merge = isMerge, restoreSettings = shouldRestoreSettings, onComplete = onDone)
                         } else if (restoreCloud != null) {
-                            viewModel.restoreFromGoogleDriveDirect(item = restoreCloud, merge = isMerge, onComplete = onDone)
+                            viewModel.restoreFromGoogleDriveDirect(item = restoreCloud, merge = isMerge, restoreSettings = shouldRestoreSettings, onComplete = onDone)
                         }
                     },
                     shape = buttonCornerShape,

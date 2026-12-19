@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.processRecurringDebts()
-        viewModel.checkAndRunAutoSync()
+        viewModel.checkAndRunAutoSync(isAppLaunch = false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
         }
 
         // Auto-sync according to configured schedule
-        viewModel.checkAndRunAutoSync()
+        viewModel.checkAndRunAutoSync(isAppLaunch = true)
 
         setContent {
             val isLockEnabled = remember { ThemeHelper.isAppLockEnabled(this@MainActivity) }

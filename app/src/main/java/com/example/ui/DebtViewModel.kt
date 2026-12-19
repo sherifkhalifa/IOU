@@ -134,6 +134,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val syncStatus = GoogleDriveSyncHelper.getSyncStatus(application).let { MutableStateFlow(it) }
     val isSyncing = MutableStateFlow(false)
     val isSyncOver24Hours = MutableStateFlow(ThemeHelper.isSyncOver24Hours(application))
+    val settingsVersion = MutableStateFlow(0)
 
     // Default Start Tab & Undo / Redo
     val defaultStartTab = MutableStateFlow(ThemeHelper.getDefaultStartTab(application))
@@ -2205,51 +2206,97 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reloadAllSettingsFromPrefs() {
+        val app = getApplication<Application>()
+        currency.value = CurrencyHelper.getSelectedCurrency(app)
+        themeOption.value = ThemeHelper.getSelectedThemeColor(app)
+        darkMode.value = ThemeHelper.getDarkMode(app)
+        defaultDebtType.value = ThemeHelper.getDefaultDebtType(app)
+        showBalanceSummary.value = ThemeHelper.getShowBalanceSummary(app)
+        swipeActionsEnabled.value = ThemeHelper.isSwipeActionsEnabled(app)
+        folderPosition.value = ThemeHelper.getFolderPosition(app)
+        viewMode.value = ThemeHelper.getViewMode(app)
+        appLanguage.value = ThemeHelper.getAppLanguage(app)
+        dateFormat.value = ThemeHelper.getDateFormat(app)
+        defaultStartTab.value = ThemeHelper.getDefaultStartTab(app)
+        sortOption.value = runCatching { SortOption.valueOf(ThemeHelper.getSortOption(app)) }.getOrDefault(SortOption.DATE_DESC)
+        contactSortOption.value = runCatching { SortOption.valueOf(ThemeHelper.getContactSortOption(app)) }.getOrDefault(SortOption.DATE_DESC)
+        currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(app)
+        maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(app)
+        lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
+        lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
+        lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(app)
+        relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(app)
+        syncStatus.value = GoogleDriveSyncHelper.getSyncStatus(app)
+        isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(app)
+        settingsVersion.value += 1
+    }
+
     private var isAutoSyncRunning = false
     private var lastAutoSyncFailureAt = 0L
+    private var hasRunAppOpenSync = false
 
-    fun checkAndRunAutoSync() {
+    fun checkAndRunAutoSync(isAppLaunch: Boolean = false) {
         if (isAutoSyncRunning) return
         viewModelScope.launch {
             isAutoSyncRunning = true
             try {
+                val app = getApplication<Application>()
+                val freq = ThemeHelper.getSyncFrequency(app)
+                if (freq == "MANUAL") {
+                    isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(app)
+                    return@launch
+                }
+
                 val now = System.currentTimeMillis()
-                val twentyFourHoursMillis = 24L * 3600 * 1000L
+                val intervalMillis = ThemeHelper.getSyncIntervalMillis(app)
                 val failureCooldownMillis = 15L * 60 * 1000L
-                val isWebDav = WebDavSyncHelper.isWebDavEnabled(getApplication())
+                val isWebDav = WebDavSyncHelper.isWebDavEnabled(app)
+                val triggerOnAppOpen = (freq == "APP_OPEN" || freq == "DAILY_AND_APP_OPEN") &&
+                    (isAppLaunch || !hasRunAppOpenSync)
 
-                val lastLocal = ThemeHelper.getLastLocalBackupTime(getApplication())
-                val needsLocal = (lastLocal <= 0L) || ((now - lastLocal) >= twentyFourHoursMillis)
+                val lastLocal = ThemeHelper.getLastLocalBackupTime(app)
+                val localDueByTime = (lastLocal <= 0L) || ((now - lastLocal) >= intervalMillis)
+                val needsLocal = when (freq) {
+                    "APP_OPEN" -> triggerOnAppOpen
+                    "DAILY_AND_APP_OPEN" -> triggerOnAppOpen || localDueByTime
+                    else -> localDueByTime
+                }
 
-                val lastWebDav = if (isWebDav) WebDavSyncHelper.getLastSyncTime(getApplication()) else 0L
-                val needsWebDav = isWebDav &&
-                    ((lastWebDav <= 0L) || ((now - lastWebDav) >= twentyFourHoursMillis)) &&
-                    ((lastAutoSyncFailureAt <= 0L) || ((now - lastAutoSyncFailureAt) >= failureCooldownMillis))
+                val lastWebDav = if (isWebDav) WebDavSyncHelper.getLastSyncTime(app) else 0L
+                val webDavDueByTime = (lastWebDav <= 0L) || ((now - lastWebDav) >= intervalMillis)
+                val cooldownElapsed = (lastAutoSyncFailureAt <= 0L) || ((now - lastAutoSyncFailureAt) >= failureCooldownMillis)
+                val needsWebDav = isWebDav && cooldownElapsed && when (freq) {
+                    "APP_OPEN" -> triggerOnAppOpen
+                    "DAILY_AND_APP_OPEN" -> triggerOnAppOpen || webDavDueByTime
+                    else -> webDavDueByTime
+                }
 
                 if (needsLocal || needsWebDav) {
+                    hasRunAppOpenSync = true
                     var backupFile: File? = null
                     try {
-                        backupFile = SqliteBackupHelper.createBackup(getApplication())
+                        backupFile = SqliteBackupHelper.createBackup(app)
                         refreshBackups()
-                        lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
+                        lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
                     } catch (e: Exception) {
                         lastAutoSyncFailureAt = now
                         snackbarMessage.value = "Auto-backup error: ${e.message}"
                     }
 
                     if (needsWebDav && backupFile != null) {
-                        val result = WebDavSyncHelper.uploadBackup(getApplication(), backupFile)
+                        val result = WebDavSyncHelper.uploadBackup(app, backupFile)
                         result.onSuccess {
                             lastAutoSyncFailureAt = 0L
-                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
                         }.onFailure { err ->
                             lastAutoSyncFailureAt = now
-                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
                             snackbarMessage.value = "WebDAV auto-sync failed: ${err.message}"
                         }
                     }
                 }
-                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(app)
             } finally {
                 isAutoSyncRunning = false
             }
@@ -2260,22 +2307,23 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isSyncing.value = true
             try {
-                // 1. Create fresh local backup
+                // 1. Create fresh verified local backup
                 val file = SqliteBackupHelper.createBackup(getApplication())
                 refreshBackups()
                 lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
 
-                // 2. If WebDAV cloud sync is configured, upload to cloud
+                // 2. If WebDAV cloud sync is configured, upload and verify on server
                 if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
                     val result = WebDavSyncHelper.uploadBackup(getApplication(), file)
-                    result.onSuccess { msg ->
+                    result.onSuccess {
+                        lastAutoSyncFailureAt = 0L
                         lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
-                        snackbarMessage.value = "Local backup saved & Cloud synced!"
+                        snackbarMessage.value = "Local backup saved & Cloud verified!"
                     }.onFailure { err ->
                         snackbarMessage.value = "Local backup created. Cloud error: ${err.message}"
                     }
                 } else {
-                    snackbarMessage.value = "Local backup created in Documents/IOU_Backups"
+                    snackbarMessage.value = "Verified local backup created in Documents/IOU_Backups"
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Backup error: ${e.message}"
@@ -2308,43 +2356,58 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun exportToUri(uri: Uri) {
         viewModelScope.launch {
             try {
-                val dbFile = getApplication<Application>().getDatabasePath(AppDatabase.DB_NAME)
-                val resolver = getApplication<Application>().contentResolver
-                resolver.openOutputStream(uri)?.use { out ->
-                    dbFile.inputStream().use { input ->
-                        input.copyTo(out)
-                    }
+                val res = SqliteBackupHelper.createBackupToUri(getApplication(), uri)
+                res.onSuccess { info ->
+                    GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
+                    refreshBackups()
+                    snackbarMessage.value = "Exported verified backup (${info.personCount} contacts, ${info.folderCount} folders, ${info.debtCount} items)"
+                }.onFailure { err ->
+                    snackbarMessage.value = "Error saving backup: ${err.message}"
                 }
-                GoogleDriveSyncHelper.recordSyncCompleted(getApplication())
-                refreshBackups()
-                snackbarMessage.value = "Saved backup file successfully"
             } catch (e: Exception) {
                 snackbarMessage.value = "Error saving backup: ${e.message}"
             }
         }
     }
 
+    private suspend fun finalizeSuccessfulRestore(merge: Boolean, report: com.example.util.RestoreReport) {
+        // Check if currently open folder still exists after restore
+        val activeFolder = currentFolderId.value
+        if (activeFolder != null) {
+            val folderStillExists = database.folderDao().getFolderById(activeFolder)?.let { !it.isDeleted } ?: false
+            if (!folderStillExists) {
+                currentFolderId.value = null
+            }
+        }
+        reloadAllSettingsFromPrefs()
+        repository.processDueRecurringDebts()
+        refreshBackups()
+        val action = if (merge) "Merged" else "Restored"
+        val settingsText = if (report.settingsRestoredCount > 0) ", ${report.settingsRestoredCount} settings" else ""
+        snackbarMessage.value = "$action: ${report.personCount} contacts, ${report.folderCount} folders, ${report.debtCount} items$settingsText"
+    }
+
     fun restoreFromFile(
         file: File,
         merge: Boolean = false,
-        onComplete: ((Result<Boolean>) -> Unit)? = null
+        restoreSettings: Boolean = true,
+        onComplete: ((Result<com.example.util.RestoreReport>) -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
-                val success = SqliteBackupHelper.restoreFromSqliteFile(
+                val report = SqliteBackupHelper.restoreFromSqliteFileDetailed(
                     context = getApplication(),
                     sqliteFile = file,
-                    merge = merge
+                    merge = merge,
+                    restoreSettings = restoreSettings
                 )
-                if (success) {
-                    repository.processDueRecurringDebts()
-                    refreshBackups()
-                    val msg = if (merge) "Merged database successfully" else "Restored database successfully"
-                    snackbarMessage.value = msg
-                    onComplete?.invoke(Result.success(true))
+                if (report.success) {
+                    finalizeSuccessfulRestore(merge, report)
+                    onComplete?.invoke(Result.success(report))
                 } else {
-                    snackbarMessage.value = "Failed to restore backup"
-                    onComplete?.invoke(Result.failure(Exception("Failed to restore backup")))
+                    val msg = report.errorMessage ?: "Failed to restore backup"
+                    snackbarMessage.value = msg
+                    onComplete?.invoke(Result.failure(Exception(msg)))
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Error restoring backup: ${e.message}"
@@ -2356,24 +2419,24 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromUri(
         uri: Uri,
         merge: Boolean = false,
-        onComplete: ((Result<Boolean>) -> Unit)? = null
+        restoreSettings: Boolean = true,
+        onComplete: ((Result<com.example.util.RestoreReport>) -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
-                val success = SqliteBackupHelper.restoreFromUri(
+                val report = SqliteBackupHelper.restoreFromAnyUriDetailed(
                     context = getApplication(),
                     uri = uri,
-                    merge = merge
+                    merge = merge,
+                    restoreSettings = restoreSettings
                 )
-                if (success) {
-                    repository.processDueRecurringDebts()
-                    refreshBackups()
-                    val msg = if (merge) "Merged database successfully" else "Restored database successfully"
-                    snackbarMessage.value = msg
-                    onComplete?.invoke(Result.success(true))
+                if (report.success) {
+                    finalizeSuccessfulRestore(merge, report)
+                    onComplete?.invoke(Result.success(report))
                 } else {
-                    snackbarMessage.value = "Failed to restore backup"
-                    onComplete?.invoke(Result.failure(Exception("Failed to restore backup")))
+                    val msg = report.errorMessage ?: "Failed to restore backup"
+                    snackbarMessage.value = msg
+                    onComplete?.invoke(Result.failure(Exception(msg)))
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Error restoring from file: ${e.message}"
@@ -2393,7 +2456,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
                 isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
                 refreshBackups()
-                snackbarMessage.value = "Backup created: ${file.name}"
+                snackbarMessage.value = "Verified backup created: ${file.name}"
                 onComplete?.invoke(Result.success(file))
             } catch (e: Exception) {
                 snackbarMessage.value = "Backup error: ${e.message}"
@@ -2405,26 +2468,26 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     fun restoreFromGoogleDriveDirect(
         item: CloudBackupItem,
         merge: Boolean = false,
-        onComplete: ((Result<Boolean>) -> Unit)? = null
+        restoreSettings: Boolean = true,
+        onComplete: ((Result<com.example.util.RestoreReport>) -> Unit)? = null
     ) {
         viewModelScope.launch {
             try {
                 val backupFile = File(SqliteBackupHelper.getBackupDirectory(getApplication()), item.id)
                 if (backupFile.exists()) {
-                    val success = SqliteBackupHelper.restoreFromSqliteFile(
+                    val report = SqliteBackupHelper.restoreFromSqliteFileDetailed(
                         context = getApplication(),
                         sqliteFile = backupFile,
-                        merge = merge
+                        merge = merge,
+                        restoreSettings = restoreSettings
                     )
-                    if (success) {
-                        repository.processDueRecurringDebts()
-                        refreshBackups()
-                        val msg = if (merge) "Merged cloud backup successfully" else "Restored cloud backup successfully"
-                        snackbarMessage.value = msg
-                        onComplete?.invoke(Result.success(true))
+                    if (report.success) {
+                        finalizeSuccessfulRestore(merge, report)
+                        onComplete?.invoke(Result.success(report))
                     } else {
-                        snackbarMessage.value = "Failed to restore backup"
-                        onComplete?.invoke(Result.failure(Exception("Failed to restore backup")))
+                        val msg = report.errorMessage ?: "Failed to restore backup"
+                        snackbarMessage.value = msg
+                        onComplete?.invoke(Result.failure(Exception(msg)))
                     }
                 } else {
                     snackbarMessage.value = "Backup file not found"
