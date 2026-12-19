@@ -1,0 +1,99 @@
+name: Delete Old Releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which releases to delete'
+        required: true
+        type: choice
+        default: 'keep_latest'
+        options:
+          - keep_latest
+          - delete_all
+      delete_tags:
+        description: 'Also delete matching git tags'
+        required: true
+        type: boolean
+        default: true
+      dry_run:
+        description: 'Preview only (uncheck to actually delete)'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    name: Cleanup Releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete selected releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          MODE: ${{ inputs.mode }}
+          DELETE_TAGS: ${{ inputs.delete_tags }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          RELEASES_JSON=$(gh release list --repo "$REPO" --limit 1000 --json tagName,isLatest,createdAt)
+          TOTAL=$(printf '%s' "$RELEASES_JSON" | jq 'length')
+
+          if [ "$TOTAL" -eq 0 ]; then
+            echo "No releases found in $REPO."
+            exit 0
+          fi
+
+          if [ "$MODE" = "keep_latest" ]; then
+            KEEP_TAG=$(printf '%s' "$RELEASES_JSON" | jq -r '
+              (map(select(.isLatest == true)) | .[0].tagName)
+              // (sort_by(.createdAt) | last | .tagName)
+            ')
+            echo "Keeping latest release: $KEEP_TAG"
+            TAGS_TO_DELETE=$(printf '%s' "$RELEASES_JSON" | jq -r --arg keep "$KEEP_TAG" '
+              .[] | select(.tagName != $keep) | .tagName
+            ')
+          elif [ "$MODE" = "delete_all" ]; then
+            echo "Mode is delete_all: no release will be kept."
+            TAGS_TO_DELETE=$(printf '%s' "$RELEASES_JSON" | jq -r '.[].tagName')
+          else
+            echo "Invalid mode: $MODE"
+            exit 1
+          fi
+
+          if [ -z "$TAGS_TO_DELETE" ]; then
+            echo "Nothing to delete."
+            exit 0
+          fi
+
+          COUNT=$(printf '%s\n' "$TAGS_TO_DELETE" | wc -l | tr -d ' ')
+          echo "Found $COUNT release(s) to delete:"
+          printf '%s\n' "$TAGS_TO_DELETE"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            echo ""
+            echo "DRY RUN ONLY — nothing was deleted."
+            echo "Run again with 'Preview only' unchecked to delete these releases."
+            exit 0
+          fi
+
+          CLEANUP_FLAG=""
+          if [ "$DELETE_TAGS" = "true" ]; then
+            CLEANUP_FLAG="--cleanup-tag"
+          fi
+
+          while IFS= read -r TAG; do
+            [ -z "$TAG" ] && continue
+            echo "Deleting release: $TAG"
+            if [ -n "$CLEANUP_FLAG" ]; then
+              gh release delete "$TAG" --repo "$REPO" --yes --cleanup-tag
+            else
+              gh release delete "$TAG" --repo "$REPO" --yes
+            fi
+          done <<< "$TAGS_TO_DELETE"
+
+          echo "Done! Deleted $COUNT release(s)."
