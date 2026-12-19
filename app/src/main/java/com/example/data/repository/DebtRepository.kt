@@ -747,19 +747,66 @@ class DebtRepository(
             )
         }
 
-        debtPaybackDao.update(normalizedItem)
-        if (seriesId != null) {
-            if (item.isRecurring) {
-                if (scheduleChanged) {
-                    debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
+        db.withTransaction {
+            debtPaybackDao.update(normalizedItem)
+            if (seriesId != null) {
+                if (item.isRecurring) {
+                    // When turning recurring ON (e.g. editing a middle row of an unlinked or previously
+                    // flattened weekly series), adopt already-existing matching entries on later scheduled
+                    // dates into this series so processDueRecurringDebts() promotes the latest one instead
+                    // of generating a duplicate beside it.
+                    if (existing == null || !existing.isRecurring || scheduleChanged) {
+                        val allForPerson = debtPaybackDao.getItemsForPerson(item.personId)
+                        val maxCandidateMillis = maxOf(
+                            System.currentTimeMillis(),
+                            allForPerson.maxOfOrNull { it.date } ?: System.currentTimeMillis()
+                        )
+                        val expectedFutureDays = RecurrenceScheduler.computeScheduledDayKeysAfterAnchor(
+                            anchorMillis = item.date,
+                            interval = item.recurrenceInterval,
+                            endType = item.recurrenceEndType,
+                            endDateMillis = item.recurrenceEndDate,
+                            maxCount = item.recurrenceMaxCount,
+                            upToMillis = maxCandidateMillis,
+                            timeZone = tz
+                        )
+                        if (expectedFutureDays.isNotEmpty()) {
+                            val adoptedDays = HashSet<Long>()
+                            val effectiveCurrency = item.currencyCode?.trim().orEmpty()
+                            val candidates = allForPerson
+                                .filter { other ->
+                                    other.id != item.id &&
+                                        !other.isDeleted &&
+                                        !other.isRecurring &&
+                                        other.isDebt == item.isDebt &&
+                                        abs(other.amount - item.amount) < 0.0001 &&
+                                        other.currencyCode?.trim().orEmpty().equals(effectiveCurrency, ignoreCase = true) &&
+                                        (other.recurrenceSeriesId == null ||
+                                            other.recurrenceSeriesId == seriesId ||
+                                            (existing?.recurrenceSeriesId != null && other.recurrenceSeriesId == existing.recurrenceSeriesId))
+                                }
+                                .sortedWith(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
+
+                            for (candidate in candidates) {
+                                val candidateDay = RecurrenceScheduler.toDayKey(candidate.date, tz)
+                                if (candidateDay in expectedFutureDays && adoptedDays.add(candidateDay)) {
+                                    debtPaybackDao.stampSeriesIdentity(candidate.id, seriesId, candidateDay)
+                                }
+                            }
+                        }
+                    }
+
+                    if (scheduleChanged) {
+                        debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
+                    }
+                    if (existing == null || startingNewSeriesFromOldMember || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
+                        debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
+                    }
+                } else if (existing?.isRecurring == true) {
+                    // User explicitly turned OFF Recurring on the active head row
+                    debtPaybackDao.clearSeriesRecurringFlag(seriesId)
+                    debtPaybackDao.setSeriesRecurrenceActive(seriesId, false)
                 }
-                if (existing == null || startingNewSeriesFromOldMember || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
-                    debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
-                }
-            } else if (existing?.isRecurring == true) {
-                // User explicitly turned OFF Recurring on the active head row
-                debtPaybackDao.clearSeriesRecurringFlag(seriesId)
-                debtPaybackDao.setSeriesRecurrenceActive(seriesId, false)
             }
         }
         if (item.isRecurring && item.isRecurrenceActive) {

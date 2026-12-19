@@ -126,11 +126,16 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val cloudBackups = MutableStateFlow<List<CloudBackupItem>>(GoogleDriveSyncHelper.getCloudBackups(application))
     val lastDriveSyncTime = MutableStateFlow(GoogleDriveSyncHelper.getLastSyncTimeString(application))
     val lastWebDavSyncTime = MutableStateFlow(WebDavSyncHelper.getLastSyncTimeString(application))
+    val lastWebDavSyncStatus = MutableStateFlow(WebDavSyncHelper.getLastSyncStatus(application))
     val lastLocalBackupTime = MutableStateFlow(ThemeHelper.getLastLocalBackupTimeString(application))
     val appLanguage = MutableStateFlow(ThemeHelper.getAppLanguage(application))
     val dateFormat = MutableStateFlow(ThemeHelper.getDateFormat(application))
     val currentBackupFolderDisplay = MutableStateFlow(SqliteBackupHelper.getDisplayFolderPath(application))
     val maxRetainedBackups = MutableStateFlow(ThemeHelper.getMaxRetainedBackups(application))
+    val backupRecycleBinDays = MutableStateFlow(ThemeHelper.getBackupRecycleBinDays(application))
+    val recycledLocalBackups = MutableStateFlow<List<com.example.util.RecycledBackupInfo>>(emptyList())
+    val recycledRemoteBackups = MutableStateFlow<List<com.example.util.RecycledBackupInfo>>(emptyList())
+    val isLoadingRecycledRemote = MutableStateFlow(false)
     val relativeSyncDuration = MutableStateFlow(GoogleDriveSyncHelper.getRelativeSyncDuration(application))
     val syncStatus = GoogleDriveSyncHelper.getSyncStatus(application).let { MutableStateFlow(it) }
     val isSyncing = MutableStateFlow(false)
@@ -2138,23 +2143,116 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     // --- Local & WebDAV Cloud Backups ---
     fun refreshBackups() {
         viewModelScope.launch {
-            localBackups.value = SqliteBackupHelper.getLocalBackups(getApplication())
-            lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
-            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
-            isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
-            currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(getApplication())
-            maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(getApplication())
-            cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(getApplication())
-            lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(getApplication())
-            relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(getApplication())
-            syncStatus.value = GoogleDriveSyncHelper.getSyncStatus(getApplication())
+            val app = getApplication<Application>()
+            localBackups.value = SqliteBackupHelper.getLocalBackups(app)
+            recycledLocalBackups.value = SqliteBackupHelper.getRecycledLocalBackups(app)
+            lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
+            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
+            lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
+            isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(app)
+            currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(app)
+            maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(app)
+            backupRecycleBinDays.value = ThemeHelper.getBackupRecycleBinDays(app)
+            cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(app)
+            lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(app)
+            relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(app)
+            syncStatus.value = GoogleDriveSyncHelper.getSyncStatus(app)
         }
     }
 
-    fun setBackupFolder(path: String?) {
-        ThemeHelper.setCustomBackupFolderPath(getApplication(), path)
-        currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(getApplication())
-        refreshBackups()
+    fun refreshRecycledBackups(includeRemote: Boolean = true) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            recycledLocalBackups.value = SqliteBackupHelper.getRecycledLocalBackups(app)
+            if (includeRemote && WebDavSyncHelper.isWebDavEnabled(app)) {
+                isLoadingRecycledRemote.value = true
+                try {
+                    val res = WebDavSyncHelper.listRecycledRemoteBackups(app)
+                    res.onSuccess { list ->
+                        recycledRemoteBackups.value = list
+                    }.onFailure { err ->
+                        snackbarMessage.value = "WebDAV recycle bin error: ${err.message}"
+                    }
+                } finally {
+                    isLoadingRecycledRemote.value = false
+                }
+            } else if (!WebDavSyncHelper.isWebDavEnabled(app)) {
+                recycledRemoteBackups.value = emptyList()
+            }
+        }
+    }
+
+    fun restoreRecycledLocalBackup(info: com.example.util.RecycledBackupInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = SqliteBackupHelper.restoreRecycledLocalBackup(getApplication(), info)
+            refreshBackups()
+            snackbarMessage.value = if (ok) "Restored ${info.originalName} to backups" else "Could not restore ${info.originalName}"
+        }
+    }
+
+    fun deleteRecycledLocalBackup(info: com.example.util.RecycledBackupInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = SqliteBackupHelper.deleteRecycledLocalBackupPermanently(getApplication(), info)
+            refreshBackups()
+            snackbarMessage.value = if (ok) "Permanently deleted ${info.originalName}" else "Could not delete ${info.originalName}"
+        }
+    }
+
+    fun emptyLocalBackupRecycleBin() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = SqliteBackupHelper.emptyLocalBackupRecycleBin(getApplication())
+            refreshBackups()
+            snackbarMessage.value = "Emptied $count local recycled backup(s)"
+        }
+    }
+
+    fun restoreRecycledRemoteBackup(info: com.example.util.RecycledBackupInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = WebDavSyncHelper.restoreRecycledRemoteBackup(getApplication(), info)
+            res.onSuccess { msg ->
+                snackbarMessage.value = msg
+            }.onFailure { err ->
+                snackbarMessage.value = "WebDAV restore error: ${err.message}"
+            }
+            refreshRecycledBackups(includeRemote = true)
+        }
+    }
+
+    fun deleteRecycledRemoteBackup(info: com.example.util.RecycledBackupInfo) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = WebDavSyncHelper.deleteRecycledRemoteBackupPermanently(getApplication(), info)
+            res.onSuccess {
+                snackbarMessage.value = "Deleted ${info.originalName} from WebDAV recycle bin"
+            }.onFailure { err ->
+                snackbarMessage.value = "WebDAV delete error: ${err.message}"
+            }
+            refreshRecycledBackups(includeRemote = true)
+        }
+    }
+
+    fun emptyRemoteBackupRecycleBin() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = WebDavSyncHelper.emptyRemoteBackupRecycleBin(getApplication())
+            res.onSuccess { count ->
+                snackbarMessage.value = "Emptied $count WebDAV recycled backup(s)"
+            }.onFailure { err ->
+                snackbarMessage.value = "WebDAV error: ${err.message}"
+            }
+            refreshRecycledBackups(includeRemote = true)
+        }
+    }
+
+    fun setBackupFolder(path: String?, deleteOldBackups: Boolean = false, oldFolderPath: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            if (deleteOldBackups && !oldFolderPath.isNullOrBlank() && oldFolderPath != path) {
+                val removed = SqliteBackupHelper.deleteAppBackupsInFolder(app, oldFolderPath)
+                snackbarMessage.value = "Switched folder & deleted $removed old backup(s)"
+            }
+            ThemeHelper.setCustomBackupFolderPath(app, path)
+            currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(app)
+            refreshBackups()
+        }
     }
 
     fun setMaxRetainedBackups(count: Int) {
@@ -2169,16 +2267,29 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setBackupRecycleBinDays(days: Int) {
+        val safeDays = days.coerceAtLeast(1)
+        ThemeHelper.setBackupRecycleBinDays(getApplication(), safeDays)
+        backupRecycleBinDays.value = safeDays
+        viewModelScope.launch(Dispatchers.IO) {
+            SqliteBackupHelper.pruneOldBackups(getApplication())
+            if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            }
+            refreshBackups()
+        }
+    }
+
     fun pruneOldBackupsManually() {
         viewModelScope.launch(Dispatchers.IO) {
-            val localDeleted = SqliteBackupHelper.pruneOldBackups(getApplication())
-            val remoteDeleted = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+            val localAffected = SqliteBackupHelper.pruneOldBackups(getApplication())
+            val remoteAffected = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
                 WebDavSyncHelper.pruneRemoteBackups(getApplication())
             } else 0
             refreshBackups()
-            val total = localDeleted + remoteDeleted
+            val total = localAffected + remoteAffected
             snackbarMessage.value = if (total > 0) {
-                "Cleaned $total extra backup(s)"
+                "Updated $total backup(s) (moved excess to Backup Recycle Bin)"
             } else {
                 "Backups are already within the limit"
             }
@@ -2187,21 +2298,27 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncWebDavNow(onResult: ((Result<String>) -> Unit)? = null) {
         viewModelScope.launch {
-            val serverUrl = WebDavSyncHelper.getServerUrl(getApplication())
+            val app = getApplication<Application>()
+            val serverUrl = WebDavSyncHelper.getServerUrl(app)
             if (serverUrl.isBlank()) {
-                snackbarMessage.value = "WebDAV server URL is missing"
-                onResult?.invoke(Result.failure(IllegalArgumentException("Server URL is missing")))
+                val msg = "WebDAV server URL is missing"
+                WebDavSyncHelper.setLastSyncStatus(app, "Error: $msg")
+                lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
+                snackbarMessage.value = msg
+                onResult?.invoke(Result.failure(IllegalArgumentException(msg)))
                 return@launch
             }
-            WebDavSyncHelper.setWebDavEnabled(getApplication(), true)
+            WebDavSyncHelper.setWebDavEnabled(app, true)
             isSyncing.value = true
             try {
-                val file = SqliteBackupHelper.createBackup(getApplication())
+                val file = SqliteBackupHelper.createBackup(app)
                 refreshBackups()
-                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
-                val result = WebDavSyncHelper.uploadBackup(getApplication(), file)
+                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
+                val result = WebDavSyncHelper.uploadBackup(app, file)
+                lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
+                lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
                 result.onSuccess { msg ->
-                    lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                    lastAutoSyncFailureAt = 0L
                     snackbarMessage.value = "WebDAV: $msg"
                     onResult?.invoke(result)
                 }.onFailure { err ->
@@ -2209,11 +2326,30 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     onResult?.invoke(result)
                 }
             } catch (e: Exception) {
+                WebDavSyncHelper.setLastSyncStatus(app, "Error: ${e.message}")
+                lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
                 snackbarMessage.value = "WebDAV error: ${e.message}"
                 onResult?.invoke(Result.failure(e))
             } finally {
                 isSyncing.value = false
-                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(app)
+            }
+        }
+    }
+
+    fun exportDebtRecordToUri(uri: Uri, onComplete: ((Result<com.example.util.BackupInspection>) -> Unit)? = null) {
+        viewModelScope.launch {
+            try {
+                val res = SqliteBackupHelper.createDebtRecordBackupToUri(getApplication(), uri)
+                res.onSuccess { info ->
+                    snackbarMessage.value = "Exported DebtRecord backup (${info.personCount} contacts, ${info.debtCount} items)"
+                }.onFailure { err ->
+                    snackbarMessage.value = "DebtRecord export failed: ${err.message}"
+                }
+                onComplete?.invoke(res)
+            } catch (e: Exception) {
+                snackbarMessage.value = "DebtRecord export failed: ${e.message}"
+                onComplete?.invoke(Result.failure(e))
             }
         }
     }
@@ -2235,8 +2371,10 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         contactSortOption.value = runCatching { SortOption.valueOf(ThemeHelper.getContactSortOption(app)) }.getOrDefault(SortOption.DATE_DESC)
         currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(app)
         maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(app)
+        backupRecycleBinDays.value = ThemeHelper.getBackupRecycleBinDays(app)
         lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
         lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
+        lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
         lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(app)
         relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(app)
         syncStatus.value = GoogleDriveSyncHelper.getSyncStatus(app)
@@ -2298,12 +2436,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
                     if (needsWebDav && backupFile != null) {
                         val result = WebDavSyncHelper.uploadBackup(app, backupFile)
+                        lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
+                        lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
                         result.onSuccess {
                             lastAutoSyncFailureAt = 0L
-                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
                         }.onFailure { err ->
                             lastAutoSyncFailureAt = now
-                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
                             snackbarMessage.value = "WebDAV auto-sync failed: ${err.message}"
                         }
                     }
@@ -2319,23 +2457,25 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isSyncing.value = true
             try {
+                val app = getApplication<Application>()
                 // 1. Create fresh verified local backup
-                val file = SqliteBackupHelper.createBackup(getApplication())
+                val file = SqliteBackupHelper.createBackup(app)
                 refreshBackups()
-                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
+                lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
 
                 // 2. If WebDAV cloud sync is configured, upload and verify on server
-                if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
-                    val result = WebDavSyncHelper.uploadBackup(getApplication(), file)
+                if (WebDavSyncHelper.isWebDavEnabled(app)) {
+                    val result = WebDavSyncHelper.uploadBackup(app, file)
+                    lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
+                    lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)
                     result.onSuccess {
                         lastAutoSyncFailureAt = 0L
-                        lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
                         snackbarMessage.value = "Local backup saved & Cloud verified!"
                     }.onFailure { err ->
                         snackbarMessage.value = "Local backup created. Cloud error: ${err.message}"
                     }
                 } else {
-                    snackbarMessage.value = "Verified local backup created in Documents/IOU_Backups"
+                    snackbarMessage.value = "Verified local backup created in ${SqliteBackupHelper.getDisplayFolderPath(app)}"
                 }
             } catch (e: Exception) {
                 snackbarMessage.value = "Backup error: ${e.message}"

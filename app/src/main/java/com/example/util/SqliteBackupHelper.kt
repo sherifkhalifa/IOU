@@ -59,15 +59,66 @@ data class RestoreReport(
     val errorMessage: String? = null
 )
 
+data class RecycledBackupInfo(
+    val originalName: String,
+    val recycledName: String,
+    val recycledAtMillis: Long,
+    val sizeBytes: Long,
+    val isRemote: Boolean = false,
+    val localFile: File? = null,
+    val remoteUrl: String? = null
+) {
+    val sizeText: String
+        get() = SqliteBackupHelper.formatFileSize(sizeBytes)
+}
+
 object SqliteBackupHelper {
     private const val BACKUP_FORMAT_VERSION = 4
-    private const val BACKUP_FILE_PREFIX = "iou_backup_"
+    const val BACKUP_FILE_PREFIX = "iou_backup_"
+    const val DEBTRECORD_FILE_PREFIX = "DebtRecord_DB_"
+    const val LOCAL_RECYCLE_BIN_DIR = ".recycle_bin"
+    const val RECYCLED_PREFIX = "recycled_"
     private const val SAFETY_BACKUP_DIR = "restore_safety"
     private const val SAFETY_BACKUP_NAME = "pre_restore_latest.sqlite"
     private val SQLITE_MAGIC_BYTES = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+    private val RECYCLED_NAME_REGEX = Regex("^recycled_(\\d+)_(.+)$")
 
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
+    private val debtRecordDateFormat = SimpleDateFormat("yyyy-MM-dd_HH_mm_ss", Locale.US)
     private val displayDateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault())
+
+    fun buildRecycledFileName(originalName: String, recycledAtMillis: Long = System.currentTimeMillis()): String {
+        val already = parseRecycledFileName(originalName)
+        val cleanOriginal = already?.second ?: originalName
+        return "${RECYCLED_PREFIX}${recycledAtMillis}_$cleanOriginal"
+    }
+
+    fun parseRecycledFileName(name: String): Pair<Long, String>? {
+        val match = RECYCLED_NAME_REGEX.matchEntire(name) ?: return null
+        val ts = match.groupValues[1].toLongOrNull() ?: return null
+        val original = match.groupValues[2]
+        return ts to original
+    }
+
+    fun getDebtRecordExportWarningList(hasMultipleCurrencies: Boolean): List<String> {
+        val items = mutableListOf(
+            "Folders & subfolders (both contact folders and per-contact debt folders)",
+            "Pinned to top & pinned to bottom flags (contacts, folders, and debts)",
+            "Favorites list flags",
+            "Recurring debt schedules, series history, and active/paused status (saved as regular single entries)",
+            "Archived status (archived contacts and folders are omitted or treated as normal if included)",
+            "Recycle Bin / soft-deleted items (permanently excluded from DebtRecord export)",
+            "Exact millisecond timestamps (converted to whole Unix seconds)",
+            "Contact creation date (created_at)",
+            "All app settings (theme, colors, dark mode, language, currency, date format, lock/PIN, view mode, sort order, backup folder, recycle bin retention, WebDAV & cloud settings)"
+        )
+        if (hasMultipleCurrencies) {
+            items.add(0, "Multiple currencies (DebtRecord supports only one currency — currency codes per debt are stripped, raw amounts are kept)")
+        } else {
+            items.add("Per-debt currency codes (DebtRecord uses a single currency)")
+        }
+        return items
+    }
 
     fun formatFileSize(bytes: Long): String {
         return when {
@@ -643,10 +694,142 @@ object SqliteBackupHelper {
         }
     }
 
+    fun suggestDebtRecordBackupFileName(): String {
+        val ts = System.currentTimeMillis()
+        return "${DEBTRECORD_FILE_PREFIX}${debtRecordDateFormat.format(Date(ts))}.sqlite"
+    }
+
+    suspend fun hasMultipleCurrencies(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val db = AppDatabase.getInstance(context)
+        val defaultCode = CurrencyHelper.getSelectedCurrency(context).code.uppercase(Locale.ROOT)
+        val codes = db.debtPaybackDao().getAllItemsIncludingDeleted()
+            .filter { !it.isDeleted }
+            .map { (it.currencyCode?.trim()?.takeIf { c -> c.isNotEmpty() } ?: defaultCode).uppercase(Locale.ROOT) }
+            .toSet()
+        codes.size > 1
+    }
+
+    /**
+     * Exports a standalone DebtRecord-compatible SQLite file matching the exact schema:
+     * - PRAGMA user_version = 4
+     * - PRAGMA journal_mode = delete
+     * - Tables: person(id, name, profile_img_color_index, address, phone)
+     *           debt_payback(id, person_id, amount, date [unix seconds], is_debt, note)
+     * - Indexes: idx_debt_payback_perf, idx_debt_payback_person, idx_person_search, name_index
+     * Never writes to or modifies the app's active backup folder.
+     */
+    suspend fun createDebtRecordBackupToUri(context: Context, uri: Uri): Result<BackupInspection> = withContext(Dispatchers.IO) {
+        val timestamp = System.currentTimeMillis()
+        val tempFile = File(context.cacheDir, "debtrecord_export_${timestamp}.sqlite")
+        if (tempFile.exists()) tempFile.delete()
+        try {
+            val db = AppDatabase.getInstance(context)
+            val snapshot = db.withTransaction {
+                Pair(
+                    db.personDao().getAllPersonsIncludingDeletedAndArchived().filter { !it.isDeleted },
+                    db.debtPaybackDao().getAllItemsIncludingDeleted().filter { !it.isDeleted }
+                )
+            }
+            val persons = snapshot.first
+            val validPersonIds = persons.map { it.id }.toSet()
+            val debts = snapshot.second.filter { it.personId in validPersonIds }
+
+            val outDb = SQLiteDatabase.openOrCreateDatabase(tempFile, null)
+            try {
+                outDb.rawQuery("PRAGMA journal_mode=DELETE", null).use { it.moveToFirst() }
+                outDb.execSQL(
+                    """
+                    CREATE TABLE "person" ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "name" TEXT NOT NULL, "profile_img_color_index" INTEGER NOT NULL, "address" TEXT, "phone" TEXT)
+                    """.trimIndent()
+                )
+                outDb.execSQL(
+                    """
+                    CREATE TABLE "debt_payback" ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "person_id" INTEGER NOT NULL, "amount" REAL NOT NULL, "date" INTEGER NOT NULL, "is_debt" INTEGER NOT NULL, "note" TEXT, CONSTRAINT fk_persons FOREIGN KEY(person_id)REFERENCES person(id)ON DELETE CASCADE)
+                    """.trimIndent()
+                )
+                outDb.execSQL("CREATE INDEX idx_person_search ON person (phone, address)")
+                outDb.execSQL("CREATE INDEX idx_debt_payback_perf ON debt_payback (person_id, is_debt, date)")
+                outDb.execSQL("CREATE INDEX idx_debt_payback_person ON debt_payback (person_id)")
+                outDb.execSQL("CREATE INDEX name_index ON person (name)")
+
+                outDb.beginTransaction()
+                try {
+                    val pStmt = outDb.compileStatement(
+                        "INSERT INTO person (id, name, profile_img_color_index, address, phone) VALUES (?, ?, ?, ?, ?)"
+                    )
+                    persons.sortedBy { it.id }.forEach { p ->
+                        pStmt.clearBindings()
+                        pStmt.bindLong(1, p.id)
+                        pStmt.bindString(2, p.name)
+                        pStmt.bindLong(3, p.profileImgColorIndex.toLong())
+                        pStmt.bindString(4, p.address ?: "")
+                        pStmt.bindString(5, p.phone ?: "")
+                        pStmt.executeInsert()
+                    }
+                    pStmt.close()
+
+                    val dStmt = outDb.compileStatement(
+                        "INSERT INTO debt_payback (id, person_id, amount, date, is_debt, note) VALUES (?, ?, ?, ?, ?, ?)"
+                    )
+                    debts.sortedBy { it.id }.forEach { d ->
+                        dStmt.clearBindings()
+                        dStmt.bindLong(1, d.id)
+                        dStmt.bindLong(2, d.personId)
+                        dStmt.bindDouble(3, kotlin.math.abs(d.amount))
+                        val epochSeconds = if (d.date > 99_999_999_999L) d.date / 1000L else d.date
+                        dStmt.bindLong(4, epochSeconds)
+                        val dbIsDebt = if (d.amount < 0 || d.isDebt == 1) 1L else 0L
+                        dStmt.bindLong(5, dbIsDebt)
+                        dStmt.bindString(6, d.note ?: "")
+                        dStmt.executeInsert()
+                    }
+                    dStmt.close()
+
+                    outDb.version = 4
+                    outDb.setTransactionSuccessful()
+                } finally {
+                    outDb.endTransaction()
+                }
+            } finally {
+                outDb.close()
+            }
+
+            val inspection = inspectSqliteFileInternal(tempFile)
+            if (!inspection.isValid || !inspection.integrityOk ||
+                inspection.personCount != persons.size || inspection.debtCount != debts.size
+            ) {
+                return@withContext Result.failure(IllegalStateException("DebtRecord export verification failed"))
+            }
+
+            var bytesWritten = 0L
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(tempFile).use { input ->
+                    bytesWritten = input.copyTo(out)
+                }
+            } ?: return@withContext Result.failure(IllegalStateException("Cannot open destination file for writing"))
+
+            if (bytesWritten != tempFile.length()) {
+                return@withContext Result.failure(IllegalStateException("Exported file size mismatch ($bytesWritten vs ${tempFile.length()} bytes)"))
+            }
+            Result.success(inspection)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    fun getLocalRecycleBinDirectory(context: Context): File {
+        val dir = File(getBackupDirectory(context), LOCAL_RECYCLE_BIN_DIR)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
     private fun isAppBackupFileName(name: String, insideDedicatedFolder: Boolean): Boolean {
         if (name == ".nomedia" || name.startsWith(".tmp_")) return false
         val lower = name.lowercase(Locale.US)
         if (lower.startsWith(BACKUP_FILE_PREFIX)) return true
+        if (lower.startsWith(DEBTRECORD_FILE_PREFIX.lowercase(Locale.US))) return true
         if (!insideDedicatedFolder) return false
         return lower.endsWith(".sqlite") ||
             lower.endsWith(".db") ||
@@ -654,6 +837,147 @@ object SqliteBackupHelper {
             lower.endsWith(".bak")
     }
 
+    private fun moveFileToLocalRecycleBin(context: Context, source: File, recycleDir: File): Boolean {
+        if (!source.exists() || !source.isFile) return false
+        if (!recycleDir.exists()) recycleDir.mkdirs()
+        var target = File(recycleDir, buildRecycledFileName(source.name, System.currentTimeMillis()))
+        var bump = 1L
+        while (target.exists()) {
+            target = File(recycleDir, buildRecycledFileName(source.name, System.currentTimeMillis() + bump))
+            bump++
+        }
+        return try {
+            if (source.renameTo(target)) {
+                true
+            } else {
+                FileInputStream(source).use { input ->
+                    FileOutputStream(target).use { output ->
+                        input.copyTo(output)
+                        output.fd.sync()
+                    }
+                }
+                if (target.length() == source.length()) {
+                    forceDeleteFile(context, source)
+                    true
+                } else {
+                    target.delete()
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            if (target.exists() && target.length() != source.length()) target.delete()
+            false
+        }
+    }
+
+    /**
+     * Counts ONLY app-owned backup files (and recycled backups) inside [folderPath].
+     * Never touches unrelated user files.
+     */
+    fun countAppBackupsInFolder(folderPath: String): Int {
+        val dir = File(folderPath)
+        if (!dir.exists() || !dir.isDirectory) return 0
+        val activeCount = dir.listFiles { f ->
+            f.isFile && isAppBackupFileName(f.name, insideDedicatedFolder = false)
+        }?.size ?: 0
+        val recycleDir = File(dir, LOCAL_RECYCLE_BIN_DIR)
+        val recycledCount = if (recycleDir.exists() && recycleDir.isDirectory) {
+            recycleDir.listFiles { f -> f.isFile && f.name.startsWith(RECYCLED_PREFIX) }?.size ?: 0
+        } else 0
+        return activeCount + recycledCount
+    }
+
+    /**
+     * Deletes ONLY app-owned backup files (and app recycle bin entries) inside [folderPath]
+     * when the user explicitly confirms deleting old backups after changing backup folder.
+     * Unrelated user files and the folder itself (if non-empty) are preserved.
+     */
+    fun deleteAppBackupsInFolder(context: Context, folderPath: String): Int {
+        val dir = File(folderPath)
+        if (!dir.exists() || !dir.isDirectory) return 0
+        var deleted = 0
+        dir.listFiles { f ->
+            f.isFile && isAppBackupFileName(f.name, insideDedicatedFolder = false)
+        }?.forEach { f ->
+            if (forceDeleteFile(context, f)) deleted++
+        }
+        val recycleDir = File(dir, LOCAL_RECYCLE_BIN_DIR)
+        if (recycleDir.exists() && recycleDir.isDirectory) {
+            recycleDir.listFiles { f -> f.isFile && f.name.startsWith(RECYCLED_PREFIX) }?.forEach { f ->
+                if (forceDeleteFile(context, f)) deleted++
+            }
+            if (recycleDir.listFiles().isNullOrEmpty()) {
+                recycleDir.delete()
+            }
+        }
+        return deleted
+    }
+
+    fun getRecycledLocalBackups(context: Context): List<RecycledBackupInfo> {
+        val recycleDir = File(getBackupDirectory(context), LOCAL_RECYCLE_BIN_DIR)
+        if (!recycleDir.exists() || !recycleDir.isDirectory) return emptyList()
+        val files = recycleDir.listFiles { f -> f.isFile && f.length() > 0L && f.name.startsWith(RECYCLED_PREFIX) }
+            ?: return emptyList()
+        return files.mapNotNull { f ->
+            val parsed = parseRecycledFileName(f.name) ?: return@mapNotNull null
+            RecycledBackupInfo(
+                originalName = parsed.second,
+                recycledName = f.name,
+                recycledAtMillis = parsed.first,
+                sizeBytes = f.length(),
+                isRemote = false,
+                localFile = f
+            )
+        }.sortedByDescending { it.recycledAtMillis }
+    }
+
+    fun restoreRecycledLocalBackup(context: Context, info: RecycledBackupInfo): Boolean {
+        val src = info.localFile ?: return false
+        if (!src.exists()) return false
+        val backupDir = getBackupDirectory(context)
+        if (!backupDir.exists()) backupDir.mkdirs()
+        val dest = File(backupDir, info.originalName)
+        return try {
+            if (dest.exists()) {
+                // Keep existing file safely with a unique name instead of overwriting it
+                val dot = info.originalName.lastIndexOf('.')
+                val base = if (dot > 0) info.originalName.substring(0, dot) else info.originalName
+                val ext = if (dot > 0) info.originalName.substring(dot) else ""
+                val alt = File(backupDir, "${base}_restored_${System.currentTimeMillis()}$ext")
+                src.renameTo(alt) || run {
+                    src.copyTo(alt, overwrite = false)
+                    forceDeleteFile(context, src)
+                }
+            } else {
+                src.renameTo(dest) || run {
+                    src.copyTo(dest, overwrite = false)
+                    forceDeleteFile(context, src)
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun deleteRecycledLocalBackupPermanently(context: Context, info: RecycledBackupInfo): Boolean {
+        val src = info.localFile ?: return false
+        return forceDeleteFile(context, src)
+    }
+
+    fun emptyLocalBackupRecycleBin(context: Context): Int {
+        val items = getRecycledLocalBackups(context)
+        var deleted = 0
+        items.forEach { if (deleteRecycledLocalBackupPermanently(context, it)) deleted++ }
+        return deleted
+    }
+
+    /**
+     * Strictly scoped to the SINGLE active backup folder (`getBackupDirectory(context)`).
+     * Never touches old folders, custom export URIs, or unrelated files.
+     * - Removes 0-byte corrupted temp/backup files created by this app.
+     * - Moves valid backups beyond `maxRetainedBackups` into `<backupDir>/.recycle_bin/`.
+     * - Permanently deletes recycled backups older than `backupRecycleBinDays` (default 30 days).
+     */
     fun pruneOldBackups(
         context: Context,
         targetExtension: String? = null,
@@ -661,132 +985,34 @@ object SqliteBackupHelper {
         protectedFileName: String? = null
     ): Int {
         val max = ThemeHelper.getMaxRetainedBackups(context)
+        val recycleRetentionDays = ThemeHelper.getBackupRecycleBinDays(context)
+        val cutoffMillis = System.currentTimeMillis() - recycleRetentionDays.toLong() * 86_400_000L
 
-        // Only scan the app's own dedicated backup directories (never root Documents/Downloads or wildcard MediaStore)
-        val targetDirs = mutableListOf<File>()
-        targetDirs.add(getBackupDirectory(context))
+        val activeDir = getBackupDirectory(context)
+        if (!activeDir.exists() || !activeDir.isDirectory) return 0
+        val recycleDir = File(activeDir, LOCAL_RECYCLE_BIN_DIR)
 
-        try {
-            val docs = File(
-                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOCUMENTS),
-                "IOU_Backups"
-            )
-            if (docs.exists() && targetDirs.none { it.absolutePath == docs.absolutePath }) targetDirs.add(docs)
-        } catch (_: Exception) {}
+        // Only scan app-owned backup files inside the SINGLE active backup directory
+        val allBackupFiles = activeDir.listFiles { f ->
+            f.isFile && isAppBackupFileName(f.name, insideDedicatedFolder = false)
+        }?.toList() ?: emptyList()
 
-        try {
-            val down = File(
-                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-                "IOU_Backups"
-            )
-            if (down.exists() && targetDirs.none { it.absolutePath == down.absolutePath }) targetDirs.add(down)
-        } catch (_: Exception) {}
-
-        try {
-            val ext = context.getExternalFilesDir("Backups")
-            if (ext != null && ext.exists() && targetDirs.none { it.absolutePath == ext.absolutePath }) targetDirs.add(ext)
-        } catch (_: Exception) {}
-
-        try {
-            val intBackups = File(context.filesDir, "backups")
-            if (intBackups.exists() && targetDirs.none { it.absolutePath == intBackups.absolutePath }) targetDirs.add(intBackups)
-        } catch (_: Exception) {}
-
-        val allBackupFiles = mutableListOf<File>()
-        val seenPaths = mutableSetOf<String>()
-
-        for (dir in targetDirs) {
-            val isDedicatedFolder = dir.name.equals("IOU_Backups", ignoreCase = true) ||
-                dir.name.equals("Backups", ignoreCase = true)
-            val list = dir.listFiles { f ->
-                f.isFile && isAppBackupFileName(f.name, isDedicatedFolder)
-            } ?: continue
-
-            for (f in list) {
-                if (seenPaths.add(f.absolutePath)) {
-                    allBackupFiles.add(f)
-                }
-            }
-        }
-
-        var deletedCount = 0
+        var affectedCount = 0
         val scannedPathsToNotify = mutableListOf<String>()
 
-        // Step 1: Purge 0-byte zombie files belonging to this app
+        // Step 1: Purge 0-byte zombie files belonging to this app inside active folder
         for (f in allBackupFiles) {
             if (f.name == protectedFileName) continue
             if (f.exists() && f.length() == 0L) {
                 val path = f.absolutePath
                 if (forceDeleteFile(context, f)) {
-                    deletedCount++
+                    affectedCount++
                     scannedPathsToNotify.add(path)
                 }
             }
         }
 
-        // Step 2: Prune SAF custom folder if configured
-        val customUriStr = ThemeHelper.getCustomBackupUri(context)
-        if (customUriStr != null) {
-            try {
-                val treeUri = Uri.parse(customUriStr)
-                val treeDocId = android.provider.DocumentsContract.getTreeDocumentId(treeUri)
-                val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
-                val projection = arrayOf(
-                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    android.provider.DocumentsContract.Document.COLUMN_SIZE,
-                    android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED
-                )
-                val safBackups = mutableListOf<Triple<Uri, String, Long>>()
-                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                    val idCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                    val nameCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    val sizeCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_SIZE)
-                    val modCol = cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                    while (cursor.moveToNext()) {
-                        val docId = cursor.getString(idCol)
-                        val name = cursor.getString(nameCol) ?: ""
-                        val size = if (cursor.isNull(sizeCol)) 0L else cursor.getLong(sizeCol)
-                        val mod = if (cursor.isNull(modCol)) 0L else cursor.getLong(modCol)
-                        if (isAppBackupFileName(name, insideDedicatedFolder = false)) {
-                            val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                            if (size == 0L && name != protectedFileName) {
-                                try {
-                                    if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, docUri)) {
-                                        deletedCount++
-                                    }
-                                } catch (_: Exception) {}
-                            } else {
-                                safBackups.add(Triple(docUri, name, mod))
-                            }
-                        }
-                    }
-                }
-                if (max > 0 && safBackups.size > max) {
-                    val sortedSaf = safBackups.sortedWith { a, b ->
-                        val tA = extractTimestampFromFilename(a.second).takeIf { it > 0L } ?: a.third
-                        val tB = extractTimestampFromFilename(b.second).takeIf { it > 0L } ?: b.third
-                        tB.compareTo(tA)
-                    }
-                    var kept = 0
-                    for (entry in sortedSaf) {
-                        if (entry.second == protectedFileName || kept < max) {
-                            kept++
-                        } else {
-                            try {
-                                if (android.provider.DocumentsContract.deleteDocument(context.contentResolver, entry.first)) {
-                                    deletedCount++
-                                }
-                            } catch (_: Exception) {}
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-
-        // Step 3: Group non-zero backups by extension and prune older ones beyond retention limit
+        // Step 2: Move valid backups exceeding maxRetainedBackups into `.recycle_bin`
         val validBackups = allBackupFiles.filter { it.exists() && it.length() > 0L }
         val groupedByExt = validBackups.groupBy { it.extension.lowercase(Locale.US) }
 
@@ -811,10 +1037,24 @@ object SqliteBackupHelper {
                         kept++
                     } else {
                         val path = f.absolutePath
-                        if (forceDeleteFile(context, f)) {
-                            deletedCount++
+                        if (moveFileToLocalRecycleBin(context, f, recycleDir)) {
+                            affectedCount++
                             scannedPathsToNotify.add(path)
                         }
+                    }
+                }
+            }
+        }
+
+        // Step 3: Permanently delete ONLY expired backups inside `.recycle_bin` (older than N days)
+        if (recycleDir.exists() && recycleDir.isDirectory) {
+            recycleDir.listFiles { f -> f.isFile && f.name.startsWith(RECYCLED_PREFIX) }?.forEach { rf ->
+                val recycledAt = parseRecycledFileName(rf.name)?.first ?: rf.lastModified()
+                if (recycledAt in 1L..cutoffMillis) {
+                    val path = rf.absolutePath
+                    if (forceDeleteFile(context, rf)) {
+                        affectedCount++
+                        scannedPathsToNotify.add(path)
                     }
                 }
             }
@@ -830,7 +1070,7 @@ object SqliteBackupHelper {
             } catch (_: Exception) {}
         }
 
-        return deletedCount
+        return affectedCount
     }
 
     fun forceDeleteFile(context: Context, f: File): Boolean {
@@ -1126,17 +1366,28 @@ object SqliteBackupHelper {
                 db.rawQuery("SELECT COUNT(*) FROM app_settings", null).use { if (it.moveToFirst()) it.getInt(0) else 0 }
             } else 0
 
+            val isDebtRecordFormat = !hasFolderTable && !hasFolderIdCol && !hasRecurringCol &&
+                !tableHasColumn(db, "person", "is_pinned") &&
+                !tableHasColumn(db, "debt_payback", "is_pinned")
+
             val warnings = mutableListOf<String>()
-            if (!hasFullSchema) {
+            val detectedFormat = when {
+                hasFullSchema -> "SQLITE_FULL"
+                isDebtRecordFormat -> "SQLITE_DEBTRECORD"
+                else -> "SQLITE_LEGACY"
+            }
+            if (isDebtRecordFormat) {
+                warnings.add("DebtRecord format: imports contacts (including colors, phone & address) and debts/payments. Folders, pins, favorites, recurring schedules, archive, Recycle Bin, multi-currency codes, and settings are not in this format.")
+            } else if (!hasFullSchema) {
                 warnings.add("Legacy backup format: missing folder links or recurring schedule fields.")
             }
-            if (!hasSettingsTable || settingsCount == 0) {
+            if (!isDebtRecordFormat && (!hasSettingsTable || settingsCount == 0)) {
                 warnings.add("No app settings stored inside this backup.")
             }
 
             BackupInspection(
                 isValid = true,
-                format = if (hasFullSchema) "SQLITE_FULL" else "SQLITE_LEGACY",
+                format = detectedFormat,
                 personCount = personCount,
                 folderCount = folderCount,
                 debtCount = debtCount,
@@ -1428,6 +1679,7 @@ object SqliteBackupHelper {
             var orphanedParents = 0
             var orphanedPersonFolders = 0
             var orphanedDebtFolders = 0
+            var orphanedDebts = 0
 
             val sanitizedFolders = folderList.map { f ->
                 val cleanParent = if (f.parentFolderId != null && f.parentFolderId !in validFolderIds) {
@@ -1440,22 +1692,29 @@ object SqliteBackupHelper {
                 } else f.personId
                 f.copy(parentFolderId = cleanParent, personId = cleanPerson)
             }
-            // NEVER drop debts — keep every debt and let PersonIntegrityHelper recover missing contacts
-            val cleanFolderDebts = debtList.map { d ->
-                val cleanFolder = if (d.folderId > 0L && d.folderId !in validFolderIds) {
-                    orphanedDebtFolders++
+            val sanitizedPersons = personList.map { p ->
+                val cleanFolder = if (p.folderId > 0L && p.folderId !in validFolderIds) {
+                    orphanedPersonFolders++
                     0L
-                } else d.folderId
-                d.copy(folderId = cleanFolder)
+                } else p.folderId
+                p.copy(folderId = cleanFolder)
+            }
+            val sanitizedDebts = debtList.mapNotNull { d ->
+                if (d.personId !in validPersonIds) {
+                    orphanedDebts++
+                    null
+                } else {
+                    val cleanFolder = if (d.folderId > 0L && d.folderId !in validFolderIds) {
+                        orphanedDebtFolders++
+                        0L
+                    } else d.folderId
+                    d.copy(folderId = cleanFolder)
+                }
             }
 
-            val repairPlan = PersonIntegrityHelper.planRepair(personList, sanitizedFolders, cleanFolderDebts)
-            val updatedPersonById = repairPlan.updatedPersons.associateBy { it.id }
-            val repairedPersons = personList.map { updatedPersonById[it.id] ?: it }
-
+            if (orphanedDebts > 0) warnings.add("Skipped $orphanedDebts orphaned transaction(s) with missing contact.")
             if (orphanedDebtFolders > 0) warnings.add("Reset folder link on $orphanedDebtFolders transaction(s) with missing folder.")
             if (orphanedParents > 0 || orphanedPersonFolders > 0) warnings.add("Cleaned invalid folder link(s).")
-            warnings.addAll(repairPlan.warnings)
 
             appDb.withTransaction {
                 appDb.debtPaybackDao().clearAll()
@@ -1463,107 +1722,33 @@ object SqliteBackupHelper {
                 appDb.folderDao().clearAll()
 
                 if (sanitizedFolders.isNotEmpty()) appDb.folderDao().insertAll(sanitizedFolders)
-                if (repairedPersons.isNotEmpty()) appDb.personDao().insertAll(repairedPersons)
-
-                val recoveredPersonIdMap = mutableMapOf<Long, Long>()
-                repairPlan.recoveredGroups.forEach { group ->
-                    val newPersonId = appDb.personDao().insert(group.personTemplate)
-                    recoveredPersonIdMap[group.missingPersonId] = newPersonId
-                }
-
-                val finalDebts = cleanFolderDebts.map { d ->
-                    val recoveredId = recoveredPersonIdMap[d.personId]
-                    if (recoveredId != null) d.copy(personId = recoveredId) else d
-                }
-                if (finalDebts.isNotEmpty()) appDb.debtPaybackDao().insertAll(finalDebts)
-
-                appDb.debtPaybackDao().syncDeletedPersonDebts()
+                if (sanitizedPersons.isNotEmpty()) appDb.personDao().insertAll(sanitizedPersons)
+                if (sanitizedDebts.isNotEmpty()) appDb.debtPaybackDao().insertAll(sanitizedDebts)
 
                 // Verify exact row counts inside the transaction before committing
-                val expectedP = repairedPersons.size + repairPlan.recoveredGroups.size
                 val actualP = appDb.personDao().getAllPersonsIncludingDeletedAndArchived().size
                 val actualF = appDb.folderDao().getAllFoldersIncludingDeletedAndArchived().size
                 val actualD = appDb.debtPaybackDao().getAllItemsIncludingDeleted().size
-                if (actualP != expectedP || actualF != sanitizedFolders.size || actualD != finalDebts.size) {
-                    throw IllegalStateException("Post-restore verification mismatch (P:$actualP/$expectedP, F:$actualF/${sanitizedFolders.size}, D:$actualD/${finalDebts.size})")
+                if (actualP != sanitizedPersons.size || actualF != sanitizedFolders.size || actualD != sanitizedDebts.size) {
+                    throw IllegalStateException("Post-restore verification mismatch (P:$actualP/${sanitizedPersons.size}, F:$actualF/${sanitizedFolders.size}, D:$actualD/${sanitizedDebts.size})")
                 }
             }
         } else {
             appDb.withTransaction {
                 val existingPersons = appDb.personDao().getAllPersonsIncludingDeletedAndArchived()
-                val takenNonDeletedNames = existingPersons
-                    .filter { !it.isDeleted }
-                    .map { PersonIntegrityHelper.normalizeName(it.name) }
-                    .toMutableSet()
                 val personIdMap = mutableMapOf<Long, Long>()
-                var renamedIncomingCount = 0
 
                 personList.forEach { incomingPerson ->
-                    val cleanedName = PersonIntegrityHelper.cleanDisplayName(incomingPerson.name)
-                        .ifEmpty { "Recovered Contact #${incomingPerson.id}" }
-                    val incomingNorm = PersonIntegrityHelper.normalizeName(cleanedName)
                     val matched = existingPersons.find {
                         it.isDeleted == incomingPerson.isDeleted &&
-                            PersonIntegrityHelper.normalizeName(it.name) == incomingNorm
+                            it.name.trim().equals(incomingPerson.name.trim(), ignoreCase = true)
                     }
                     if (matched != null) {
                         personIdMap[incomingPerson.id] = matched.id
                     } else {
-                        val finalName = if (!incomingPerson.isDeleted) {
-                            val unique = PersonIntegrityHelper.makeUniqueName(cleanedName, takenNonDeletedNames)
-                            if (PersonIntegrityHelper.normalizeName(unique) != incomingNorm) {
-                                renamedIncomingCount++
-                            }
-                            takenNonDeletedNames.add(PersonIntegrityHelper.normalizeName(unique))
-                            unique
-                        } else {
-                            cleanedName
-                        }
-                        val insertedId = appDb.personDao().insert(
-                            incomingPerson.copy(id = 0, name = finalName, folderId = 0L)
-                        )
+                        val insertedId = appDb.personDao().insert(incomingPerson.copy(id = 0, folderId = 0L))
                         personIdMap[incomingPerson.id] = insertedId
                     }
-                }
-                if (renamedIncomingCount > 0) {
-                    warnings.add("Renamed $renamedIncomingCount imported contact(s) to keep names globally unique.")
-                }
-
-                // Recover any missing contact referenced by incoming debts before inserting debts
-                val orphanedIncomingByPersonId = debtList
-                    .filter { it.personId !in personIdMap }
-                    .groupBy { it.personId }
-                    .toSortedMap()
-                if (orphanedIncomingByPersonId.isNotEmpty()) {
-                    var totalOrphanIncomingDebts = 0
-                    orphanedIncomingByPersonId.forEach { (missingId, orphanDebts) ->
-                        totalOrphanIncomingDebts += orphanDebts.size
-                        val hasActiveDebt = orphanDebts.any { !it.isDeleted }
-                        val baseName = if (missingId > 0L) "Recovered Contact #$missingId" else "Recovered Contact"
-                        val uniqueName = PersonIntegrityHelper.makeUniqueName(baseName, takenNonDeletedNames)
-                        if (hasActiveDebt) {
-                            takenNonDeletedNames.add(PersonIntegrityHelper.normalizeName(uniqueName))
-                        }
-                        val createdAt = orphanDebts.map { it.date }.filter { it > 0L }.minOrNull()
-                            ?: System.currentTimeMillis()
-                        val deletedTs = if (!hasActiveDebt) {
-                            orphanDebts.maxOfOrNull { it.deletedTimestamp } ?: System.currentTimeMillis()
-                        } else 0L
-                        val insertedId = appDb.personDao().insert(
-                            PersonEntity(
-                                id = 0L,
-                                name = uniqueName,
-                                profileImgColorIndex = kotlin.math.abs(uniqueName.hashCode()) % 12,
-                                folderId = 0L,
-                                isArchived = false,
-                                isDeleted = !hasActiveDebt,
-                                deletedTimestamp = deletedTs,
-                                createdAt = createdAt
-                            )
-                        )
-                        personIdMap[missingId] = insertedId
-                    }
-                    warnings.add("Created ${orphanedIncomingByPersonId.size} recovered contact(s) for $totalOrphanIncomingDebts imported debt(s) without a contact.")
                 }
 
                 val existingFolders = appDb.folderDao().getAllFoldersIncludingDeletedAndArchived().toMutableList()
@@ -1652,19 +1837,6 @@ object SqliteBackupHelper {
                         }
                     }
                 }
-
-                // Final non-destructive integrity pass after merge
-                appDb.debtPaybackDao().syncDeletedPersonDebts()
-                val finalPersons = appDb.personDao().getAllPersonsIncludingDeletedAndArchived()
-                val finalFolders = appDb.folderDao().getAllFoldersIncludingDeletedAndArchived()
-                val finalDebts = appDb.debtPaybackDao().getAllItemsIncludingDeleted()
-                val postPlan = PersonIntegrityHelper.planRepair(finalPersons, finalFolders, finalDebts)
-                postPlan.updatedPersons.forEach { appDb.personDao().update(it) }
-                postPlan.recoveredGroups.forEach { group ->
-                    val newId = appDb.personDao().insert(group.personTemplate)
-                    appDb.debtPaybackDao().reassignPersonId(group.missingPersonId, newId)
-                }
-                warnings.addAll(postPlan.warnings)
             }
         }
     }

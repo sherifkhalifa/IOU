@@ -183,4 +183,67 @@ object RecurrenceScheduler {
             reachedEnd = reachedEnd
         )
     }
+
+    /**
+     * Computes all scheduled occurrence YYYYMMDD day keys strictly after [anchorMillis]
+     * up through [upToMillis] (respecting interval, selected weekdays, UNTIL_DATE, and OCCURRENCES).
+     * Used when turning an existing entry into a recurring head so already-existing matching
+     * entries on later scheduled dates are adopted into the series instead of duplicated.
+     */
+    fun computeScheduledDayKeysAfterAnchor(
+        anchorMillis: Long,
+        interval: String?,
+        endType: String?,
+        endDateMillis: Long?,
+        maxCount: Int?,
+        upToMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Set<Long> {
+        val parsed = RecurrenceHelper.parseInterval(interval)
+        val anchorDay = toDayKey(anchorMillis, timeZone)
+        val maxDay = toDayKey(upToMillis, timeZone)
+        val normalizedEndType = endType?.trim()?.uppercase() ?: "INDEFINITE"
+        val untilDay = if (normalizedEndType == "UNTIL_DATE" && endDateMillis != null) {
+            toDayKey(endDateMillis, timeZone)
+        } else null
+        val targetMaxCount = if (normalizedEndType == "OCCURRENCES") {
+            (maxCount ?: 1).coerceAtLeast(1)
+        } else null
+
+        if (untilDay != null && anchorDay > untilDay) return emptySet()
+        if (targetMaxCount != null && targetMaxCount <= 1) return emptySet()
+
+        val days = LinkedHashSet<Long>()
+        var scheduledCount = 1
+        var stepIndex = 1
+        var iterations = 0
+
+        while (iterations < MAX_STEPS_SAFETY_CAP) {
+            iterations++
+            val candidateCal = computeCalendarForStep(anchorMillis, parsed, stepIndex, timeZone)
+            val candidateDay = toDayKey(candidateCal.timeInMillis, timeZone)
+            stepIndex++
+
+            if (parsed.baseInterval == "DAILY" && parsed.selectedDays.isNotEmpty()) {
+                val code = weekdayCodeForCalendar(candidateCal)
+                if (code !in parsed.selectedDays) {
+                    if ((untilDay != null && candidateDay > untilDay) || candidateDay > maxDay) {
+                        break
+                    }
+                    continue
+                }
+            }
+            if ((untilDay != null && candidateDay > untilDay) || candidateDay > maxDay) {
+                break
+            }
+
+            scheduledCount++
+            days.add(candidateDay)
+
+            if (targetMaxCount != null && scheduledCount >= targetMaxCount) {
+                break
+            }
+        }
+        return days
+    }
 }

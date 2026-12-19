@@ -329,9 +329,14 @@ fun SettingsScreen(
     val localBackups by viewModel.localBackups.collectAsState()
     val lastLocalBackupTime by viewModel.lastLocalBackupTime.collectAsState()
     val lastWebDavSyncTime by viewModel.lastWebDavSyncTime.collectAsState()
+    val lastWebDavSyncStatus by viewModel.lastWebDavSyncStatus.collectAsState()
     val isSyncing by viewModel.isSyncing.collectAsState()
     val currentBackupFolderDisplay by viewModel.currentBackupFolderDisplay.collectAsState()
     val maxRetainedBackups by viewModel.maxRetainedBackups.collectAsState()
+    val backupRecycleBinDays by viewModel.backupRecycleBinDays.collectAsState()
+    val recycledLocalBackups by viewModel.recycledLocalBackups.collectAsState()
+    val recycledRemoteBackups by viewModel.recycledRemoteBackups.collectAsState()
+    val isLoadingRecycledRemote by viewModel.isLoadingRecycledRemote.collectAsState()
     val showBalanceSummary by viewModel.showBalanceSummary.collectAsState()
     val swipeActionsEnabled by viewModel.swipeActionsEnabled.collectAsState()
     val currentThemeOption by viewModel.themeOption.collectAsState()
@@ -392,6 +397,12 @@ fun SettingsScreen(
     var showWebDavDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showChangeFolderDialog by remember { mutableStateOf(false) }
+    var showBackupRecycleBinDialog by remember { mutableStateOf(false) }
+    var showCustomRecycleDaysDialog by remember { mutableStateOf(false) }
+    var showDebtRecordWarningDialog by remember { mutableStateOf(false) }
+    var debtRecordHasMultiCurrency by remember { mutableStateOf(false) }
+    var pendingFolderChange by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+    var pendingFolderOldPath by remember { mutableStateOf<String?>(null) }
     var isBackingUpNow by remember { mutableStateOf(false) }
     var isRestoringNow by remember { mutableStateOf(false) }
     var restoreResultDialogMessage by remember { mutableStateOf<String?>(null) }
@@ -414,6 +425,22 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             pendingRestoreUri = uri
+        }
+    }
+
+    val exportCustomBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-sqlite3")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.exportToUri(uri)
+        }
+    }
+
+    val exportDebtRecordLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/x-sqlite3")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.exportDebtRecordToUri(uri)
         }
     }
 
@@ -570,9 +597,13 @@ fun SettingsScreen(
 
             SettingsItemRow(
                 icon = Icons.Default.CloudUpload,
-                iconTint = Color(0xFF2563EB),
+                iconTint = if (webDavEnabled && lastWebDavSyncStatus.startsWith("Error")) MaterialTheme.colorScheme.error else Color(0xFF2563EB),
                 title = str("WebDAV Cloud Sync", "مزامنة سحابية WebDAV", "Synchronisation WebDAV", "Sincronización WebDAV", "WebDAV-Sync"),
-                subtitle = if (webDavEnabled) "Enabled • ${if (webDavUrl.isNotBlank()) webDavUrl else "Configured"}" else str("Sync database with remote Nextcloud/WebDAV", "مزامنة قاعدة البيانات مع خادم سحابي", "Synchroniser avec un serveur distant", "Sincronizar con servidor remoto", "Mit Remoteserver synchronisieren"),
+                subtitle = if (webDavEnabled) {
+                    "$lastWebDavSyncTime • $lastWebDavSyncStatus"
+                } else {
+                    str("Sync database with remote Nextcloud/WebDAV", "مزامنة قاعدة البيانات مع خادم سحابي", "Synchroniser avec un serveur distant", "Sincronizar con servidor remoto", "Mit Remoteserver synchronisieren")
+                },
                 onClick = { showWebDavDialog = true }
             )
 
@@ -642,6 +673,62 @@ fun SettingsScreen(
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // ACTION 3: ON-DEMAND FULL BACKUP TO CUSTOM LOCATION (app never touches it afterwards)
+                    OutlinedButton(
+                        onClick = {
+                            val ts = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(java.util.Date())
+                            exportCustomBackupLauncher.launch("${SqliteBackupHelper.BACKUP_FILE_PREFIX}$ts.sqlite")
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = buttonCornerShape
+                    ) {
+                        Icon(imageVector = Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            str("Save Full Backup to Custom Location", "حفظ نسخة كاملة في مكان مخصص", "Enregistrer dans un emplacement personnalisé", "Guardar copia en ubicación personalizada", "Vollbackup an eigenem Ort speichern"),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        str(
+                            "One-time copy outside your backup folder. The app never modifies or deletes files there.",
+                            "نسخة لمرة واحدة خارج مجلد النسخ. لا يقوم التطبيق بتعديلها أو حذفها أبداً.",
+                            "Copie unique hors du dossier de sauvegarde. Jamais modifiée ni supprimée.",
+                            "Copia única fuera de la carpeta. La app nunca la modifica ni borra.",
+                            "Einmalige Kopie außerhalb des Backup-Ordners. Wird nie verändert oder gelöscht."
+                        ),
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 3.dp, start = 2.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // ACTION 4: ON-DEMAND EXPORT FOR DEBTRECORD (LEGACY COMPATIBLE)
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                debtRecordHasMultiCurrency = SqliteBackupHelper.hasMultipleCurrencies(context)
+                                showDebtRecordWarningDialog = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = buttonCornerShape
+                    ) {
+                        Icon(imageVector = Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            str("Export for DebtRecord (Legacy Compatible)", "تصدير متوافق مع DebtRecord", "Exporter pour DebtRecord", "Exportar para DebtRecord", "Für DebtRecord exportieren"),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -908,13 +995,79 @@ fun SettingsScreen(
 
                     OutlinedButton(
                         onClick = { viewModel.pruneOldBackupsManually() },
-                        modifier = Modifier.fillMaxWidth().height(38.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = buttonCornerShape
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            str("Clean Old Backups Beyond Limit Now", "حذف النسخ الزائدة عن الحد الآن", "Nettoyer les anciennes sauvegardes", "Limpiar copias antiguas ahora", "Alte Backups jetzt bereinigen"),
+                            str("Move Old Backups to Recycle Bin Now", "نقل النسخ الزائدة إلى سلة النسخ الآن", "Déplacer les anciennes sauvegardes", "Mover copias antiguas a papelera", "Alte Backups in Papierkorb verschieben"),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Backup Recycle Bin Retention (Local & WebDAV)
+                    Text(
+                        str(
+                            "Backup Recycle Bin Retention (Local & WebDAV)",
+                            "مدة الاحتفاظ بسلة النسخ الاحتياطية (محلي وسحابي)",
+                            "Rétention corbeille sauvegardes",
+                            "Retención de papelera de copias",
+                            "Backup-Papierkorb Aufbewahrung"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(7, 14, 30, 60, 90).forEach { days ->
+                            FilterChip(
+                                selected = backupRecycleBinDays == days,
+                                onClick = { viewModel.setBackupRecycleBinDays(days) },
+                                label = { Text(if (days == 30) "30d (Default)" else "${days}d", fontSize = 12.sp, maxLines = 1) },
+                                shape = buttonCornerShape
+                            )
+                        }
+                        FilterChip(
+                            selected = backupRecycleBinDays !in listOf(7, 14, 30, 60, 90),
+                            onClick = { showCustomRecycleDaysDialog = true },
+                            label = {
+                                Text(
+                                    if (backupRecycleBinDays !in listOf(7, 14, 30, 60, 90)) "${backupRecycleBinDays}d" else str("Custom", "مخصص", "Perso", "Otro", "Eigen"),
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            },
+                            shape = buttonCornerShape
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.refreshRecycledBackups(includeRemote = true)
+                            showBackupRecycleBinDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = buttonCornerShape
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            str(
+                                "Open Backup Recycle Bin (${recycledLocalBackups.size} local)",
+                                "فتح سلة النسخ الاحتياطية (${recycledLocalBackups.size} محلي)",
+                                "Ouvrir la corbeille des sauvegardes (${recycledLocalBackups.size})",
+                                "Abrir papelera de copias (${recycledLocalBackups.size})",
+                                "Backup-Papierkorb öffnen (${recycledLocalBackups.size})"
+                            ),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1651,6 +1804,43 @@ fun SettingsScreen(
 
                         Spacer(modifier = Modifier.height(10.dp))
 
+                        val isWebDavErr = lastWebDavSyncStatus.startsWith("Error", ignoreCase = true)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isWebDavErr) {
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            }
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "${str("Last Sync", "آخر مزامنة", "Dernière sync", "Última sync", "Letzte Sync")}: $lastWebDavSyncTime",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = lastWebDavSyncStatus,
+                                    fontSize = 11.sp,
+                                    color = if (isWebDavErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = str(
+                                        "Old cloud backups move to recycle_bin/ and are kept for $backupRecycleBinDays days.",
+                                        "النسخ السحابية القديمة تُنقل إلى مجلد recycle_bin وتُحفظ لمدة $backupRecycleBinDays يوماً.",
+                                        "Les anciennes copies vont dans recycle_bin/ pendant $backupRecycleBinDays jours.",
+                                        "Las copias antiguas se mueven a recycle_bin/ por $backupRecycleBinDays días.",
+                                        "Alte Backups werden für $backupRecycleBinDays Tage in recycle_bin/ verschoben."
+                                    ),
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
                         var isPruningRetrograde by remember { mutableStateOf(false) }
                         OutlinedButton(
                             onClick = {
@@ -1658,16 +1848,16 @@ fun SettingsScreen(
                                     isPruningRetrograde = true
                                     viewModel.pruneBackupsRetroactive { localCount, remoteCount ->
                                         isPruningRetrograde = false
-                                        Toast.makeText(context, "Cleaned: Deleted $localCount local, $remoteCount WebDAV old backup(s)", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(context, "Moved/cleaned: $localCount local, $remoteCount WebDAV backup(s)", Toast.LENGTH_LONG).show()
                                     }
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                             shape = buttonCornerShape
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color(0xFF2563EB))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isPruningRetrograde) "Cleaning old backups..." else "Clean Old Backups Retroactively", fontSize = 12.sp, color = Color(0xFF2563EB))
+                            Text(if (isPruningRetrograde) "Processing backups..." else "Move Old Backups to Recycle Bin", fontSize = 12.sp, color = Color(0xFF2563EB))
                         }
                     }
                 }
@@ -1818,15 +2008,16 @@ fun SettingsScreen(
                                         fontSize = 12.sp
                                     )
                                 } else {
+                                    val isDebtRecord = info.format == "SQLITE_DEBTRECORD"
                                     Text(
-                                        text = if (info.hasFullSchema) {
-                                            str("✓ Verified Full Backup", "✓ نسخة كاملة تم التحقق منها", "✓ Sauvegarde complète vérifiée", "✓ Copia completa verificada", "✓ Vollständige Sicherung geprüft")
-                                        } else {
-                                            str("⚠ Verified Legacy Backup", "⚠ نسخة قديمة (غير مكتملة الحقول)", "⚠ Ancienne sauvegarde vérifiée", "⚠ Copia antigua verificada", "⚠ Ältere Sicherung geprüft")
+                                        text = when {
+                                            info.hasFullSchema -> str("✓ Verified Full Backup", "✓ نسخة كاملة تم التحقق منها", "✓ Sauvegarde complète vérifiée", "✓ Copia completa verificada", "✓ Vollständige Sicherung geprüft")
+                                            isDebtRecord -> str("✓ DebtRecord Compatible Backup", "✓ نسخة متوافقة مع DebtRecord", "✓ Sauvegarde compatible DebtRecord", "✓ Copia compatible con DebtRecord", "✓ DebtRecord-kompatible Sicherung")
+                                            else -> str("⚠ Verified Legacy Backup", "⚠ نسخة قديمة (غير مكتملة الحقول)", "⚠ Ancienne sauvegarde vérifiée", "⚠ Copia antigua verificada", "⚠ Ältere Sicherung geprüft")
                                         },
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
-                                        color = if (info.hasFullSchema) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                                        color = if (info.hasFullSchema || isDebtRecord) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
@@ -1844,7 +2035,7 @@ fun SettingsScreen(
                                         Text(
                                             text = "• $warn",
                                             fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.error
+                                            color = if (isDebtRecord) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }
@@ -2288,11 +2479,21 @@ fun SettingsScreen(
                                 .padding(vertical = 4.dp)
                                 .clip(buttonCornerShape)
                                 .clickable {
-                                    val dir = File(path)
-                                    if (!dir.exists()) dir.mkdirs()
-                                    viewModel.setBackupFolder(path)
-                                    showChangeFolderDialog = false
-                                    Toast.makeText(context, "Backup folder set to $label", Toast.LENGTH_SHORT).show()
+                                    if (currentPath == path) {
+                                        showChangeFolderDialog = false
+                                    } else {
+                                        val dir = File(path)
+                                        if (!dir.exists()) dir.mkdirs()
+                                        val oldCount = SqliteBackupHelper.countAppBackupsInFolder(currentPath)
+                                        showChangeFolderDialog = false
+                                        if (oldCount > 0) {
+                                            pendingFolderOldPath = currentPath
+                                            pendingFolderChange = Triple(label, path, oldCount)
+                                        } else {
+                                            viewModel.setBackupFolder(path, deleteOldBackups = false)
+                                            Toast.makeText(context, "Backup folder set to $label", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
                                 },
                             shape = buttonCornerShape,
                             color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -2318,6 +2519,329 @@ fun SettingsScreen(
             dismissButton = {
                 OutlinedButton(onClick = { showChangeFolderDialog = false }, shape = buttonCornerShape) {
                     Text("Close")
+                }
+            }
+        )
+    }
+
+    // 17. Keep or Delete Old Backups Confirmation (when changing backup folder)
+    pendingFolderChange?.let { (label, newPath, oldCount) ->
+        val oldPath = pendingFolderOldPath
+        AlertDialog(
+            onDismissRequest = {
+                pendingFolderChange = null
+                pendingFolderOldPath = null
+            },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.DriveFileMove, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Old Backup Folder", "مجلد النسخ القديم", "Ancien dossier", "Carpeta anterior", "Alter Ordner"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Text(
+                    str(
+                        "You are switching backups to \"$label\". Your previous folder still contains $oldCount app backup file(s).\n\nWhat should we do with the old backups? (Unrelated files are never touched.)",
+                        "سيتم تغيير مجلد النسخ إلى \"$label\". يحتوي المجلد السابق على $oldCount نسخة احتياطية.\n\nهل تريد الاحتفاظ بها أم حذفها؟ (لا يتم المساس بأي ملفات أخرى.)",
+                        "L'ancien dossier contient $oldCount sauvegarde(s). Conserver ou supprimer ?",
+                        "La carpeta anterior contiene $oldCount copia(s). ¿Conservar o eliminar?",
+                        "Der alte Ordner enthält $oldCount Sicherung(en). Behalten oder löschen?"
+                    ),
+                    fontSize = 13.5.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setBackupFolder(newPath, deleteOldBackups = false, oldFolderPath = oldPath)
+                        pendingFolderChange = null
+                        pendingFolderOldPath = null
+                        Toast.makeText(context, "Switched to $label (old backups kept)", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = buttonCornerShape
+                ) {
+                    Text(str("Keep Old Backups", "الاحتفاظ بالقديمة", "Conserver", "Conservar", "Behalten"))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.setBackupFolder(newPath, deleteOldBackups = true, oldFolderPath = oldPath)
+                        pendingFolderChange = null
+                        pendingFolderOldPath = null
+                        Toast.makeText(context, "Switched to $label (old backups deleted)", Toast.LENGTH_SHORT).show()
+                    },
+                    shape = buttonCornerShape,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(str("Delete Old Backups", "حذف القديمة", "Supprimer", "Eliminar", "Löschen"))
+                }
+            }
+        )
+    }
+
+    // 18. DebtRecord Legacy Export Warning Dialog (lists EVERY omitted feature)
+    if (showDebtRecordWarningDialog) {
+        val omittedItems = remember(debtRecordHasMultiCurrency) {
+            SqliteBackupHelper.getDebtRecordExportWarningList(debtRecordHasMultiCurrency)
+        }
+        AlertDialog(
+            onDismissRequest = { showDebtRecordWarningDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("DebtRecord Export Warning", "تحذير تصدير DebtRecord", "Avertissement DebtRecord", "Aviso DebtRecord", "DebtRecord-Warnung"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Text(
+                        str(
+                            "This creates a single-currency file compatible with DebtRecord containing ONLY contacts (name, color, phone, address) and debts/payments (amount, date, type, note).",
+                            "سيُنشئ هذا ملفاً بعملة واحدة متوافقاً مع DebtRecord يحتوي فقط على جهات الاتصال (الاسم، اللون، الهاتف، العنوان) والديون/المدفوعات (المبلغ، التاريخ، النوع، الملاحظة).",
+                            "Ce fichier compatible DebtRecord ne contient que les contacts et dettes/paiements.",
+                            "Este archivo compatible con DebtRecord solo contiene contactos y deudas/pagos.",
+                            "Diese DebtRecord-kompatible Datei enthält nur Kontakte und Schulden/Zahlungen."
+                        ),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        str("The following items will NOT be included:", "العناصر التالية لن يتم تضمينها:", "Éléments non inclus:", "Elementos no incluidos:", "Nicht enthalten:"),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    omittedItems.forEach { item ->
+                        Text(
+                            text = "• $item",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 2.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        str(
+                            "Your live data and full backups are untouched. This file is saved once to your chosen location.",
+                            "لن تتأثر بياناتك أو نسخك الكاملة. يُحفظ هذا الملف لمرة واحدة في المكان الذي تختاره.",
+                            "Vos données restent intactes.",
+                            "Tus datos actuales no se modifican.",
+                            "Deine Live-Daten bleiben unverändert."
+                        ),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDebtRecordWarningDialog = false
+                        exportDebtRecordLauncher.launch(SqliteBackupHelper.suggestDebtRecordBackupFileName())
+                    },
+                    shape = buttonCornerShape
+                ) {
+                    Text(str("Export Anyway", "متابعة التصدير", "Exporter", "Exportar", "Exportieren"), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showDebtRecordWarningDialog = false },
+                    shape = buttonCornerShape
+                ) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // 19. Custom Backup Recycle Bin Retention Days Dialog
+    if (showCustomRecycleDaysDialog) {
+        var daysInput by remember { mutableStateOf(backupRecycleBinDays.toString()) }
+        AlertDialog(
+            onDismissRequest = { showCustomRecycleDaysDialog = false },
+            title = { Text(str("Backup Recycle Bin Days", "أيام حفظ سلة النسخ", "Jours de rétention", "Días de retención", "Aufbewahrungstage"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        str(
+                            "Number of days recycled backups are kept locally and on WebDAV before permanent deletion:",
+                            "عدد الأيام التي تُحفظ فيها النسخ المحذوفة محلياً وعلى WebDAV قبل الحذف النهائي:",
+                            "Nombre de jours avant suppression définitive:",
+                            "Días antes de eliminación permanente:",
+                            "Tage bis zur endgültigen Löschung:"
+                        ),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = daysInput,
+                        onValueChange = { input -> daysInput = input.filter { it.isDigit() }.take(4) },
+                        label = { Text(str("Days (min 1)", "الأيام (أقل شيء 1)", "Jours", "Días", "Tage")) },
+                        singleLine = true,
+                        shape = buttonCornerShape,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = daysInput.toIntOrNull()?.coerceAtLeast(1) ?: 30
+                        viewModel.setBackupRecycleBinDays(parsed)
+                        showCustomRecycleDaysDialog = false
+                    },
+                    shape = buttonCornerShape
+                ) {
+                    Text(str("Save", "حفظ", "Enregistrer", "Guardar", "Speichern"))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showCustomRecycleDaysDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
+    // 20. Backup Recycle Bin Viewer Dialog (Local & WebDAV)
+    if (showBackupRecycleBinDialog) {
+        var activeBinTab by remember { mutableStateOf(0) } // 0 = Local, 1 = WebDAV
+        val currentList = if (activeBinTab == 0) recycledLocalBackups else recycledRemoteBackups
+        val dateFmt = remember { java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault()) }
+
+        AlertDialog(
+            onDismissRequest = { showBackupRecycleBinDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(str("Backup Recycle Bin ($backupRecycleBinDays d)", "سلة النسخ الاحتياطية ($backupRecycleBinDays يوم)", "Corbeille sauvegardes", "Papelera de copias", "Backup-Papierkorb"), fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = activeBinTab == 0,
+                            onClick = { activeBinTab = 0 },
+                            label = { Text("Local (${recycledLocalBackups.size})", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                            shape = buttonCornerShape
+                        )
+                        FilterChip(
+                            selected = activeBinTab == 1,
+                            onClick = {
+                                activeBinTab = 1
+                                viewModel.refreshRecycledBackups(includeRemote = true)
+                            },
+                            label = { Text("WebDAV (${recycledRemoteBackups.size})", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                            shape = buttonCornerShape
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (activeBinTab == 1 && isLoadingRecycledRemote) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(str("Loading WebDAV recycle bin...", "جارٍ تحميل سلة WebDAV...", "Chargement...", "Cargando...", "Laden..."), fontSize = 12.sp)
+                        }
+                    } else if (activeBinTab == 1 && !webDavEnabled) {
+                        Text(
+                            str("WebDAV cloud sync is disabled.", "المزامنة السحابية WebDAV غير مفعلة.", "WebDAV désactivé.", "WebDAV desactivado.", "WebDAV deaktiviert."),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (currentList.isEmpty()) {
+                        Text(
+                            str(
+                                "No recycled backups here. Backups older than your limit stay here for $backupRecycleBinDays days before permanent deletion.",
+                                "لا توجد نسخ في السلة. النسخ الأقدم من الحد تبقى هنا لمدة $backupRecycleBinDays يوماً قبل الحذف النهائي.",
+                                "Corbeille vide.",
+                                "Papelera vacía.",
+                                "Papierkorb ist leer."
+                            ),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        currentList.forEach { info ->
+                            val expiresAt = info.recycledAtMillis + backupRecycleBinDays.toLong() * 86_400_000L
+                            val daysLeft = ((expiresAt - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(info.originalName, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, maxLines = 1)
+                                        Text(
+                                            "${info.sizeText} • ${dateFmt.format(java.util.Date(info.recycledAtMillis))}",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            str("Auto-deletes in $daysLeft day(s)", "يُحذف تلقائياً خلال $daysLeft يوم", "Suppression dans $daysLeft j", "Se elimina en $daysLeft d", "Löschung in $daysLeft T."),
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (info.isRemote) viewModel.restoreRecycledRemoteBackup(info)
+                                            else viewModel.restoreRecycledLocalBackup(info)
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Restore, contentDescription = "Restore backup", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (info.isRemote) viewModel.deleteRecycledRemoteBackup(info)
+                                            else viewModel.deleteRecycledLocalBackup(info)
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete permanently", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                if (activeBinTab == 0) viewModel.emptyLocalBackupRecycleBin()
+                                else viewModel.emptyRemoteBackupRecycleBin()
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                            shape = buttonCornerShape,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text(
+                                if (activeBinTab == 0) str("Empty Local Backup Bin", "تفريغ سلة النسخ المحلية", "Vider corbeille locale", "Vaciar papelera local", "Lokalen Papierkorb leeren")
+                                else str("Empty WebDAV Backup Bin", "تفريغ سلة WebDAV", "Vider corbeille WebDAV", "Vaciar papelera WebDAV", "WebDAV-Papierkorb leeren"),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showBackupRecycleBinDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Close", "إغلاق", "Fermer", "Cerrar", "Schließen"))
                 }
             }
         )

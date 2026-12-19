@@ -207,7 +207,18 @@ object ThemeHelper {
     }
 
     fun setMaxRetainedBackups(context: Context, max: Int) {
-        getPrefs(context).edit().putInt(KEY_MAX_RETAINED_BACKUPS, max).apply()
+        getPrefs(context).edit().putInt(KEY_MAX_RETAINED_BACKUPS, max).commit()
+    }
+
+    // --- Backup Recycle Bin Retention Days (Default: 30 days) ---
+    private const val KEY_BACKUP_RECYCLE_DAYS = "backup_recycle_bin_days"
+
+    fun getBackupRecycleBinDays(context: Context): Int {
+        return getPrefs(context).getInt(KEY_BACKUP_RECYCLE_DAYS, 30).coerceAtLeast(1)
+    }
+
+    fun setBackupRecycleBinDays(context: Context, days: Int) {
+        getPrefs(context).edit().putInt(KEY_BACKUP_RECYCLE_DAYS, days.coerceAtLeast(1)).commit()
     }
 
     // --- Custom Local Folder Path (Defaults to Documents/IOU_Backups) ---
