@@ -132,6 +132,28 @@ interface DebtPaybackDao {
     @Query("UPDATE debt_payback SET recurrence_series_id = :seriesId, recurrence_instance_day = COALESCE(recurrence_instance_day, :instanceDay) WHERE id = :id")
     suspend fun stampSeriesIdentity(id: Long, seriesId: Long, instanceDay: Long)
 
+    @Query("UPDATE debt_payback SET is_recurring = 0 WHERE id = :seriesId OR recurrence_series_id = :seriesId")
+    suspend fun clearSeriesRecurringFlag(seriesId: Long)
+
+    @Query(
+        "UPDATE debt_payback SET " +
+            "is_recurring = 1, " +
+            "recurrence_interval = :interval, " +
+            "recurrence_end_type = :endType, " +
+            "recurrence_end_date = :endDate, " +
+            "recurrence_max_count = :maxCount, " +
+            "is_recurrence_active = :isActive " +
+            "WHERE id = :id"
+    )
+    suspend fun promoteAsSeriesHead(
+        id: Long,
+        interval: String?,
+        endType: String?,
+        endDate: Long?,
+        maxCount: Int?,
+        isActive: Boolean
+    )
+
     @Query("UPDATE debt_payback SET is_recurrence_active = :isActive WHERE id IN (:ids)")
     suspend fun setMultipleRecurrenceActive(ids: List<Long>, isActive: Boolean)
 

@@ -154,11 +154,13 @@ class DebtRepository(
 
     suspend fun moveDebtToRecycleBin(debtId: Long) = withContext(Dispatchers.IO) {
         debtPaybackDao.moveToRecycleBin(debtId)
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
     suspend fun moveMultipleDebtsToRecycleBin(ids: List<Long>) = withContext(Dispatchers.IO) {
         debtPaybackDao.moveMultipleToRecycleBin(ids)
+        processDueRecurringDebts()
         triggerAutoBackup()
     }
 
@@ -337,23 +339,62 @@ class DebtRepository(
             val timeZone = TimeZone.getDefault()
             val groupedBySeries = recurringPool.groupBy { it.recurrenceSeriesId ?: it.id }
 
+            data class HeadPromotion(
+                val id: Long,
+                val seriesId: Long,
+                val interval: String?,
+                val endType: String?,
+                val endDate: Long?,
+                val maxCount: Int?,
+                val isActive: Boolean
+            )
+
             val toInsert = mutableListOf<DebtPaybackEntity>()
+            val seriesToClearRecurring = mutableListOf<Long>()
+            val headsToPromote = mutableListOf<HeadPromotion>()
             val seriesLastGeneratedUpdates = mutableListOf<Pair<Long, Long>>()
             val seriesToDeactivate = mutableListOf<Long>()
             val anchorsToStamp = mutableListOf<Triple<Long, Long, Long>>()
 
             for ((seriesId, seriesItems) in groupedBySeries) {
-                val nonDeletedRecurring = seriesItems.filter { !it.isDeleted && it.isRecurring }
-                if (nonDeletedRecurring.isEmpty()) continue
+                val nonDeletedInSeries = seriesItems.filter { !it.isDeleted }
+                if (nonDeletedInSeries.isEmpty()) continue
 
-                val personId = nonDeletedRecurring.first().personId
-                if (personId !in activePersonIds) continue
-
-                val latestNonDeleted = nonDeletedRecurring.maxWith(
+                val nonDeletedRecurring = nonDeletedInSeries.filter { it.isRecurring }
+                val latestNonDeleted = nonDeletedInSeries.maxWith(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
-                if (!latestNonDeleted.isRecurrenceActive) continue
+                val latestTemplate = seriesItems.maxWith(
+                    compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
+                )
+                val personId = latestNonDeleted.personId
+                val personIsActive = personId in activePersonIds
+                val seriesIsActive = latestTemplate.isRecurrenceActive &&
+                    (latestTemplate.recurrenceInterval != null || nonDeletedRecurring.isNotEmpty())
 
+                // If series is paused/stopped or person is inactive/archived, still collapse any
+                // duplicate recurring labels down to at most the single latest non-deleted entry.
+                if (!personIsActive || !seriesIsActive) {
+                    if (nonDeletedRecurring.size > 1 ||
+                        (nonDeletedRecurring.size == 1 && nonDeletedRecurring.first().id != latestNonDeleted.id)
+                    ) {
+                        seriesToClearRecurring.add(seriesId)
+                        headsToPromote.add(
+                            HeadPromotion(
+                                id = latestNonDeleted.id,
+                                seriesId = seriesId,
+                                interval = latestTemplate.recurrenceInterval ?: latestNonDeleted.recurrenceInterval,
+                                endType = latestTemplate.recurrenceEndType ?: latestNonDeleted.recurrenceEndType,
+                                endDate = latestTemplate.recurrenceEndDate ?: latestNonDeleted.recurrenceEndDate,
+                                maxCount = latestTemplate.recurrenceMaxCount ?: latestNonDeleted.recurrenceMaxCount,
+                                isActive = false
+                            )
+                        )
+                    }
+                    continue
+                }
+
+                val template = if (latestNonDeleted.isRecurring) latestNonDeleted else latestTemplate
                 val anchorItem = seriesItems.minWith(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
@@ -364,10 +405,10 @@ class DebtRepository(
 
                 val plan = RecurrenceScheduler.planSeriesOccurrences(
                     anchorMillis = anchorItem.date,
-                    interval = latestNonDeleted.recurrenceInterval,
-                    endType = latestNonDeleted.recurrenceEndType,
-                    endDateMillis = latestNonDeleted.recurrenceEndDate,
-                    maxCount = latestNonDeleted.recurrenceMaxCount,
+                    interval = template.recurrenceInterval,
+                    endType = template.recurrenceEndType,
+                    endDateMillis = template.recurrenceEndDate,
+                    maxCount = template.recurrenceMaxCount,
                     existingDays = existingDays,
                     savedLastGeneratedDay = maxSavedLastDay,
                     nowMillis = nowMillis,
@@ -391,20 +432,64 @@ class DebtRepository(
                 }
 
                 if (plan.occurrencesToCreate.isNotEmpty()) {
-                    plan.occurrencesToCreate.forEach { occ ->
+                    // Older entries become regular debts; only the newest occurrence gets isRecurring = true
+                    seriesToClearRecurring.add(seriesId)
+                    val lastIdx = plan.occurrencesToCreate.lastIndex
+                    val newHeadIsAfterExisting = plan.occurrencesToCreate.last().dayKey >=
+                        RecurrenceScheduler.toDayKey(latestNonDeleted.date, timeZone)
+
+                    plan.occurrencesToCreate.forEachIndexed { idx, occ ->
+                        val isNewestRow = (idx == lastIdx) && newHeadIsAfterExisting
                         toInsert.add(
-                            latestNonDeleted.copy(
+                            template.copy(
                                 id = 0L,
                                 date = occ.timestampMillis,
                                 isPinned = false,
                                 isPinnedBottom = false,
                                 isDeleted = false,
                                 deletedTimestamp = 0L,
-                                isRecurring = true,
+                                isRecurring = isNewestRow,
                                 isRecurrenceActive = !plan.reachedEnd,
                                 recurrenceSeriesId = seriesId,
                                 recurrenceInstanceDay = occ.dayKey,
                                 recurrenceLastGeneratedDay = targetLastDay
+                            )
+                        )
+                    }
+
+                    if (!newHeadIsAfterExisting) {
+                        headsToPromote.add(
+                            HeadPromotion(
+                                id = latestNonDeleted.id,
+                                seriesId = seriesId,
+                                interval = template.recurrenceInterval,
+                                endType = template.recurrenceEndType,
+                                endDate = template.recurrenceEndDate,
+                                maxCount = template.recurrenceMaxCount,
+                                isActive = !plan.reachedEnd
+                            )
+                        )
+                    }
+                } else {
+                    // No new occurrences generated today: ensure strictly the single latest non-deleted row
+                    // carries isRecurring = true (fixes legacy multi-badged series & post-delete promotion)
+                    val needsSingleHeadFix = nonDeletedRecurring.size != 1 ||
+                        nonDeletedRecurring.first().id != latestNonDeleted.id ||
+                        latestNonDeleted.recurrenceInterval != template.recurrenceInterval ||
+                        latestNonDeleted.recurrenceEndType != template.recurrenceEndType ||
+                        latestNonDeleted.recurrenceEndDate != template.recurrenceEndDate ||
+                        latestNonDeleted.recurrenceMaxCount != template.recurrenceMaxCount
+                    if (needsSingleHeadFix) {
+                        seriesToClearRecurring.add(seriesId)
+                        headsToPromote.add(
+                            HeadPromotion(
+                                id = latestNonDeleted.id,
+                                seriesId = seriesId,
+                                interval = template.recurrenceInterval,
+                                endType = template.recurrenceEndType,
+                                endDate = template.recurrenceEndDate,
+                                maxCount = template.recurrenceMaxCount,
+                                isActive = !plan.reachedEnd
                             )
                         )
                     }
@@ -415,13 +500,33 @@ class DebtRepository(
                 }
             }
 
-            if (toInsert.isNotEmpty() || anchorsToStamp.isNotEmpty() || seriesLastGeneratedUpdates.isNotEmpty() || seriesToDeactivate.isNotEmpty()) {
+            val hasChanges = toInsert.isNotEmpty() ||
+                anchorsToStamp.isNotEmpty() ||
+                seriesToClearRecurring.isNotEmpty() ||
+                headsToPromote.isNotEmpty() ||
+                seriesLastGeneratedUpdates.isNotEmpty() ||
+                seriesToDeactivate.isNotEmpty()
+
+            if (hasChanges) {
                 db.withTransaction {
                     anchorsToStamp.forEach { (itemId, seriesId, day) ->
                         debtPaybackDao.stampSeriesIdentity(itemId, seriesId, day)
                     }
+                    seriesToClearRecurring.distinct().forEach { seriesId ->
+                        debtPaybackDao.clearSeriesRecurringFlag(seriesId)
+                    }
                     if (toInsert.isNotEmpty()) {
                         debtPaybackDao.insertAll(toInsert)
+                    }
+                    headsToPromote.forEach { head ->
+                        debtPaybackDao.promoteAsSeriesHead(
+                            id = head.id,
+                            interval = head.interval,
+                            endType = head.endType,
+                            endDate = head.endDate,
+                            maxCount = head.maxCount,
+                            isActive = head.isActive
+                        )
                     }
                     seriesLastGeneratedUpdates.forEach { (seriesId, lastDay) ->
                         debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, lastDay)
@@ -482,10 +587,42 @@ class DebtRepository(
     suspend fun updateDebt(item: DebtPaybackEntity) = withContext(Dispatchers.IO) {
         val existing = debtPaybackDao.getItemById(item.id)
         val tz = TimeZone.getDefault()
-        val seriesId = item.recurrenceSeriesId ?: if (item.isRecurring) item.id else null
-        val newInstanceDay = if (item.isRecurring) RecurrenceScheduler.toDayKey(item.date, tz) else null
+
+        // Editing an older demoted regular entry from a recurring series (note/amount/date tweak)
+        // must preserve its internal series tracking metadata and NOT stop the active series!
+        if (existing != null && !existing.isRecurring && !item.isRecurring && existing.recurrenceSeriesId != null) {
+            val preserved = item.copy(
+                isRecurring = false,
+                recurrenceInterval = existing.recurrenceInterval,
+                recurrenceEndType = existing.recurrenceEndType,
+                recurrenceEndDate = existing.recurrenceEndDate,
+                recurrenceMaxCount = existing.recurrenceMaxCount,
+                isRecurrenceActive = existing.isRecurrenceActive,
+                recurrenceSeriesId = existing.recurrenceSeriesId,
+                recurrenceInstanceDay = existing.recurrenceInstanceDay,
+                recurrenceLastGeneratedDay = existing.recurrenceLastGeneratedDay
+            )
+            debtPaybackDao.update(preserved)
+            triggerAutoBackup()
+            return@withContext
+        }
+
+        // Turning recurring ON for an old demoted entry starts a fresh series rooted at this entry
+        val startingNewSeriesFromOldMember = existing != null &&
+            !existing.isRecurring &&
+            item.isRecurring &&
+            existing.recurrenceSeriesId != null &&
+            existing.recurrenceSeriesId != item.id
+
+        val seriesId = when {
+            !item.isRecurring -> existing?.recurrenceSeriesId
+            startingNewSeriesFromOldMember -> item.id
+            else -> item.recurrenceSeriesId ?: existing?.recurrenceSeriesId ?: item.id
+        }
+        val newInstanceDay = if (item.isRecurring) RecurrenceScheduler.toDayKey(item.date, tz) else existing?.recurrenceInstanceDay
 
         val scheduleChanged = existing == null ||
+            startingNewSeriesFromOldMember ||
             existing.isRecurring != item.isRecurring ||
             RecurrenceScheduler.toDayKey(existing.date, tz) != RecurrenceScheduler.toDayKey(item.date, tz) ||
             existing.recurrenceInterval != item.recurrenceInterval ||
@@ -502,18 +639,31 @@ class DebtRepository(
             )
         } else {
             item.copy(
+                isRecurring = false,
+                recurrenceInterval = null,
+                recurrenceEndType = null,
+                recurrenceEndDate = null,
+                recurrenceMaxCount = null,
                 isRecurrenceActive = false,
+                recurrenceSeriesId = seriesId,
+                recurrenceInstanceDay = newInstanceDay,
                 recurrenceLastGeneratedDay = null
             )
         }
 
         debtPaybackDao.update(normalizedItem)
-        if (item.isRecurring && seriesId != null) {
-            if (scheduleChanged) {
-                debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
-            }
-            if (existing == null || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
-                debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
+        if (seriesId != null) {
+            if (item.isRecurring) {
+                if (scheduleChanged) {
+                    debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
+                }
+                if (existing == null || startingNewSeriesFromOldMember || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
+                    debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
+                }
+            } else if (existing?.isRecurring == true) {
+                // User explicitly turned OFF Recurring on the active head row
+                debtPaybackDao.clearSeriesRecurringFlag(seriesId)
+                debtPaybackDao.setSeriesRecurrenceActive(seriesId, false)
             }
         }
         if (item.isRecurring && item.isRecurrenceActive) {
