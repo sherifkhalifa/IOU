@@ -2205,32 +2205,54 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var isAutoSyncRunning = false
+    private var lastAutoSyncFailureAt = 0L
+
     fun checkAndRunAutoSync() {
+        if (isAutoSyncRunning) return
         viewModelScope.launch {
-            val now = System.currentTimeMillis()
-            val isWebDav = WebDavSyncHelper.isWebDavEnabled(getApplication())
-            val lastSync = if (isWebDav) {
-                WebDavSyncHelper.getLastSyncTime(getApplication())
-            } else {
-                ThemeHelper.getLastLocalBackupTime(getApplication())
-            }
+            isAutoSyncRunning = true
+            try {
+                val now = System.currentTimeMillis()
+                val twentyFourHoursMillis = 24L * 3600 * 1000L
+                val failureCooldownMillis = 15L * 60 * 1000L
+                val isWebDav = WebDavSyncHelper.isWebDavEnabled(getApplication())
 
-            // Strictly auto-sync only every 24 hours (if exceeded 24 hours or never synced)
-            val twentyFourHoursMillis = 24L * 3600 * 1000L
-            val shouldAutoSync = (lastSync <= 0L) || ((now - lastSync) >= twentyFourHoursMillis)
+                val lastLocal = ThemeHelper.getLastLocalBackupTime(getApplication())
+                val needsLocal = (lastLocal <= 0L) || ((now - lastLocal) >= twentyFourHoursMillis)
 
-            if (shouldAutoSync) {
-                try {
-                    val file = SqliteBackupHelper.createBackup(getApplication())
-                    refreshBackups()
-                    lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
-                    if (isWebDav) {
-                        WebDavSyncHelper.uploadBackup(getApplication(), file)
-                        lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                val lastWebDav = if (isWebDav) WebDavSyncHelper.getLastSyncTime(getApplication()) else 0L
+                val needsWebDav = isWebDav &&
+                    ((lastWebDav <= 0L) || ((now - lastWebDav) >= twentyFourHoursMillis)) &&
+                    ((lastAutoSyncFailureAt <= 0L) || ((now - lastAutoSyncFailureAt) >= failureCooldownMillis))
+
+                if (needsLocal || needsWebDav) {
+                    var backupFile: File? = null
+                    try {
+                        backupFile = SqliteBackupHelper.createBackup(getApplication())
+                        refreshBackups()
+                        lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(getApplication())
+                    } catch (e: Exception) {
+                        lastAutoSyncFailureAt = now
+                        snackbarMessage.value = "Auto-backup error: ${e.message}"
                     }
-                } catch (_: Exception) {}
+
+                    if (needsWebDav && backupFile != null) {
+                        val result = WebDavSyncHelper.uploadBackup(getApplication(), backupFile)
+                        result.onSuccess {
+                            lastAutoSyncFailureAt = 0L
+                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                        }.onFailure { err ->
+                            lastAutoSyncFailureAt = now
+                            lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(getApplication())
+                            snackbarMessage.value = "WebDAV auto-sync failed: ${err.message}"
+                        }
+                    }
+                }
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
+            } finally {
+                isAutoSyncRunning = false
             }
-            isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
         }
     }
 
@@ -2315,6 +2337,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     merge = merge
                 )
                 if (success) {
+                    repository.processDueRecurringDebts()
                     refreshBackups()
                     val msg = if (merge) "Merged database successfully" else "Restored database successfully"
                     snackbarMessage.value = msg
@@ -2343,6 +2366,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     merge = merge
                 )
                 if (success) {
+                    repository.processDueRecurringDebts()
                     refreshBackups()
                     val msg = if (merge) "Merged database successfully" else "Restored database successfully"
                     snackbarMessage.value = msg
@@ -2393,6 +2417,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                         merge = merge
                     )
                     if (success) {
+                        repository.processDueRecurringDebts()
                         refreshBackups()
                         val msg = if (merge) "Merged cloud backup successfully" else "Restored cloud backup successfully"
                         snackbarMessage.value = msg

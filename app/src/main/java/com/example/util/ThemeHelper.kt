@@ -242,13 +242,11 @@ object ThemeHelper {
 
     fun isSyncOver24Hours(context: Context): Boolean {
         val now = System.currentTimeMillis()
-        val lastLocal = getLastLocalBackupTime(context)
-        val lastWebDav = if (WebDavSyncHelper.isWebDavEnabled(context)) {
+        val lastSync = if (WebDavSyncHelper.isWebDavEnabled(context)) {
             WebDavSyncHelper.getLastSyncTime(context)
         } else {
-            0L
+            getLastLocalBackupTime(context)
         }
-        val lastSync = maxOf(lastLocal, lastWebDav)
         val twentyFourHoursMillis = 24L * 3600 * 1000L
         return (lastSync <= 0L) || ((now - lastSync) >= twentyFourHoursMillis)
     }

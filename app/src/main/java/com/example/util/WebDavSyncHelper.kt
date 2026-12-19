@@ -216,18 +216,14 @@ object WebDavSyncHelper {
             return@withContext Result.failure(IllegalArgumentException("Server URL is not set"))
         }
 
+        if (!localFile.exists() || localFile.length() <= 0L) {
+            setLastSyncStatus(context, "Error: Backup file is missing or empty")
+            return@withContext Result.failure(IllegalStateException("Backup file is missing or empty"))
+        }
+
         val auth = Credentials.basic(username, password.trim(), java.nio.charset.StandardCharsets.UTF_8)
         val folderUrl = normalizeUrl(rawServerUrl, folder)
         val fileUrl = "${folderUrl}${localFile.name}"
-
-        // Aggressively prune remote backups of this extension before uploading so only (max - 1) exist
-        val max = ThemeHelper.getMaxRetainedBackups(context)
-        if (max > 0) {
-            val keepBefore = maxOf(0, max - 1)
-            try {
-                pruneRemoteBackups(context, targetExtension = localFile.extension.lowercase(), targetKeepOverride = keepBefore)
-            } catch (_: Exception) {}
-        }
 
         try {
             // Step 1: Ensure remote directory exists by sending MKCOL

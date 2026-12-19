@@ -23,6 +23,9 @@ interface PersonDao {
     @Query("SELECT * FROM person WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name COLLATE NOCASE ASC")
     fun getArchivedPersonsFlow(): Flow<List<PersonEntity>>
 
+    @Query("SELECT * FROM person ORDER BY id ASC")
+    suspend fun getAllPersonsIncludingDeletedAndArchived(): List<PersonEntity>
+
     @Query("UPDATE person SET is_archived = :isArchived WHERE id = :id")
     suspend fun setArchived(id: Long, isArchived: Boolean)
 

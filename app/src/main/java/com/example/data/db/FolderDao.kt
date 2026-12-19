@@ -26,6 +26,9 @@ interface FolderDao {
     @Query("SELECT * FROM iou_folder WHERE is_deleted = 0 AND is_archived = 1 ORDER BY name ASC")
     fun getArchivedFoldersFlow(): Flow<List<FolderEntity>>
 
+    @Query("SELECT * FROM iou_folder ORDER BY id ASC")
+    suspend fun getAllFoldersIncludingDeletedAndArchived(): List<FolderEntity>
+
     @Query("SELECT * FROM iou_folder WHERE id = :id LIMIT 1")
     suspend fun getFolderById(id: Long): FolderEntity?
 

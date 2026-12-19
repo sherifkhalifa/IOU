@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.processRecurringDebts()
+        viewModel.checkAndRunAutoSync()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
