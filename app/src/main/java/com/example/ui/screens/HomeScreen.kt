@@ -209,6 +209,13 @@ fun HomeScreen(
     val displayedPeopleSummaries by viewModel.displayedPeopleSummaries.collectAsState()
     val displayedFavoriteSummaries by viewModel.displayedFavoriteSummaries.collectAsState()
     val displayedAllDebts by viewModel.displayedAllDebts.collectAsState()
+    val activeRecurringSeriesIds = remember(allPersonSummaries) {
+        allPersonSummaries
+            .flatMap { it.activeItems }
+            .filter { it.isRecurring && it.isRecurrenceActive }
+            .map { it.recurrenceSeriesId ?: it.id }
+            .toSet()
+    }
     val allFolders by viewModel.allFolders.collectAsState()
     val currentFolderId by viewModel.currentFolderId.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
@@ -1760,7 +1767,7 @@ fun HomeScreen(
                                                                             }
                                                                         }
                                                                     }
-                                                                } else if (debt.recurrenceSeriesId != null) {
+                                                                } else if (debt.recurrenceSeriesId != null && debt.recurrenceSeriesId in activeRecurringSeriesIds) {
                                                                     Row(
                                                                         verticalAlignment = Alignment.CenterVertically,
                                                                         modifier = Modifier.align(Alignment.CenterVertically)

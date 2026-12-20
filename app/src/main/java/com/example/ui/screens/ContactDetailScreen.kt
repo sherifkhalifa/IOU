@@ -335,6 +335,13 @@ fun ContactDetailScreen(
         return result
     }
 
+    val activeRecurringSeriesIds = remember(allPersonItems) {
+        allPersonItems
+            .filter { !it.isDeleted && it.isRecurring && it.isRecurrenceActive }
+            .map { it.recurrenceSeriesId ?: it.id }
+            .toSet()
+    }
+
     // Filter and Sort display items
     val filteredDisplayItems = remember(displayItems, searchQuery, contactFilter, contactSort, activePersonFolderId, personFolders) {
         val q = searchQuery.trim().lowercase()
@@ -1645,7 +1652,7 @@ fun ContactDetailScreen(
                                                                 )
                                                             }
                                                         }
-                                                    } else if (item.recurrenceSeriesId != null) {
+                                                    } else if (item.recurrenceSeriesId != null && item.recurrenceSeriesId in activeRecurringSeriesIds) {
                                                         Row(
                                                             verticalAlignment = Alignment.CenterVertically
                                                         ) {

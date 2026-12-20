@@ -133,6 +133,12 @@ fun AdvancedSearchScreen(
     val currency by viewModel.currency.collectAsState()
     val summaries by viewModel.personSummaries.collectAsState()
     val allDebts by viewModel.allItems.collectAsState()
+    val activeRecurringSeriesIds = remember(allDebts) {
+        allDebts
+            .filter { !it.isDeleted && it.isRecurring && it.isRecurrenceActive }
+            .map { it.recurrenceSeriesId ?: it.id }
+            .toSet()
+    }
     val allFolders by viewModel.allFolders.collectAsState()
     val snackbarMessage by viewModel.snackbarMessage.collectAsState()
 
@@ -1038,7 +1044,7 @@ fun AdvancedSearchScreen(
                                                     tint = if (debt.isRecurrenceActive) Color(0xFF2563EB) else Color(0xFFD97706),
                                                     modifier = Modifier.size(13.dp)
                                                 )
-                                            } else if (debt.recurrenceSeriesId != null) {
+                                            } else if (debt.recurrenceSeriesId != null && debt.recurrenceSeriesId in activeRecurringSeriesIds) {
                                                 Spacer(modifier = Modifier.width(4.dp))
                                                 Icon(
                                                     imageVector = Icons.Default.Repeat,

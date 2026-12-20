@@ -523,12 +523,12 @@ class DebtRepository(
                 )
                 val personId = latestNonDeleted.personId
                 val personIsActive = personId in activePersonIds
-                val hasAnyInterval = seriesItems.any { !it.recurrenceInterval.isNullOrBlank() }
+                val hasDeletedActiveHead = seriesItems.any { it.isDeleted && it.isRecurring && it.isRecurrenceActive }
 
-                // If a demoted series has zero recurring rows and zero schedule interval left,
-                // it is an orphaned leftover shell from an earlier cleared series — clean its
-                // code so stale "Past repeat" hints never linger forever.
-                if (nonDeletedRecurring.isEmpty() && !hasAnyInterval) {
+                // If no live row is marked recurring and no active head was just soft-deleted
+                // (awaiting promotion), this series was disabled or orphaned — clear its code
+                // and stale metadata so "Past repeat" hints never linger.
+                if (nonDeletedRecurring.isEmpty() && !hasDeletedActiveHead) {
                     seriesToClearEntirely.add(seriesId)
                     continue
                 }
@@ -784,6 +784,7 @@ class DebtRepository(
                 }
                 debtPaybackDao.update(plainItem)
             }
+            processDueRecurringDebts()
             triggerAutoBackup()
             return@withContext UpdateDebtResult(recurrenceCleared = existingSeriesId != null)
         }
