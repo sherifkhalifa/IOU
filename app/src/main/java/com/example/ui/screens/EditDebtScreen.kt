@@ -141,35 +141,45 @@ fun EditDebtScreen(
         SimpleDateFormat(currentDateFormat, Locale.US)
     }
 
-    // Recurring state
-    var isRecurring by remember { mutableStateOf(initialItem.isRecurring) }
-    val parsedRecurrence = remember(initialItem.recurrenceInterval) {
-        RecurrenceHelper.parseInterval(initialItem.recurrenceInterval)
+    // Recurring state (shared across the entire series via recurrenceSeriesId)
+    val itemSeriesId = initialItem.recurrenceSeriesId
+    val seriesHead = remember(itemSeriesId, allItems) {
+        if (itemSeriesId != null) {
+            allItems
+                .filter { !it.isDeleted && (it.recurrenceSeriesId == itemSeriesId || it.id == itemSeriesId) }
+                .maxWithOrNull(compareBy<DebtPaybackEntity> { it.isRecurring }.thenBy { it.date }.thenBy { it.id })
+        } else null
     }
-    var recurrenceInterval by remember { mutableStateOf(parsedRecurrence.baseInterval) }
-    var selectedDailyWeekdays by remember { mutableStateOf(parsedRecurrence.selectedDays) }
-    var customIntervalValue by remember { mutableStateOf(parsedRecurrence.customValue) }
-    var customIntervalUnit by remember { mutableStateOf(parsedRecurrence.customUnit) }
-    var recurrenceEndType by remember { mutableStateOf(initialItem.recurrenceEndType ?: "INDEFINITE") }
-    val initialRecurrenceEndDateMillis = remember(initialItem.id) {
-        initialItem.recurrenceEndDate ?: (System.currentTimeMillis() + 90L * 24 * 3600 * 1000L)
-    }
-    var recurrenceEndDateMillis by remember { mutableLongStateOf(initialRecurrenceEndDateMillis) }
-    var showRecurrenceDatePicker by remember { mutableStateOf(false) }
-    var recurrenceCountText by remember { mutableStateOf(initialItem.recurrenceMaxCount?.toString() ?: "6") }
-    var isRecurrenceActive by remember { mutableStateOf(initialItem.isRecurrenceActive) }
+    val initialEffectiveIsRecurring = initialItem.isRecurring || (itemSeriesId != null && seriesHead != null)
+    val scheduleSource = if (initialItem.isRecurring) initialItem else (seriesHead ?: initialItem)
 
-    val recurrenceChanged = isRecurring != initialItem.isRecurring || (
-        isRecurring && (
-            recurrenceInterval != parsedRecurrence.baseInterval ||
-            (recurrenceInterval == "DAILY" && selectedDailyWeekdays != parsedRecurrence.selectedDays) ||
-            (recurrenceInterval == "CUSTOM" && (customIntervalValue != parsedRecurrence.customValue || customIntervalUnit != parsedRecurrence.customUnit)) ||
-            recurrenceEndType != (initialItem.recurrenceEndType ?: "INDEFINITE") ||
-            (recurrenceEndType == "UNTIL_DATE" && recurrenceEndDateMillis != initialRecurrenceEndDateMillis) ||
-            (recurrenceEndType == "OCCURRENCES" && recurrenceCountText != (initialItem.recurrenceMaxCount?.toString() ?: "6")) ||
-            isRecurrenceActive != initialItem.isRecurrenceActive
-        )
-    )
+    var isRecurring by remember(initialItem.id) { mutableStateOf(initialEffectiveIsRecurring) }
+    val parsedRecurrence = remember(scheduleSource.recurrenceInterval) {
+        RecurrenceHelper.parseInterval(scheduleSource.recurrenceInterval)
+    }
+    var recurrenceInterval by remember(initialItem.id) { mutableStateOf(parsedRecurrence.baseInterval) }
+    var selectedDailyWeekdays by remember(initialItem.id) { mutableStateOf(parsedRecurrence.selectedDays) }
+    var customIntervalValue by remember(initialItem.id) { mutableStateOf(parsedRecurrence.customValue) }
+    var customIntervalUnit by remember(initialItem.id) { mutableStateOf(parsedRecurrence.customUnit) }
+    var recurrenceEndType by remember(initialItem.id) { mutableStateOf(scheduleSource.recurrenceEndType ?: "INDEFINITE") }
+    val initialRecurrenceEndDateMillis = remember(initialItem.id, scheduleSource.recurrenceEndDate) {
+        scheduleSource.recurrenceEndDate ?: (System.currentTimeMillis() + 90L * 24 * 3600 * 1000L)
+    }
+    var recurrenceEndDateMillis by remember(initialItem.id) { mutableLongStateOf(initialRecurrenceEndDateMillis) }
+    var showRecurrenceDatePicker by remember { mutableStateOf(false) }
+    var recurrenceCountText by remember(initialItem.id) { mutableStateOf(scheduleSource.recurrenceMaxCount?.toString() ?: "6") }
+    var isRecurrenceActive by remember(initialItem.id) { mutableStateOf(scheduleSource.isRecurrenceActive) }
+
+    val scheduleFieldsChanged =
+        recurrenceInterval != parsedRecurrence.baseInterval ||
+        (recurrenceInterval == "DAILY" && selectedDailyWeekdays != parsedRecurrence.selectedDays) ||
+        (recurrenceInterval == "CUSTOM" && (customIntervalValue != parsedRecurrence.customValue || customIntervalUnit != parsedRecurrence.customUnit)) ||
+        recurrenceEndType != (scheduleSource.recurrenceEndType ?: "INDEFINITE") ||
+        (recurrenceEndType == "UNTIL_DATE" && recurrenceEndDateMillis != initialRecurrenceEndDateMillis) ||
+        (recurrenceEndType == "OCCURRENCES" && recurrenceCountText != (scheduleSource.recurrenceMaxCount?.toString() ?: "6")) ||
+        isRecurrenceActive != scheduleSource.isRecurrenceActive
+
+    val recurrenceChanged = isRecurring != initialEffectiveIsRecurring || (isRecurring && scheduleFieldsChanged)
 
     val hasUnsavedChanges =
         amountText != initialAmountText ||
@@ -238,7 +248,14 @@ fun EditDebtScreen(
             "Guardado — la última entrada es ahora la recurrente",
             "Gespeichert — der letzte Eintrag ist jetzt wiederkehrend"
         )
-        viewModel.updateDebt(updated) { result ->
+        val shouldClearSeries = initialEffectiveIsRecurring && !isRecurring
+        val shouldPreservePastEntry = !initialItem.isRecurring && initialEffectiveIsRecurring && isRecurring && !scheduleFieldsChanged
+
+        viewModel.updateDebt(
+            item = updated,
+            clearRecurrenceSeries = shouldClearSeries,
+            preservePastEntrySeries = shouldPreservePastEntry
+        ) { result ->
             if (result.recurringMovedToLatest) {
                 Toast.makeText(context, movedMsg, Toast.LENGTH_LONG).show()
             }
@@ -648,13 +665,21 @@ fun EditDebtScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(IouStrings.recurringPayment(), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     Text(
-                                        if (!initialItem.isRecurring && initialItem.recurrenceSeriesId != null) {
+                                        if (initialEffectiveIsRecurring && !initialItem.isRecurring) {
                                             str(
-                                                "Past repeat — enabling updates the latest entry as recurring",
-                                                "تكرار سابق — التفعيل يجعل آخر معاملة هي المتكررة",
-                                                "Récurrence passée — la dernière entrée deviendra récurrente",
-                                                "Repetición pasada — al activar se aplica a la última entrada",
-                                                "Frühere Wdh. — Aktivieren gilt für den letzten Eintrag"
+                                                "Part of a recurring series — turn off to remove recurring from all entries",
+                                                "ضمن سلسلة متكررة — إيقافه يزيل التكرار من كل المعاملات",
+                                                "Liée à une série — désactiver retire la récurrence partout",
+                                                "Parte de una serie — desactivar quita la repetición en todas",
+                                                "Teil einer Serie — Aus entfernt Wdh. bei allen Einträgen"
+                                            )
+                                        } else if (initialEffectiveIsRecurring) {
+                                            str(
+                                                "Turn off to remove recurring and hints from all linked entries",
+                                                "إيقافه يزيل التكرار والتلميح من كل المعاملات المرتبطة",
+                                                "Désactiver retire la récurrence de toutes les entrées liées",
+                                                "Desactivar quita la repetición de todas las entradas vinculadas",
+                                                "Aus entfernt Wdh. und Hinweise von allen verknüpften Einträgen"
                                             )
                                         } else {
                                             str("Schedule future recurrences automatically", "جدولة التكرار المستقبلي تلقائياً", "Planifier automatiquement les récurrences", "Programar pagos futuros automáticamente", "Zukünftige Wiederholungen automatisch planen")
@@ -857,7 +882,7 @@ fun EditDebtScreen(
                                 )
                             }
 
-                            if (initialItem.isRecurring && !isRecurrenceActive) {
+                            if (initialEffectiveIsRecurring && !isRecurrenceActive) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),

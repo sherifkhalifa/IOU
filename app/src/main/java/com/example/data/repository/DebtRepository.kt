@@ -33,7 +33,8 @@ data class PickedContactData(
 data class UpdateDebtResult(
     val recurringMovedToLatest: Boolean = false,
     val latestEntryId: Long? = null,
-    val latestEntryDateMillis: Long? = null
+    val latestEntryDateMillis: Long? = null,
+    val recurrenceCleared: Boolean = false
 )
 
 class DebtRepository(
@@ -452,6 +453,7 @@ class DebtRepository(
 
             val toInsert = mutableListOf<DebtPaybackEntity>()
             val seriesToClearRecurring = mutableListOf<Long>()
+            val seriesToClearEntirely = mutableListOf<Long>()
             val headsToPromote = mutableListOf<HeadPromotion>()
             val seriesLastGeneratedUpdates = mutableListOf<Pair<Long, Long>>()
             val seriesToDeactivate = mutableListOf<Long>()
@@ -521,6 +523,16 @@ class DebtRepository(
                 )
                 val personId = latestNonDeleted.personId
                 val personIsActive = personId in activePersonIds
+                val hasAnyInterval = seriesItems.any { !it.recurrenceInterval.isNullOrBlank() }
+
+                // If a demoted series has zero recurring rows and zero schedule interval left,
+                // it is an orphaned leftover shell from an earlier cleared series — clean its
+                // code so stale "Past repeat" hints never linger forever.
+                if (nonDeletedRecurring.isEmpty() && !hasAnyInterval) {
+                    seriesToClearEntirely.add(seriesId)
+                    continue
+                }
+
                 val seriesIsActive = (activeRecurringTemplate?.isRecurrenceActive ?: latestTemplate.isRecurrenceActive) &&
                     (activeRecurringTemplate?.recurrenceInterval != null || latestTemplate.recurrenceInterval != null || nonDeletedRecurring.isNotEmpty())
 
@@ -657,6 +669,7 @@ class DebtRepository(
             val hasChanges = toInsert.isNotEmpty() ||
                 anchorsToStamp.isNotEmpty() ||
                 seriesToClearRecurring.isNotEmpty() ||
+                seriesToClearEntirely.isNotEmpty() ||
                 headsToPromote.isNotEmpty() ||
                 seriesLastGeneratedUpdates.isNotEmpty() ||
                 seriesToDeactivate.isNotEmpty()
@@ -687,6 +700,9 @@ class DebtRepository(
                     }
                     seriesToDeactivate.forEach { seriesId ->
                         debtPaybackDao.setSeriesRecurrenceActive(seriesId, false)
+                    }
+                    seriesToClearEntirely.distinct().forEach { seriesId ->
+                        debtPaybackDao.clearEntireSeriesRecurrence(seriesId)
                     }
                 }
                 if (toInsert.isNotEmpty()) {
@@ -738,13 +754,45 @@ class DebtRepository(
         }
     }
 
-    suspend fun updateDebt(item: DebtPaybackEntity): UpdateDebtResult = withContext(Dispatchers.IO) {
+    suspend fun updateDebt(
+        item: DebtPaybackEntity,
+        clearRecurrenceSeries: Boolean = false,
+        preservePastEntrySeries: Boolean = false
+    ): UpdateDebtResult = withContext(Dispatchers.IO) {
         val existing = debtPaybackDao.getItemById(item.id)
         val tz = TimeZone.getDefault()
 
-        // Editing an older demoted regular entry from a recurring series (note/amount/date tweak)
-        // must preserve its internal series tracking metadata and NOT stop the active series!
-        if (existing != null && !existing.isRecurring && !item.isRecurring && existing.recurrenceSeriesId != null) {
+        // Explicit removal of recurring from ANY entry in a series dissolves the entire series:
+        // removes the unique series code, badge, schedule, and all "Past repeat" hints from every row.
+        val existingSeriesId = existing?.recurrenceSeriesId
+            ?: if (existing?.isRecurring == true) existing.id else null
+        if (clearRecurrenceSeries || (existing != null && !item.isRecurring && existing.isRecurring)) {
+            val plainItem = item.copy(
+                isRecurring = false,
+                recurrenceInterval = null,
+                recurrenceEndType = null,
+                recurrenceEndDate = null,
+                recurrenceMaxCount = null,
+                isRecurrenceActive = false,
+                recurrenceSeriesId = null,
+                recurrenceInstanceDay = null,
+                recurrenceLastGeneratedDay = null
+            )
+            db.withTransaction {
+                if (existingSeriesId != null) {
+                    debtPaybackDao.clearEntireSeriesRecurrence(existingSeriesId)
+                }
+                debtPaybackDao.update(plainItem)
+            }
+            triggerAutoBackup()
+            return@withContext UpdateDebtResult(recurrenceCleared = existingSeriesId != null)
+        }
+
+        // Editing amount/note/date on a past entry WITHOUT turning off recurring or changing schedule
+        // preserves its link to the series and leaves the latest entry's schedule untouched.
+        if (existing != null && !existing.isRecurring && existing.recurrenceSeriesId != null &&
+            (preservePastEntrySeries || !item.isRecurring)
+        ) {
             val preserved = item.copy(
                 isRecurring = false,
                 recurrenceInterval = existing.recurrenceInterval,
@@ -792,8 +840,8 @@ class DebtRepository(
                 recurrenceEndDate = null,
                 recurrenceMaxCount = null,
                 isRecurrenceActive = false,
-                recurrenceSeriesId = seriesId,
-                recurrenceInstanceDay = newInstanceDay,
+                recurrenceSeriesId = null,
+                recurrenceInstanceDay = null,
                 recurrenceLastGeneratedDay = null
             )
         }
@@ -853,18 +901,12 @@ class DebtRepository(
             // 3. Persist the edited row
             debtPaybackDao.update(normalizedItem)
 
-            if (seriesId != null) {
-                if (item.isRecurring) {
-                    if (scheduleChanged) {
-                        debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
-                    }
-                    if (existing == null || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
-                        debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
-                    }
-                } else if (existing?.isRecurring == true) {
-                    // User explicitly turned OFF Recurring on the active head row
-                    debtPaybackDao.clearSeriesRecurringFlag(seriesId)
-                    debtPaybackDao.setSeriesRecurrenceActive(seriesId, false)
+            if (seriesId != null && item.isRecurring) {
+                if (scheduleChanged) {
+                    debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
+                }
+                if (existing == null || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
+                    debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
                 }
             }
         }

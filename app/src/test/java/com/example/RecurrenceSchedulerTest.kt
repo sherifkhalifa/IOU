@@ -437,7 +437,7 @@ class RecurrenceSchedulerTest {
         )
 
         val merges = RecurrenceScheduler.findSplitSeriesIdsToMerge(items, utc)
-        assertEquals(listOf(20L to 10L), merges)
+        assertEquals(listOf(10L to 20L), merges)
     }
 
     @Test
@@ -515,5 +515,69 @@ class RecurrenceSchedulerTest {
             "15 Jan 2026",
             com.example.util.IouDatePickerDefaults.sanitizeMonthText("15 M1 2026")
         )
+    }
+
+    @Test
+    fun findSplitSeriesIdsToMerge_mergesDemotedNullIntervalShellIntoActiveWeeklySeries() {
+        val items = listOf(
+            // Series 10: demoted Past repeat shell whose interval was previously cleared to null
+            RecurrenceScheduler.SeriesCandidateSnapshot(10L, false, false, 0, 1.0, millis(2026, 12, 5, 14, 3), "EGP", 10L, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(11L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 10L, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(12L, false, false, 0, 1.0, millis(2026, 12, 19, 14, 3), "EGP", 10L, null, "Payment"),
+            // Series 20: active WEEKLY recurring row on overlapping 12/12
+            RecurrenceScheduler.SeriesCandidateSnapshot(20L, false, true, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 20L, "WEEKLY", "Payment")
+        )
+
+        val merges = RecurrenceScheduler.findSplitSeriesIdsToMerge(items, utc)
+        // Active series 20 wins as target, merging shell 10 into it
+        assertEquals(listOf(10L to 20L), merges)
+    }
+
+    @Test
+    fun findSplitSeriesIdsToMerge_doesNotMergeTwoNullIntervalShells() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(10L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 10L, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(20L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 20L, null, "Payment")
+        )
+
+        val merges = RecurrenceScheduler.findSplitSeriesIdsToMerge(items, utc)
+        assertTrue(merges.isEmpty())
+    }
+
+    @Test
+    fun personSummary_countsSevenRecurringOccurrencesAsOneLogicalDebt() {
+        val person = com.example.data.model.PersonEntity(id = 1L, name = "Test")
+        val recurringDays = (1..7).map { day ->
+            com.example.data.model.DebtPaybackEntity(
+                id = day.toLong(),
+                personId = 1L,
+                amount = 10.0,
+                date = millis(2026, 12, day),
+                isDebt = 0,
+                note = "Daily",
+                isRecurring = (day == 7),
+                recurrenceInterval = "DAILY",
+                isRecurrenceActive = true,
+                recurrenceSeriesId = 100L
+            )
+        }
+        val regularDebt = com.example.data.model.DebtPaybackEntity(
+            id = 50L,
+            personId = 1L,
+            amount = 25.0,
+            date = millis(2026, 12, 10),
+            isDebt = 0,
+            note = "One-off"
+        )
+
+        val seriesOnly = com.example.data.model.PersonSummary(person, recurringDays)
+        assertEquals(1, seriesOnly.logicalDebtCount)
+        assertEquals(1, seriesOnly.activeRecurringCount)
+        assertEquals(70.0, seriesOnly.netBalance, 0.0001)
+
+        val withRegular = com.example.data.model.PersonSummary(person, recurringDays + regularDebt)
+        assertEquals(2, withRegular.logicalDebtCount)
+        assertEquals(1, withRegular.activeRecurringCount)
+        assertEquals(95.0, withRegular.netBalance, 0.0001)
     }
 }

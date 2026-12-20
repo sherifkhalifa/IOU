@@ -140,6 +140,21 @@ interface DebtPaybackDao {
 
     @Query(
         "UPDATE debt_payback SET " +
+            "is_recurring = 0, " +
+            "recurrence_interval = NULL, " +
+            "recurrence_end_type = NULL, " +
+            "recurrence_end_date = NULL, " +
+            "recurrence_max_count = NULL, " +
+            "is_recurrence_active = 0, " +
+            "recurrence_series_id = NULL, " +
+            "recurrence_instance_day = NULL, " +
+            "recurrence_last_generated_day = NULL " +
+            "WHERE recurrence_series_id = :seriesId OR (id = :seriesId AND recurrence_series_id IS NULL AND is_recurring = 1)"
+    )
+    suspend fun clearEntireSeriesRecurrence(seriesId: Long)
+
+    @Query(
+        "UPDATE debt_payback SET " +
             "is_recurring = 1, " +
             "recurrence_interval = :interval, " +
             "recurrence_end_type = :endType, " +

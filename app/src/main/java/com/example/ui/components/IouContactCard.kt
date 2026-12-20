@@ -238,7 +238,7 @@ fun IouContactCard(
 
                     val txLabel = str("transaction(s)", "معاملة", "transaction(s)", "transacción(es)", "Transaktion(en)")
                     Text(
-                        text = if (!summary.person.phone.isNullOrBlank()) summary.person.phone else "${summary.activeItems.size} $txLabel",
+                        text = if (!summary.person.phone.isNullOrBlank()) summary.person.phone else "${summary.logicalDebtCount} $txLabel",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -469,7 +469,7 @@ fun IouContactCard(
                                 )
                             } else {
                                 Text(
-                                    text = "${summary.activeItems.size} $txLabel",
+                                    text = "${summary.logicalDebtCount} $txLabel",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,

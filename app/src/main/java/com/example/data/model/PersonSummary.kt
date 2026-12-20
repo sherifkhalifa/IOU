@@ -55,11 +55,38 @@ data class PersonSummary(
     val hasMultipleCurrencies: Boolean
         get() = balancesByCurrency.keys.size > 1
 
+    /**
+     * Counts each recurring series as 1 debt (regardless of how many past occurrences exist),
+     * plus every standalone regular debt. Balances continue to sum all active items.
+     */
+    val logicalDebtCount: Int
+        get() {
+            val seriesKeys = HashSet<Long>()
+            var regularCount = 0
+            for (item in activeItems) {
+                val sid = item.recurrenceSeriesId
+                when {
+                    sid != null -> seriesKeys.add(sid)
+                    item.isRecurring -> seriesKeys.add(item.id)
+                    else -> regularCount++
+                }
+            }
+            return regularCount + seriesKeys.size
+        }
+
     val activeRecurringCount: Int
-        get() = activeItems.count { it.isRecurring && it.isRecurrenceActive }
+        get() = activeItems
+            .filter { it.isRecurring && it.isRecurrenceActive }
+            .map { it.recurrenceSeriesId ?: it.id }
+            .distinct()
+            .size
 
     val pausedRecurringCount: Int
-        get() = activeItems.count { it.isRecurring && !it.isRecurrenceActive }
+        get() = activeItems
+            .filter { it.isRecurring && !it.isRecurrenceActive }
+            .map { it.recurrenceSeriesId ?: it.id }
+            .distinct()
+            .size
 
     val recurringCount: Int
         get() = activeRecurringCount + pausedRecurringCount

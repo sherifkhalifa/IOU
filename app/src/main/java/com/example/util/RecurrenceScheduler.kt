@@ -468,20 +468,20 @@ object RecurrenceScheduler {
         data class SeriesSignature(
             val seriesId: Long,
             val size: Int,
+            val hasRecurringHead: Boolean,
             val isDebt: Int,
             val amount: Double,
             val currency: String,
-            val interval: String,
+            val interval: String?,
             val notes: Set<String>,
             val dayKeys: Set<Long>
         )
 
-        val signatures = grouped.mapNotNull { (seriesId, items) ->
+        val signatures = grouped.map { (seriesId, items) ->
             val effectiveInterval = items
                 .sortedWith(compareByDescending<SeriesCandidateSnapshot> { it.isRecurring }.thenByDescending { it.dateMillis }.thenByDescending { it.id })
                 .firstNotNullOfOrNull { it.recurrenceInterval?.takeIf { s -> s.isNotBlank() } }
                 ?.let(::normalizeInterval)
-                ?: return@mapNotNull null
 
             val rep = items.maxWith(
                 compareBy<SeriesCandidateSnapshot> { it.isRecurring }
@@ -491,6 +491,7 @@ object RecurrenceScheduler {
             SeriesSignature(
                 seriesId = seriesId,
                 size = items.size,
+                hasRecurringHead = items.any { it.isRecurring },
                 isDebt = rep.isDebt,
                 amount = rep.amount,
                 currency = normalizeCurrency(rep.currencyCode),
@@ -519,7 +520,11 @@ object RecurrenceScheduler {
             if (ra == rb) return
             val sa = sigById[ra]!!
             val sb = sigById[rb]!!
-            val aWins = sa.size > sb.size || (sa.size == sb.size && ra < rb)
+            val aWins = when {
+                sa.hasRecurringHead != sb.hasRecurringHead -> sa.hasRecurringHead
+                sa.size != sb.size -> sa.size > sb.size
+                else -> ra < rb
+            }
             if (aWins) {
                 parent[rb] = ra
             } else {
@@ -534,7 +539,13 @@ object RecurrenceScheduler {
                 if (a.isDebt != b.isDebt) continue
                 if (a.currency != b.currency) continue
                 if (!amountsMatch(a.amount, b.amount)) continue
-                if (a.interval != b.interval) continue
+                val intervalsMatch = when {
+                    a.interval != null && b.interval != null -> a.interval == b.interval
+                    a.interval != null && !b.hasRecurringHead -> true
+                    b.interval != null && !a.hasRecurringHead -> true
+                    else -> false
+                }
+                if (!intervalsMatch) continue
                 if (a.notes.isNotEmpty() && b.notes.isNotEmpty() && a.notes.intersect(b.notes).isEmpty()) continue
                 if (a.dayKeys.intersect(b.dayKeys).isEmpty()) continue
                 union(a.seriesId, b.seriesId)

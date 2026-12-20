@@ -2051,14 +2051,20 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDebt(
         item: DebtPaybackEntity,
+        clearRecurrenceSeries: Boolean = false,
+        preservePastEntrySeries: Boolean = false,
         onComplete: (com.example.data.repository.UpdateDebtResult) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val result = repository.updateDebt(item)
-            snackbarMessage.value = if (result.recurringMovedToLatest) {
-                "Updated — the latest entry is now the recurring one"
-            } else {
-                "Entry updated"
+            val result = repository.updateDebt(
+                item = item,
+                clearRecurrenceSeries = clearRecurrenceSeries,
+                preservePastEntrySeries = preservePastEntrySeries
+            )
+            snackbarMessage.value = when {
+                result.recurrenceCleared -> "Recurring removed — all entries are now regular debts"
+                result.recurringMovedToLatest -> "Updated — the latest entry is now the recurring one"
+                else -> "Entry updated"
             }
             onComplete(result)
         }
