@@ -296,18 +296,15 @@ object RecurrenceScheduler {
     private fun amountsMatch(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) < 0.0001
 
     /**
-     * Determines which existing entries for the same contact should be adopted into the same
-     * recurring series when turning recurring ON (or modifying schedule) on [editedId].
+     * Determines which existing entries for the same contact belong to the same
+     * recurring series when editing [editedId].
      *
      * Rules:
      * 1. Existing non-deleted siblings already in [existingSeriesId] are always retained in
      *    the series (even if amount/date was edited or one of them was already recurring).
-     * 2. Unlinked rows (`recurrenceSeriesId == null`) on exact scheduled days after either
-     *    [editedDateMillis] or [originalDateMillis] are adopted if they match `isDebt`,
-     *    `currencyCode`, either [editedAmount] or [originalAmount], and compatible `note`.
-     * 3. Split series created by earlier builds (different non-null `recurrenceSeriesId`) are
-     *    merged ONLY when they match `isDebt`, `currencyCode`, amount, compatible `note`,
-     *    identical non-empty `recurrenceInterval`, AND share at least one scheduled/anchor day.
+     * 2. Unlinked rows (`recurrenceSeriesId == null`) and separate existing series are NEVER
+     *    adopted or guessed, because identical dates/amounts/notes may be separate unrelated debts.
+     *    Turning recurring ON creates fresh occurrences strictly for this series's unique code.
      */
     fun findSeriesCandidateIdsToAdopt(
         editedId: Long,
@@ -328,134 +325,14 @@ object RecurrenceScheduler {
         editedNote: String? = null
     ): Map<Long, Long> {
         val result = LinkedHashMap<Long, Long>()
-        val adoptedDays = HashSet<Long>()
-        val effectiveCurrency = normalizeCurrency(editedCurrencyCode)
-        val maxCandidateMillis = maxOf(
-            nowMillis,
-            editedDateMillis,
-            samePersonItems.filter { !it.isDeleted }.maxOfOrNull { it.dateMillis } ?: nowMillis
-        )
-
-        // 1. Always preserve non-deleted siblings already belonging to existingSeriesId
         if (existingSeriesId != null) {
             samePersonItems
                 .filter { !it.isDeleted && it.id != editedId && (it.recurrenceSeriesId == existingSeriesId || it.id == existingSeriesId) }
                 .forEach { sibling ->
                     val day = toDayKey(sibling.dateMillis, timeZone)
                     result[sibling.id] = day
-                    adoptedDays.add(day)
                 }
         }
-
-        // 2. Compute expected scheduled days strictly after the edited anchor (and original anchor if shifted)
-        val editedDay = toDayKey(editedDateMillis, timeZone)
-        val originalDay = originalDateMillis?.let { toDayKey(it, timeZone) }
-        val expectedDays = LinkedHashSet<Long>()
-        expectedDays.addAll(
-            computeScheduledDayKeysAfterAnchor(
-                anchorMillis = editedDateMillis,
-                interval = interval,
-                endType = endType,
-                endDateMillis = endDateMillis,
-                maxCount = maxCount,
-                upToMillis = maxCandidateMillis,
-                timeZone = timeZone
-            )
-        )
-        if (originalDay != null && originalDay != editedDay) {
-            expectedDays.addAll(
-                computeScheduledDayKeysAfterAnchor(
-                    anchorMillis = originalDateMillis,
-                    interval = interval,
-                    endType = endType,
-                    endDateMillis = endDateMillis,
-                    maxCount = maxCount,
-                    upToMillis = maxCandidateMillis,
-                    timeZone = timeZone
-                )
-            )
-        }
-
-        // 3. Merge split series that clearly represent the same recurring schedule
-        val anchorAndExpectedDays = HashSet<Long>(expectedDays).apply {
-            add(editedDay)
-            if (originalDay != null) add(originalDay)
-            addAll(adoptedDays)
-        }
-        val otherSeriesGroups = samePersonItems
-            .filter {
-                !it.isDeleted &&
-                    it.id != editedId &&
-                    it.id !in result.keys &&
-                    it.recurrenceSeriesId != null &&
-                    it.recurrenceSeriesId != existingSeriesId
-            }
-            .groupBy { it.recurrenceSeriesId!! }
-
-        for ((_, groupItems) in otherSeriesGroups) {
-            val groupInterval = groupItems
-                .sortedWith(compareByDescending<SeriesCandidateSnapshot> { it.isRecurring }.thenByDescending { it.dateMillis }.thenByDescending { it.id })
-                .firstNotNullOfOrNull { it.recurrenceInterval?.takeIf { s -> s.isNotBlank() } }
-            if (!intervalsCompatibleForMerge(interval, groupInterval)) continue
-
-            val hasCompatibleAnchor = groupItems.any { other ->
-                val day = toDayKey(other.dateMillis, timeZone)
-                day in anchorAndExpectedDays &&
-                    other.isDebt == editedIsDebt &&
-                    normalizeCurrency(other.currencyCode) == effectiveCurrency &&
-                    (
-                        amountsMatch(other.amount, editedAmount) ||
-                            (originalAmount != null && amountsMatch(other.amount, originalAmount))
-                    ) &&
-                    notesCompatibleForSeries(editedNote, other.note)
-            }
-            if (hasCompatibleAnchor) {
-                groupItems.forEach { member ->
-                    val day = toDayKey(member.dateMillis, timeZone)
-                    result[member.id] = day
-                    adoptedDays.add(day)
-                }
-            }
-        }
-
-        val adoptableUnlinkedDays = HashSet<Long>(expectedDays).apply {
-            add(editedDay)
-            if (originalDay != null) add(originalDay)
-        }
-
-        // 4. Adopt ALL matching unlinked entries on the anchor day or scheduled days
-        //    (including exact duplicates on the same day) so they share one unique series code
-        //    and show "Past repeat" instead of being orphaned or duplicated.
-        val unlinkedMatches = samePersonItems
-            .filter { other ->
-                other.id != editedId &&
-                    !other.isDeleted &&
-                    other.id !in result.keys &&
-                    other.recurrenceSeriesId == null &&
-                    other.isDebt == editedIsDebt &&
-                    normalizeCurrency(other.currencyCode) == effectiveCurrency &&
-                    (
-                        amountsMatch(other.amount, editedAmount) ||
-                            (originalAmount != null && amountsMatch(other.amount, originalAmount))
-                    ) &&
-                    notesCompatibleForSeries(editedNote, other.note)
-            }
-            .sortedWith(
-                compareBy<SeriesCandidateSnapshot> {
-                    if (amountsMatch(it.amount, editedAmount)) 0 else 1
-                }
-                    .thenBy { it.dateMillis }
-                    .thenBy { it.id }
-            )
-
-        for (candidate in unlinkedMatches) {
-            val candidateDay = toDayKey(candidate.dateMillis, timeZone)
-            if (candidateDay in adoptableUnlinkedDays) {
-                result[candidate.id] = candidateDay
-                adoptedDays.add(candidateDay)
-            }
-        }
-
         return result
     }
 
@@ -547,6 +424,8 @@ object RecurrenceScheduler {
             val a = signatures[i]
             for (j in i + 1 until signatures.size) {
                 val b = signatures[j]
+                // Never merge two separate active recurring series — only orphaned/demoted shells
+                if (a.hasRecurringHead && b.hasRecurringHead) continue
                 if (a.isDebt != b.isDebt) continue
                 if (a.currency != b.currency) continue
                 if (!amountsMatch(a.amount, b.amount)) continue
