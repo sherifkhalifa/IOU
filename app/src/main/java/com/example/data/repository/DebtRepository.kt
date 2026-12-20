@@ -30,6 +30,12 @@ data class PickedContactData(
     val phoneNumbers: List<String>
 )
 
+data class UpdateDebtResult(
+    val recurringMovedToLatest: Boolean = false,
+    val latestEntryId: Long? = null,
+    val latestEntryDateMillis: Long? = null
+)
+
 class DebtRepository(
     private val db: AppDatabase,
     private val context: Context
@@ -463,10 +469,13 @@ class DebtRepository(
                 val latestTemplate = seriesItems.maxWith(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
+                val activeRecurringTemplate = nonDeletedRecurring.maxWithOrNull(
+                    compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
+                )
                 val personId = latestNonDeleted.personId
                 val personIsActive = personId in activePersonIds
-                val seriesIsActive = latestTemplate.isRecurrenceActive &&
-                    (latestTemplate.recurrenceInterval != null || nonDeletedRecurring.isNotEmpty())
+                val seriesIsActive = (activeRecurringTemplate?.isRecurrenceActive ?: latestTemplate.isRecurrenceActive) &&
+                    (activeRecurringTemplate?.recurrenceInterval != null || latestTemplate.recurrenceInterval != null || nonDeletedRecurring.isNotEmpty())
 
                 // If series is paused/stopped or person is inactive/archived, still collapse any
                 // duplicate recurring labels down to at most the single latest non-deleted entry.
@@ -474,15 +483,16 @@ class DebtRepository(
                     if (nonDeletedRecurring.size > 1 ||
                         (nonDeletedRecurring.size == 1 && nonDeletedRecurring.first().id != latestNonDeleted.id)
                     ) {
+                        val effectiveTemplate = activeRecurringTemplate ?: latestTemplate
                         seriesToClearRecurring.add(seriesId)
                         headsToPromote.add(
                             HeadPromotion(
                                 id = latestNonDeleted.id,
                                 seriesId = seriesId,
-                                interval = latestTemplate.recurrenceInterval ?: latestNonDeleted.recurrenceInterval,
-                                endType = latestTemplate.recurrenceEndType ?: latestNonDeleted.recurrenceEndType,
-                                endDate = latestTemplate.recurrenceEndDate ?: latestNonDeleted.recurrenceEndDate,
-                                maxCount = latestTemplate.recurrenceMaxCount ?: latestNonDeleted.recurrenceMaxCount,
+                                interval = effectiveTemplate.recurrenceInterval ?: latestNonDeleted.recurrenceInterval,
+                                endType = effectiveTemplate.recurrenceEndType ?: latestNonDeleted.recurrenceEndType,
+                                endDate = effectiveTemplate.recurrenceEndDate ?: latestNonDeleted.recurrenceEndDate,
+                                maxCount = effectiveTemplate.recurrenceMaxCount ?: latestNonDeleted.recurrenceMaxCount,
                                 isActive = false
                             )
                         )
@@ -490,7 +500,8 @@ class DebtRepository(
                     continue
                 }
 
-                val template = if (latestNonDeleted.isRecurring) latestNonDeleted else latestTemplate
+                val template = activeRecurringTemplate
+                    ?: if (latestNonDeleted.isRecurring) latestNonDeleted else latestTemplate
                 val anchorItem = seriesItems.minWith(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
@@ -680,7 +691,7 @@ class DebtRepository(
         }
     }
 
-    suspend fun updateDebt(item: DebtPaybackEntity) = withContext(Dispatchers.IO) {
+    suspend fun updateDebt(item: DebtPaybackEntity): UpdateDebtResult = withContext(Dispatchers.IO) {
         val existing = debtPaybackDao.getItemById(item.id)
         val tz = TimeZone.getDefault()
 
@@ -700,25 +711,18 @@ class DebtRepository(
             )
             debtPaybackDao.update(preserved)
             triggerAutoBackup()
-            return@withContext
+            return@withContext UpdateDebtResult()
         }
 
-        // Turning recurring ON for an old demoted entry starts a fresh series rooted at this entry
-        val startingNewSeriesFromOldMember = existing != null &&
-            !existing.isRecurring &&
-            item.isRecurring &&
-            existing.recurrenceSeriesId != null &&
-            existing.recurrenceSeriesId != item.id
-
+        // Keep an existing series unified if the user turns recurring ON on an older demoted member
+        // (never split off a competing series head on a middle entry!).
         val seriesId = when {
             !item.isRecurring -> existing?.recurrenceSeriesId
-            startingNewSeriesFromOldMember -> item.id
-            else -> item.recurrenceSeriesId ?: existing?.recurrenceSeriesId ?: item.id
+            else -> existing?.recurrenceSeriesId ?: item.recurrenceSeriesId ?: item.id
         }
         val newInstanceDay = if (item.isRecurring) RecurrenceScheduler.toDayKey(item.date, tz) else existing?.recurrenceInstanceDay
 
         val scheduleChanged = existing == null ||
-            startingNewSeriesFromOldMember ||
             existing.isRecurring != item.isRecurring ||
             RecurrenceScheduler.toDayKey(existing.date, tz) != RecurrenceScheduler.toDayKey(item.date, tz) ||
             existing.recurrenceInterval != item.recurrenceInterval ||
@@ -748,58 +752,57 @@ class DebtRepository(
         }
 
         db.withTransaction {
+            if (seriesId != null && item.isRecurring) {
+                // Clear recurring flags across the series BEFORE updating this item so this item's
+                // freshly edited schedule is unambiguously the template seen by processDueRecurringDebts().
+                if (existing == null || !existing.isRecurring || scheduleChanged) {
+                    debtPaybackDao.clearSeriesRecurringFlag(seriesId)
+                }
+            }
+
             debtPaybackDao.update(normalizedItem)
+
             if (seriesId != null) {
                 if (item.isRecurring) {
-                    // When turning recurring ON (e.g. editing a middle row of an unlinked or previously
-                    // flattened weekly series), adopt already-existing matching entries on later scheduled
-                    // dates into this series so processDueRecurringDebts() promotes the latest one instead
-                    // of generating a duplicate beside it.
                     if (existing == null || !existing.isRecurring || scheduleChanged) {
                         val allForPerson = debtPaybackDao.getItemsForPerson(item.personId)
-                        val maxCandidateMillis = maxOf(
-                            System.currentTimeMillis(),
-                            allForPerson.maxOfOrNull { it.date } ?: System.currentTimeMillis()
-                        )
-                        val expectedFutureDays = RecurrenceScheduler.computeScheduledDayKeysAfterAnchor(
-                            anchorMillis = item.date,
+                        val candidatesToAdopt = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+                            editedId = item.id,
+                            editedIsDebt = item.isDebt,
+                            editedAmount = item.amount,
+                            originalAmount = existing?.amount,
+                            editedCurrencyCode = item.currencyCode,
+                            editedDateMillis = item.date,
+                            originalDateMillis = existing?.date,
+                            existingSeriesId = existing?.recurrenceSeriesId,
                             interval = item.recurrenceInterval,
                             endType = item.recurrenceEndType,
                             endDateMillis = item.recurrenceEndDate,
                             maxCount = item.recurrenceMaxCount,
-                            upToMillis = maxCandidateMillis,
+                            samePersonItems = allForPerson.map { other ->
+                                RecurrenceScheduler.SeriesCandidateSnapshot(
+                                    id = other.id,
+                                    isDeleted = other.isDeleted,
+                                    isRecurring = other.isRecurring,
+                                    isDebt = other.isDebt,
+                                    amount = other.amount,
+                                    dateMillis = other.date,
+                                    currencyCode = other.currencyCode,
+                                    recurrenceSeriesId = other.recurrenceSeriesId
+                                )
+                            },
+                            nowMillis = System.currentTimeMillis(),
                             timeZone = tz
                         )
-                        if (expectedFutureDays.isNotEmpty()) {
-                            val adoptedDays = HashSet<Long>()
-                            val effectiveCurrency = item.currencyCode?.trim().orEmpty()
-                            val candidates = allForPerson
-                                .filter { other ->
-                                    other.id != item.id &&
-                                        !other.isDeleted &&
-                                        !other.isRecurring &&
-                                        other.isDebt == item.isDebt &&
-                                        abs(other.amount - item.amount) < 0.0001 &&
-                                        other.currencyCode?.trim().orEmpty().equals(effectiveCurrency, ignoreCase = true) &&
-                                        (other.recurrenceSeriesId == null ||
-                                            other.recurrenceSeriesId == seriesId ||
-                                            (existing?.recurrenceSeriesId != null && other.recurrenceSeriesId == existing.recurrenceSeriesId))
-                                }
-                                .sortedWith(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
-
-                            for (candidate in candidates) {
-                                val candidateDay = RecurrenceScheduler.toDayKey(candidate.date, tz)
-                                if (candidateDay in expectedFutureDays && adoptedDays.add(candidateDay)) {
-                                    debtPaybackDao.stampSeriesIdentity(candidate.id, seriesId, candidateDay)
-                                }
-                            }
+                        candidatesToAdopt.forEach { (candidateId, candidateDay) ->
+                            debtPaybackDao.stampSeriesIdentity(candidateId, seriesId, candidateDay)
                         }
                     }
 
                     if (scheduleChanged) {
                         debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
                     }
-                    if (existing == null || startingNewSeriesFromOldMember || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
+                    if (existing == null || existing.isRecurrenceActive != item.isRecurrenceActive || existing.isRecurring != item.isRecurring) {
                         debtPaybackDao.setSeriesRecurrenceActive(seriesId, item.isRecurrenceActive)
                     }
                 } else if (existing?.isRecurring == true) {
@@ -809,10 +812,25 @@ class DebtRepository(
                 }
             }
         }
-        if (item.isRecurring && item.isRecurrenceActive) {
+
+        var result = UpdateDebtResult()
+        if (item.isRecurring && seriesId != null) {
+            // Always run head-resolution (even if paused) so strictly the latest non-deleted row
+            // in the series holds isRecurring = true.
             processDueRecurringDebts()
+            val promotedHead = debtPaybackDao.getItemsForPerson(item.personId)
+                .filter { !it.isDeleted && it.isRecurring && (it.recurrenceSeriesId == seriesId || it.id == seriesId) }
+                .maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
+            if (promotedHead != null && promotedHead.id != item.id) {
+                result = UpdateDebtResult(
+                    recurringMovedToLatest = true,
+                    latestEntryId = promotedHead.id,
+                    latestEntryDateMillis = promotedHead.date
+                )
+            }
         }
         triggerAutoBackup()
+        result
     }
 
     suspend fun invertAllDebtsAndPayments() = withContext(Dispatchers.IO) {

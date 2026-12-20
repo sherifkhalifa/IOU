@@ -495,7 +495,7 @@ object ThemeHelper {
     private const val KEY_LATE_CUSTOMER_DAYS = "late_customer_days"
 
     fun getLateCustomerDays(context: Context): Int {
-        return getPrefs(context).getInt(KEY_LATE_CUSTOMER_DAYS, 30)
+        return getPrefs(context).getInt(KEY_LATE_CUSTOMER_DAYS, 0)
     }
 
     fun setLateCustomerDays(context: Context, days: Int) {

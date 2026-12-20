@@ -246,4 +246,127 @@ object RecurrenceScheduler {
         }
         return days
     }
+
+    /**
+     * Lightweight snapshot for pure JVM-testable series matching during debt updates.
+     */
+    data class SeriesCandidateSnapshot(
+        val id: Long,
+        val isDeleted: Boolean,
+        val isRecurring: Boolean,
+        val isDebt: Int,
+        val amount: Double,
+        val dateMillis: Long,
+        val currencyCode: String?,
+        val recurrenceSeriesId: Long?
+    )
+
+    /**
+     * Determines which existing entries for the same contact should be adopted into the same
+     * recurring series when turning recurring ON (or modifying schedule) on [editedId].
+     *
+     * Rules:
+     * - Existing non-deleted siblings already in [existingSeriesId] are always retained in
+     *   the series (even if amount/date was edited or one of them was already recurring).
+     * - Unlinked rows (`recurrenceSeriesId == null`) on exact scheduled days after either
+     *   [editedDateMillis] or [originalDateMillis] are adopted if they match `isDebt`,
+     *   `currencyCode`, and either [editedAmount] or [originalAmount].
+     * - Never adopts unrelated active series belonging to a different non-null series ID.
+     */
+    fun findSeriesCandidateIdsToAdopt(
+        editedId: Long,
+        editedIsDebt: Int,
+        editedAmount: Double,
+        originalAmount: Double?,
+        editedCurrencyCode: String?,
+        editedDateMillis: Long,
+        originalDateMillis: Long?,
+        existingSeriesId: Long?,
+        interval: String?,
+        endType: String?,
+        endDateMillis: Long?,
+        maxCount: Int?,
+        samePersonItems: List<SeriesCandidateSnapshot>,
+        nowMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Map<Long, Long> {
+        val result = LinkedHashMap<Long, Long>()
+        val adoptedDays = HashSet<Long>()
+        val effectiveCurrency = editedCurrencyCode?.trim().orEmpty()
+        val maxCandidateMillis = maxOf(
+            nowMillis,
+            editedDateMillis,
+            samePersonItems.filter { !it.isDeleted }.maxOfOrNull { it.dateMillis } ?: nowMillis
+        )
+
+        // 1. Always preserve non-deleted siblings already belonging to existingSeriesId
+        if (existingSeriesId != null) {
+            samePersonItems
+                .filter { !it.isDeleted && it.id != editedId && (it.recurrenceSeriesId == existingSeriesId || it.id == existingSeriesId) }
+                .forEach { sibling ->
+                    val day = toDayKey(sibling.dateMillis, timeZone)
+                    result[sibling.id] = day
+                    adoptedDays.add(day)
+                }
+        }
+
+        // 2. Compute expected scheduled days strictly after the edited anchor (and original anchor if shifted)
+        val expectedDays = LinkedHashSet<Long>()
+        expectedDays.addAll(
+            computeScheduledDayKeysAfterAnchor(
+                anchorMillis = editedDateMillis,
+                interval = interval,
+                endType = endType,
+                endDateMillis = endDateMillis,
+                maxCount = maxCount,
+                upToMillis = maxCandidateMillis,
+                timeZone = timeZone
+            )
+        )
+        if (originalDateMillis != null && toDayKey(originalDateMillis, timeZone) != toDayKey(editedDateMillis, timeZone)) {
+            expectedDays.addAll(
+                computeScheduledDayKeysAfterAnchor(
+                    anchorMillis = originalDateMillis,
+                    interval = interval,
+                    endType = endType,
+                    endDateMillis = endDateMillis,
+                    maxCount = maxCount,
+                    upToMillis = maxCandidateMillis,
+                    timeZone = timeZone
+                )
+            )
+        }
+        if (expectedDays.isEmpty()) return result
+
+        // 3. Adopt matching unlinked entries on those scheduled days (exact edited amount preferred)
+        val unlinkedMatches = samePersonItems
+            .filter { other ->
+                other.id != editedId &&
+                    !other.isDeleted &&
+                    other.id !in result.keys &&
+                    other.recurrenceSeriesId == null &&
+                    other.isDebt == editedIsDebt &&
+                    other.currencyCode?.trim().orEmpty().equals(effectiveCurrency, ignoreCase = true) &&
+                    (
+                        kotlin.math.abs(other.amount - editedAmount) < 0.0001 ||
+                            (originalAmount != null && kotlin.math.abs(other.amount - originalAmount) < 0.0001)
+                    )
+            }
+            .sortedWith(
+                compareBy<SeriesCandidateSnapshot> {
+                    if (kotlin.math.abs(it.amount - editedAmount) < 0.0001) 0 else 1
+                }
+                    .thenBy { it.dateMillis }
+                    .thenBy { it.id }
+            )
+
+        for (candidate in unlinkedMatches) {
+            val candidateDay = toDayKey(candidate.dateMillis, timeZone)
+            if (candidateDay in expectedDays && adoptedDays.add(candidateDay)) {
+                result[candidate.id] = candidateDay
+            }
+        }
+
+        return result
+    }
 }

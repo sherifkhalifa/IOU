@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -229,7 +230,18 @@ fun EditDebtScreen(
             recurrenceMaxCount = maxCount,
             isRecurrenceActive = if (isRecurring) isRecurrenceActive else false
         )
-        viewModel.updateDebt(updated) {
+        val movedMsg = IouStrings.get(
+            viewModel.appLanguage.value,
+            "Saved — the latest entry is now the recurring one",
+            "تم الحفظ — آخر معاملة هي التي أصبحت متكررة",
+            "Enregistré — la dernière entrée est désormais récurrente",
+            "Guardado — la última entrada es ahora la recurrente",
+            "Gespeichert — der letzte Eintrag ist jetzt wiederkehrend"
+        )
+        viewModel.updateDebt(updated) { result ->
+            if (result.recurringMovedToLatest) {
+                Toast.makeText(context, movedMsg, Toast.LENGTH_LONG).show()
+            }
             onNavigateBack()
         }
     }
@@ -630,9 +642,23 @@ fun EditDebtScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Default.Repeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
                                     Text(IouStrings.recurringPayment(), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                    Text(str("Schedule future recurrences automatically", "جدولة التكرار المستقبلي تلقائياً", "Planifier automatiquement les récurrences", "Programar pagos futuros automáticamente", "Zukünftige Wiederholungen automatisch planen"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        if (!initialItem.isRecurring && initialItem.recurrenceSeriesId != null) {
+                                            str(
+                                                "Past repeat — enabling updates the latest entry as recurring",
+                                                "تكرار سابق — التفعيل يجعل آخر معاملة هي المتكررة",
+                                                "Récurrence passée — la dernière entrée deviendra récurrente",
+                                                "Repetición pasada — al activar se aplica a la última entrada",
+                                                "Frühere Wdh. — Aktivieren gilt für den letzten Eintrag"
+                                            )
+                                        } else {
+                                            str("Schedule future recurrences automatically", "جدولة التكرار المستقبلي تلقائياً", "Planifier automatiquement les récurrences", "Programar pagos futuros automáticamente", "Zukünftige Wiederholungen automatisch planen")
+                                        },
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                             Switch(

@@ -332,4 +332,96 @@ class RecurrenceSchedulerTest {
         assertEquals("2", custom.customValue)
         assertEquals("Weeks", custom.customUnit)
     }
+
+    @Test
+    fun findSeriesCandidateIdsToAdopt_keepsExistingSeriesSiblingsIncludingActiveHead() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(1L, false, false, 1, -100.0, millis(2026, 11, 2), null, 1L),
+            RecurrenceScheduler.SeriesCandidateSnapshot(2L, false, false, 1, -100.0, millis(2026, 11, 9), null, 1L),
+            RecurrenceScheduler.SeriesCandidateSnapshot(3L, false, true, 1, -100.0, millis(2026, 11, 16), null, 1L),
+            RecurrenceScheduler.SeriesCandidateSnapshot(99L, false, true, 1, -100.0, millis(2026, 11, 16), null, 99L)
+        )
+
+        val adopted = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+            editedId = 2L,
+            editedIsDebt = 1,
+            editedAmount = -120.0, // Even if user changed amount!
+            originalAmount = -100.0,
+            editedCurrencyCode = null,
+            editedDateMillis = millis(2026, 11, 9),
+            originalDateMillis = millis(2026, 11, 9),
+            existingSeriesId = 1L,
+            interval = "WEEKLY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            samePersonItems = items,
+            nowMillis = millis(2026, 11, 18),
+            timeZone = utc
+        )
+
+        assertEquals(setOf(1L, 3L), adopted.keys)
+        assertFalse(99L in adopted.keys) // Unrelated series untouched
+    }
+
+    @Test
+    fun findSeriesCandidateIdsToAdopt_adoptsUnlinkedFutureMatchingRowsOnAmountEditAndDateShift() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(10L, false, false, 1, -100.0, millis(2026, 11, 2), null, null),
+            RecurrenceScheduler.SeriesCandidateSnapshot(11L, false, false, 1, -100.0, millis(2026, 11, 9), null, null),
+            RecurrenceScheduler.SeriesCandidateSnapshot(12L, false, false, 1, -100.0, millis(2026, 11, 16), null, null),
+            RecurrenceScheduler.SeriesCandidateSnapshot(13L, false, false, 1, -50.0, millis(2026, 11, 16), null, null), // Different amount
+            RecurrenceScheduler.SeriesCandidateSnapshot(14L, false, false, 1, -100.0, millis(2026, 11, 16), "EUR", null) // Different currency
+        )
+
+        val adopted = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+            editedId = 11L,
+            editedIsDebt = 1,
+            editedAmount = -125.0, // Edited amount
+            originalAmount = -100.0, // Original amount
+            editedCurrencyCode = null,
+            editedDateMillis = millis(2026, 11, 10), // Shifted by 1 day
+            originalDateMillis = millis(2026, 11, 9), // Original anchor still catches Nov 16
+            existingSeriesId = null,
+            interval = "WEEKLY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            samePersonItems = items,
+            nowMillis = millis(2026, 11, 20),
+            timeZone = utc
+        )
+
+        assertEquals(mapOf(12L to 20261116L), adopted)
+    }
+
+    @Test
+    fun findSeriesCandidateIdsToAdopt_respectsOccurrencesCapAndIgnoresDeletedRows() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(20L, false, false, 0, 50.0, millis(2026, 11, 1), null, null),
+            RecurrenceScheduler.SeriesCandidateSnapshot(21L, true, false, 0, 50.0, millis(2026, 11, 8), null, null), // Deleted
+            RecurrenceScheduler.SeriesCandidateSnapshot(22L, false, false, 0, 50.0, millis(2026, 11, 8), null, null), // Live
+            RecurrenceScheduler.SeriesCandidateSnapshot(23L, false, false, 0, 50.0, millis(2026, 11, 15), null, null) // Beyond OCCURRENCES=2
+        )
+
+        val adopted = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+            editedId = 20L,
+            editedIsDebt = 0,
+            editedAmount = 50.0,
+            originalAmount = 50.0,
+            editedCurrencyCode = null,
+            editedDateMillis = millis(2026, 11, 1),
+            originalDateMillis = millis(2026, 11, 1),
+            existingSeriesId = null,
+            interval = "WEEKLY",
+            endType = "OCCURRENCES",
+            endDateMillis = null,
+            maxCount = 2,
+            samePersonItems = items,
+            nowMillis = millis(2026, 11, 20),
+            timeZone = utc
+        )
+
+        assertEquals(mapOf(22L to 20261108L), adopted)
+    }
 }

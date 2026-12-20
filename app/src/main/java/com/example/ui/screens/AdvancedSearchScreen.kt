@@ -101,6 +101,7 @@ import com.example.ui.components.IouFolderCard
 import com.example.util.AvatarColors
 import com.example.util.CurrencyHelper
 import com.example.util.FolderIcons
+import com.example.util.str
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -1036,6 +1037,22 @@ fun AdvancedSearchScreen(
                                                     contentDescription = null,
                                                     tint = if (debt.isRecurrenceActive) Color(0xFF2563EB) else Color(0xFFD97706),
                                                     modifier = Modifier.size(13.dp)
+                                                )
+                                            } else if (debt.recurrenceSeriesId != null) {
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(
+                                                    imageVector = Icons.Default.Repeat,
+                                                    contentDescription = "Past repeat",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                                    modifier = Modifier.size(11.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(2.dp))
+                                                Text(
+                                                    text = str("Past repeat", "تكرار سابق", "Récurrence passée", "Repetición pasada", "Frühere Wdh."),
+                                                    fontSize = 9.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }

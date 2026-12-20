@@ -2049,11 +2049,18 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateDebt(item: DebtPaybackEntity, onComplete: () -> Unit = {}) {
+    fun updateDebt(
+        item: DebtPaybackEntity,
+        onComplete: (com.example.data.repository.UpdateDebtResult) -> Unit = {}
+    ) {
         viewModelScope.launch {
-            repository.updateDebt(item)
-            snackbarMessage.value = "Entry updated"
-            onComplete()
+            val result = repository.updateDebt(item)
+            snackbarMessage.value = if (result.recurringMovedToLatest) {
+                "Updated — the latest entry is now the recurring one"
+            } else {
+                "Entry updated"
+            }
+            onComplete(result)
         }
     }
 

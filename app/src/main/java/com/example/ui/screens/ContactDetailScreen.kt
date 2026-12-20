@@ -1645,6 +1645,25 @@ fun ContactDetailScreen(
                                                                 )
                                                             }
                                                         }
+                                                    } else if (item.recurrenceSeriesId != null) {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.Repeat,
+                                                                contentDescription = null,
+                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                                                modifier = Modifier.size(9.dp)
+                                                            )
+                                                            Spacer(modifier = Modifier.width(2.dp))
+                                                            Text(
+                                                                text = str("Past repeat", "تكرار سابق", "Récurrence passée", "Repetición pasada", "Frühere Wdh."),
+                                                                fontSize = 9.5.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }

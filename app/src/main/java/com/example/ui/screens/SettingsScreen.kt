@@ -591,8 +591,50 @@ fun SettingsScreen(
                 icon = Icons.Default.CloudDone,
                 iconTint = Color(0xFF16A34A),
                 title = str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"),
-                subtitle = str("Local & Cloud Backup", "نسخ احتياطي محلي وسحابي", "Sauvegarde locale et cloud", "Copia local y nube", "Lokales & Cloud-Backup"),
+                subtitle = str(
+                    "Local & Cloud • Keep ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Bin ${backupRecycleBinDays}d",
+                    "محلي وسحابي • حفظ ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • السلة ${backupRecycleBinDays} يوم",
+                    "Local & Cloud • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Corbeille ${backupRecycleBinDays}j",
+                    "Local y Nube • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Papelera ${backupRecycleBinDays}d",
+                    "Lokal & Cloud • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Papierkorb ${backupRecycleBinDays}T"
+                ),
                 onClick = { showBackupRestoreDialog = true }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.DriveFileMove,
+                iconTint = Color(0xFF0D9488),
+                title = str("Save Backup to Custom Location", "حفظ نسخة كاملة في مكان مخصص", "Sauvegarder à un autre emplacement", "Guardar copia en ubicación personalizada", "Backup an eigenem Ort speichern"),
+                subtitle = str(
+                    "One-time full copy outside your backup folder (never modified or deleted)",
+                    "نسخة كاملة لمرة واحدة خارج مجلد النسخ (لا يتم تعديلها أو حذفها أبداً)",
+                    "Copie unique hors du dossier de sauvegarde (jamais supprimée)",
+                    "Copia única fuera de la carpeta (la app nunca la toca)",
+                    "Einmalige Kopie außerhalb des Backup-Ordners (nie verändert)"
+                ),
+                onClick = {
+                    val ts = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(java.util.Date())
+                    exportCustomBackupLauncher.launch("${SqliteBackupHelper.BACKUP_FILE_PREFIX}$ts.sqlite")
+                }
+            )
+
+            SettingsItemRow(
+                icon = Icons.Default.Description,
+                iconTint = Color(0xFFD97706),
+                title = str("Export Legacy Backup (DebtRecord)", "تصدير نسخة قديمة متوافقة مع DebtRecord", "Exporter pour DebtRecord (ancien)", "Exportar copia heredada (DebtRecord)", "Legacy-Export (DebtRecord)"),
+                subtitle = str(
+                    "Single-currency contacts & debts only (shows omitted features warning)",
+                    "جهات الاتصال والديون فقط بعملة واحدة (مع تحذير بكل العناصر غير المضمنة)",
+                    "Contacts et dettes uniquement, devise unique",
+                    "Solo contactos y deudas, una sola moneda",
+                    "Nur Kontakte & Schulden, eine Währung"
+                ),
+                onClick = {
+                    scope.launch {
+                        debtRecordHasMultiCurrency = SqliteBackupHelper.hasMultipleCurrencies(context)
+                        showDebtRecordWarningDialog = true
+                    }
+                }
             )
 
             SettingsItemRow(
@@ -673,62 +715,6 @@ fun SettingsScreen(
                         fontSize = 12.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // ACTION 3: ON-DEMAND FULL BACKUP TO CUSTOM LOCATION (app never touches it afterwards)
-                    OutlinedButton(
-                        onClick = {
-                            val ts = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(java.util.Date())
-                            exportCustomBackupLauncher.launch("${SqliteBackupHelper.BACKUP_FILE_PREFIX}$ts.sqlite")
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = buttonCornerShape
-                    ) {
-                        Icon(imageVector = Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            str("Save Full Backup to Custom Location", "حفظ نسخة كاملة في مكان مخصص", "Enregistrer dans un emplacement personnalisé", "Guardar copia en ubicación personalizada", "Vollbackup an eigenem Ort speichern"),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-                    Text(
-                        str(
-                            "One-time copy outside your backup folder. The app never modifies or deletes files there.",
-                            "نسخة لمرة واحدة خارج مجلد النسخ. لا يقوم التطبيق بتعديلها أو حذفها أبداً.",
-                            "Copie unique hors du dossier de sauvegarde. Jamais modifiée ni supprimée.",
-                            "Copia única fuera de la carpeta. La app nunca la modifica ni borra.",
-                            "Einmalige Kopie außerhalb des Backup-Ordners. Wird nie verändert oder gelöscht."
-                        ),
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 3.dp, start = 2.dp)
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // ACTION 4: ON-DEMAND EXPORT FOR DEBTRECORD (LEGACY COMPATIBLE)
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                debtRecordHasMultiCurrency = SqliteBackupHelper.hasMultipleCurrencies(context)
-                                showDebtRecordWarningDialog = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        shape = buttonCornerShape
-                    ) {
-                        Icon(imageVector = Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            str("Export for DebtRecord (Legacy Compatible)", "تصدير متوافق مع DebtRecord", "Exporter pour DebtRecord", "Exportar para DebtRecord", "Für DebtRecord exportieren"),
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
-                        )
-                    }
-
                     Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -777,7 +763,7 @@ fun SettingsScreen(
 
     // 2. Late Customer Dialog
     if (showLateCustomerDialog) {
-        val daysOptions = listOf(15, 30, 45, 60, 90, 0)
+        val daysOptions = listOf(0, 15, 30, 45, 60, 90)
         AlertDialog(
             onDismissRequest = { showLateCustomerDialog = false },
             title = {
@@ -915,6 +901,62 @@ fun SettingsScreen(
                             str("Browse File to Restore", "استعراض ملف واسترجاعه", "Parcourir un fichier à restaurer", "Buscar archivo para restaurar", "Datei durchsuchen"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // ACTION 3: ON-DEMAND FULL BACKUP TO CUSTOM LOCATION (app never touches it afterwards)
+                    OutlinedButton(
+                        onClick = {
+                            val ts = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(java.util.Date())
+                            exportCustomBackupLauncher.launch("${SqliteBackupHelper.BACKUP_FILE_PREFIX}$ts.sqlite")
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = buttonCornerShape
+                    ) {
+                        Icon(imageVector = Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            str("Save Full Backup to Custom Location", "حفظ نسخة كاملة في مكان مخصص", "Enregistrer dans un emplacement personnalisé", "Guardar copia en ubicación personalizada", "Vollbackup an eigenem Ort speichern"),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                    Text(
+                        str(
+                            "One-time copy outside your backup folder. The app never modifies or deletes files there.",
+                            "نسخة لمرة واحدة خارج مجلد النسخ. لا يقوم التطبيق بتعديلها أو حذفها أبداً.",
+                            "Copie unique hors du dossier de sauvegarde. Jamais modifiée ni supprimée.",
+                            "Copia única fuera de la carpeta. La app nunca la modifica ni borra.",
+                            "Einmalige Kopie außerhalb des Backup-Ordners. Wird nie verändert oder gelöscht."
+                        ),
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 3.dp, start = 2.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // ACTION 4: ON-DEMAND EXPORT FOR DEBTRECORD (LEGACY COMPATIBLE)
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                debtRecordHasMultiCurrency = SqliteBackupHelper.hasMultipleCurrencies(context)
+                                showDebtRecordWarningDialog = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = buttonCornerShape
+                    ) {
+                        Icon(imageVector = Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            str("Export for DebtRecord (Legacy Compatible)", "تصدير متوافق مع DebtRecord", "Exporter pour DebtRecord", "Exportar para DebtRecord", "Für DebtRecord exportieren"),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
 
