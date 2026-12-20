@@ -8,6 +8,9 @@ pluginManagement {
       }
     }
     mavenCentral()
+    maven("https://maven-central.storage-download.googleapis.com/maven2") {
+      name = "GoogleMavenCentralMirror"
+    }
     gradlePluginPortal()
   }
 }
@@ -19,6 +22,9 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    maven("https://maven-central.storage-download.googleapis.com/maven2") {
+      name = "GoogleMavenCentralMirror"
+    }
   }
 }
 
