@@ -128,6 +128,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -135,6 +136,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -267,44 +270,63 @@ fun HomeScreen(
     var expandedDebtTabActionIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var debtToDeleteConfirm by remember { mutableStateOf<DebtPaybackEntity?>(null) }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarMessage by viewModel.snackbarMessage.collectAsState()
+
     val pageCount = 3000
     // Fix: initialize to activeTab ordinal to prevent screen flashing/transitioning when returning from settings or details
     val initialPage = remember { 1500 + viewModel.activeTab.value.ordinal }
     val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
-    val currentTabOrdinal = pagerState.currentPage % 3
+    val currentTabOrdinal by remember { derivedStateOf { pagerState.currentPage % 3 } }
 
-    LaunchedEffect(currentTabOrdinal) {
-        val tab = MainTab.entries[currentTabOrdinal]
-        if (viewModel.activeTab.value != tab) {
-            viewModel.setActiveTab(tab)
+    fun switchToTab(targetOrdinal: Int) {
+        val current = pagerState.currentPage
+        val currentMod = current % 3
+        if (targetOrdinal == currentMod) return
+        val target = current + (targetOrdinal - currentMod)
+        scope.launch {
+            pagerState.animateScrollToPage(
+                page = target,
+                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+            )
         }
-        viewModel.setActiveHomeTab(currentTabOrdinal)
     }
 
+    // Sync settled tab back to ViewModel only once a swipe or animation finishes
+    // (avoids mid-animation ping-pong flicker between pagerState and activeTab).
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                val ordinal = settled % 3
+                val tab = MainTab.entries[ordinal]
+                if (viewModel.activeTab.value != tab) {
+                    viewModel.setActiveTab(tab)
+                }
+                viewModel.setActiveHomeTab(ordinal)
+                snackbarHostState.currentSnackbarData?.dismiss()
+                viewModel.clearSnackbar()
+            }
+    }
+
+    // Apply external activeTab changes only when the pager is idle.
     LaunchedEffect(activeTab) {
-        val currentMod = pagerState.currentPage % 3
-        if (currentMod != activeTab.ordinal) {
-            val offset = activeTab.ordinal - currentMod
-            pagerState.scrollToPage(pagerState.currentPage + offset)
+        if (!pagerState.isScrollInProgress) {
+            val settledMod = pagerState.settledPage % 3
+            if (settledMod != activeTab.ordinal) {
+                pagerState.scrollToPage(pagerState.settledPage + (activeTab.ordinal - settledMod))
+            }
         }
     }
 
     // PDF options dialog (Brief vs Detailed)
     var showAllPdfDialog by remember { mutableStateOf(false) }
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val snackbarMessage by viewModel.snackbarMessage.collectAsState()
-
     DisposableEffect(Unit) {
         onDispose {
             snackbarHostState.currentSnackbarData?.dismiss()
             viewModel.clearSnackbar()
         }
-    }
-
-    LaunchedEffect(pagerState.currentPage) {
-        snackbarHostState.currentSnackbarData?.dismiss()
-        viewModel.clearSnackbar()
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -335,11 +357,7 @@ fun HomeScreen(
             viewModel.setCurrentFolder(null)
         } else if (currentTabOrdinal != defaultTabOrdinal) {
             lastBackPressTime = 0L
-            scope.launch {
-                val current = pagerState.currentPage
-                val target = current + (defaultTabOrdinal - (current % 3))
-                pagerState.animateScrollToPage(target)
-            }
+            switchToTab(defaultTabOrdinal)
         } else {
             val now = System.currentTimeMillis()
             if (now - lastBackPressTime < 2000) {
@@ -921,11 +939,7 @@ fun HomeScreen(
                             .weight(1f)
                             .combinedClickable(
                                 onClick = {
-                                    scope.launch {
-                                        val current = pagerState.currentPage
-                                        val target = current + (0 - (current % 3))
-                                        pagerState.animateScrollToPage(target)
-                                    }
+                                    switchToTab(0)
                                 },
                                 onLongClick = {
                                     defaultTabMenuIndex = 0
@@ -969,11 +983,7 @@ fun HomeScreen(
                             .weight(1f)
                             .combinedClickable(
                                 onClick = {
-                                    scope.launch {
-                                        val current = pagerState.currentPage
-                                        val target = current + (1 - (current % 3))
-                                        pagerState.animateScrollToPage(target)
-                                    }
+                                    switchToTab(1)
                                 },
                                 onLongClick = {
                                     defaultTabMenuIndex = 1
@@ -1017,11 +1027,7 @@ fun HomeScreen(
                             .weight(1f)
                             .combinedClickable(
                                 onClick = {
-                                    scope.launch {
-                                        val current = pagerState.currentPage
-                                        val target = current + (2 - (current % 3))
-                                        pagerState.animateScrollToPage(target)
-                                    }
+                                    switchToTab(2)
                                 },
                                 onLongClick = {
                                     defaultTabMenuIndex = 2
@@ -1061,7 +1067,7 @@ fun HomeScreen(
                 }
 
                 // Sub-chips for Debts tab: All, They Owe Me (+), I Owe Them (-), Recurring
-                if (activeTab == MainTab.DEBTS) {
+                if (currentTabOrdinal == 2) {
                     val chipColors = FilterChipDefaults.filterChipColors(
                         containerColor = Color.White.copy(alpha = 0.22f),
                         labelColor = Color.White,
@@ -1282,9 +1288,10 @@ fun HomeScreen(
                     }
                 }
 
-                // HorizontalPager with Looping Swipe Navigation
+                // HorizontalPager with Looping Swipe Navigation (keep all 3 tabs warm for instant switches)
                 HorizontalPager(
                     state = pagerState,
+                    beyondViewportPageCount = 2,
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
@@ -1299,7 +1306,7 @@ fun HomeScreen(
                                 displayedPeopleSummaries
                             }
 
-                            val activeFolders = allFolders.filter { !it.isArchived }
+                            val activeFolders = remember(allFolders) { allFolders.filter { !it.isArchived } }
                             val listItems: List<IouListItem> = remember(
                                 pageTabOrdinal,
                                 currentFolderId,

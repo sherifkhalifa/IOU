@@ -28,6 +28,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -195,7 +196,6 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), IouTotals())
 
     private data class FilterState(
-        val tab: MainTab,
         val query: String,
         val folderId: Long?,
         val filter: FilterOption,
@@ -203,13 +203,12 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private val filterStateFlow = combine(
-        activeTab,
         searchQuery,
         currentFolderId,
         filterOption,
         sortOption
-    ) { tab, query, folderId, filter, sort ->
-        FilterState(tab, query, folderId, filter, sort)
+    ) { query, folderId, filter, sort ->
+        FilterState(query, folderId, filter, sort)
     }
 
     private fun filterAndSortSummaries(
@@ -298,14 +297,18 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         filterStateFlow
     ) { pSummaries, state ->
         filterAndSortSummaries(pSummaries, isPeopleTab = true, state = state)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val displayedFavoriteSummaries: StateFlow<List<PersonSummary>> = combine(
         favoriteSummaries,
         filterStateFlow
     ) { fSummaries, state ->
         filterAndSortSummaries(fSummaries, isPeopleTab = false, state = state)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Filtered and Sorted summaries for active tab
     val displayedSummaries: StateFlow<List<PersonSummary>> = combine(
@@ -384,7 +387,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                     .thenByDescending(String.CASE_INSENSITIVE_ORDER) { it.second?.name ?: "" }
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
