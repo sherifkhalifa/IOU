@@ -1181,7 +1181,7 @@ object SqliteBackupHelper {
             BackupFileInfo(
                 file = file,
                 name = file.name,
-                formattedDate = displayDateFormat.format(Date(ts)),
+                formattedDate = IouDatePickerDefaults.sanitizeMonthText(displayDateFormat.format(Date(ts))),
                 sizeBytes = file.length(),
                 timestamp = ts
             )

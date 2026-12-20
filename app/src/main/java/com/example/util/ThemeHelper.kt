@@ -284,7 +284,9 @@ object ThemeHelper {
             diff < 60_000 -> "Just now"
             diff < 3600_000 -> "${diff / 60_000}m ago"
             diff < 24 * 3600_000 -> "${diff / 3600_000}h ago"
-            else -> java.text.SimpleDateFormat("dd MMM", java.util.Locale.getDefault()).format(java.util.Date(time))
+            else -> IouDatePickerDefaults.sanitizeMonthText(
+                java.text.SimpleDateFormat("dd MMM", java.util.Locale.getDefault()).format(java.util.Date(time))
+            )
         }
     }
 

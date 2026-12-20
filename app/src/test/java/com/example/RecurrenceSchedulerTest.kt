@@ -424,4 +424,96 @@ class RecurrenceSchedulerTest {
 
         assertEquals(mapOf(22L to 20261108L), adopted)
     }
+
+    @Test
+    fun findSplitSeriesIdsToMerge_reconcilesScreenshotSplitSeriesWithoutDroppingRows() {
+        val items = listOf(
+            // Series 10 (X): 05/12, 12/12 (dup), 19/12 — all demoted Past repeat with WEEKLY interval
+            RecurrenceScheduler.SeriesCandidateSnapshot(10L, false, false, 0, 1.0, millis(2026, 12, 5, 14, 3), "EGP", 10L, "WEEKLY", "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(11L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 10L, "WEEKLY", "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(12L, false, false, 0, 1.0, millis(2026, 12, 19, 14, 3), "EGP", 10L, "WEEKLY", "Payment"),
+            // Series 20 (Y): middle 12/12 split off as active WEEKLY
+            RecurrenceScheduler.SeriesCandidateSnapshot(20L, false, true, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 20L, "WEEKLY", "Payment")
+        )
+
+        val merges = RecurrenceScheduler.findSplitSeriesIdsToMerge(items, utc)
+        assertEquals(listOf(20L to 10L), merges)
+    }
+
+    @Test
+    fun findSeriesCandidateIdsToAdopt_mergesSplitSeriesOnMiddleEdit() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(10L, false, false, 0, 1.0, millis(2026, 12, 5, 14, 3), "EGP", 10L, "WEEKLY", "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(11L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", 10L, "WEEKLY", "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(12L, false, true, 0, 1.0, millis(2026, 12, 19, 14, 3), "EGP", 10L, "WEEKLY", "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(20L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", null, null, "Payment")
+        )
+
+        val adopted = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+            editedId = 20L,
+            editedIsDebt = 0,
+            editedAmount = 1.0,
+            originalAmount = 1.0,
+            editedCurrencyCode = "EGP",
+            editedDateMillis = millis(2026, 12, 12, 14, 3),
+            originalDateMillis = millis(2026, 12, 12, 14, 3),
+            existingSeriesId = null,
+            interval = "WEEKLY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            samePersonItems = items,
+            nowMillis = millis(2026, 12, 20, 10, 0),
+            timeZone = utc,
+            editedNote = "Payment"
+        )
+
+        assertEquals(setOf(10L, 11L, 12L), adopted.keys)
+    }
+
+    @Test
+    fun findSplitSeriesIdsToMerge_doesNotMergeUnrelatedSeries() {
+        val items = listOf(
+            // Base series: 100 EGP WEEKLY "Rent" on Dec 5 & Dec 12
+            RecurrenceScheduler.SeriesCandidateSnapshot(1L, false, true, 1, -100.0, millis(2026, 12, 5), "EGP", 1L, "WEEKLY", "Rent"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(2L, false, false, 1, -100.0, millis(2026, 12, 12), "EGP", 1L, "WEEKLY", "Rent"),
+            // Different note
+            RecurrenceScheduler.SeriesCandidateSnapshot(3L, false, true, 1, -100.0, millis(2026, 12, 12), "EGP", 3L, "WEEKLY", "Internet"),
+            // Different interval
+            RecurrenceScheduler.SeriesCandidateSnapshot(4L, false, true, 1, -100.0, millis(2026, 12, 12), "EGP", 4L, "MONTHLY", "Rent"),
+            // Different currency
+            RecurrenceScheduler.SeriesCandidateSnapshot(5L, false, true, 1, -100.0, millis(2026, 12, 12), "USD", 5L, "WEEKLY", "Rent"),
+            // Different amount
+            RecurrenceScheduler.SeriesCandidateSnapshot(6L, false, true, 1, -200.0, millis(2026, 12, 12), "EGP", 6L, "WEEKLY", "Rent"),
+            // Non-overlapping weekday (Dec 13 instead of Dec 12)
+            RecurrenceScheduler.SeriesCandidateSnapshot(7L, false, true, 1, -100.0, millis(2026, 12, 13), "EGP", 7L, "WEEKLY", "Rent")
+        )
+
+        val merges = RecurrenceScheduler.findSplitSeriesIdsToMerge(items, utc)
+        assertTrue(merges.isEmpty())
+    }
+
+    @Test
+    fun sanitizeMonthText_replacesPlaceholderMonthsWithoutCorruptingM10ToM12() {
+        assertEquals(
+            "20 Dec 2026, 03:02 AM",
+            com.example.util.IouDatePickerDefaults.sanitizeMonthText("20 M12 2026, 03:02 AM")
+        )
+        assertEquals(
+            "05 Nov 2026",
+            com.example.util.IouDatePickerDefaults.sanitizeMonthText("05 M11 2026")
+        )
+        assertEquals(
+            "01 Oct 2026",
+            com.example.util.IouDatePickerDefaults.sanitizeMonthText("01 M10 2026")
+        )
+        assertEquals(
+            "15 Jan 2026",
+            com.example.util.IouDatePickerDefaults.sanitizeMonthText("15 M01 2026")
+        )
+        assertEquals(
+            "15 Jan 2026",
+            com.example.util.IouDatePickerDefaults.sanitizeMonthText("15 M1 2026")
+        )
+    }
 }

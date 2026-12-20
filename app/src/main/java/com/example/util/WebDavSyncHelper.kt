@@ -71,7 +71,9 @@ object WebDavSyncHelper {
             diff < 60_000 -> "Just now"
             diff < 3600_000 -> "${diff / 60_000} min ago"
             diff < 86400_000 -> "${diff / 3600_000} hr ago"
-            else -> SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(time))
+            else -> IouDatePickerDefaults.sanitizeMonthText(
+                SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(time))
+            )
         }
     }
 

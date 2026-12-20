@@ -77,11 +77,12 @@ object IouDatePickerDefaults {
      */
     fun sanitizeMonthText(text: String): String {
         var res = text
-        MONTH_ABBR_EN.forEachIndexed { index, abbr ->
-            val num = String.format(Locale.US, "%02d", index + 1)
-            // Replace standalone M01..M12
-            res = res.replace("M$num", abbr)
-            res = res.replace("M${index + 1}", abbr)
+        for (index in MONTH_ABBR_EN.lastIndex downTo 0) {
+            val abbr = MONTH_ABBR_EN[index]
+            val monthNum = index + 1
+            val padded = String.format(Locale.US, "%02d", monthNum)
+            res = res.replace(Regex("\\bM$padded\\b"), abbr)
+            res = res.replace(Regex("\\bM$monthNum\\b"), abbr)
         }
         return res
     }

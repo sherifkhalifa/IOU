@@ -439,7 +439,6 @@ class DebtRepository(
 
             val activePersonIds = personDao.getAllPersons().map { it.id }.toSet()
             val timeZone = TimeZone.getDefault()
-            val groupedBySeries = recurringPool.groupBy { it.recurrenceSeriesId ?: it.id }
 
             data class HeadPromotion(
                 val id: Long,
@@ -457,6 +456,54 @@ class DebtRepository(
             val seriesLastGeneratedUpdates = mutableListOf<Pair<Long, Long>>()
             val seriesToDeactivate = mutableListOf<Long>()
             val anchorsToStamp = mutableListOf<Triple<Long, Long, Long>>()
+
+            // Non-destructively reconcile split series (same person, amount, currency, direction,
+            // compatible note, identical non-empty interval, and overlapping exact calendar day).
+            val mergeMap = mutableMapOf<Long, Long>()
+            recurringPool
+                .filter { !it.isDeleted }
+                .groupBy { it.personId }
+                .forEach { (_, personItems) ->
+                    val pairs = RecurrenceScheduler.findSplitSeriesIdsToMerge(
+                        samePersonSeriesItems = personItems.map { item ->
+                            RecurrenceScheduler.SeriesCandidateSnapshot(
+                                id = item.id,
+                                isDeleted = item.isDeleted,
+                                isRecurring = item.isRecurring,
+                                isDebt = item.isDebt,
+                                amount = item.amount,
+                                dateMillis = item.date,
+                                currencyCode = item.currencyCode,
+                                recurrenceSeriesId = item.recurrenceSeriesId,
+                                recurrenceInterval = item.recurrenceInterval,
+                                note = item.note
+                            )
+                        },
+                        timeZone = timeZone
+                    )
+                    pairs.forEach { (sourceId, targetId) ->
+                        mergeMap[sourceId] = targetId
+                    }
+                }
+
+            val mergedPool = if (mergeMap.isEmpty()) {
+                recurringPool
+            } else {
+                recurringPool.map { item ->
+                    val origSeries = item.recurrenceSeriesId ?: item.id
+                    val targetSeries = mergeMap[origSeries]
+                    if (targetSeries != null) {
+                        val day = item.recurrenceInstanceDay ?: RecurrenceScheduler.toDayKey(item.date, timeZone)
+                        anchorsToStamp.add(Triple(item.id, targetSeries, day))
+                        seriesToClearRecurring.add(targetSeries)
+                        item.copy(recurrenceSeriesId = targetSeries)
+                    } else {
+                        item
+                    }
+                }
+            }
+
+            val groupedBySeries = mergedPool.groupBy { it.recurrenceSeriesId ?: it.id }
 
             for ((seriesId, seriesItems) in groupedBySeries) {
                 val nonDeletedInSeries = seriesItems.filter { !it.isDeleted }
@@ -753,52 +800,61 @@ class DebtRepository(
 
         db.withTransaction {
             if (seriesId != null && item.isRecurring) {
-                // Clear recurring flags across the series BEFORE updating this item so this item's
-                // freshly edited schedule is unambiguously the template seen by processDueRecurringDebts().
-                if (existing == null || !existing.isRecurring || scheduleChanged) {
+                val candidatesToAdopt = if (existing == null || !existing.isRecurring || scheduleChanged) {
+                    val allForPerson = debtPaybackDao.getItemsForPerson(item.personId)
+                    RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+                        editedId = item.id,
+                        editedIsDebt = item.isDebt,
+                        editedAmount = item.amount,
+                        originalAmount = existing?.amount,
+                        editedCurrencyCode = item.currencyCode,
+                        editedDateMillis = item.date,
+                        originalDateMillis = existing?.date,
+                        existingSeriesId = existing?.recurrenceSeriesId,
+                        interval = item.recurrenceInterval,
+                        endType = item.recurrenceEndType,
+                        endDateMillis = item.recurrenceEndDate,
+                        maxCount = item.recurrenceMaxCount,
+                        samePersonItems = allForPerson.map { other ->
+                            RecurrenceScheduler.SeriesCandidateSnapshot(
+                                id = other.id,
+                                isDeleted = other.isDeleted,
+                                isRecurring = other.isRecurring,
+                                isDebt = other.isDebt,
+                                amount = other.amount,
+                                dateMillis = other.date,
+                                currencyCode = other.currencyCode,
+                                recurrenceSeriesId = other.recurrenceSeriesId,
+                                recurrenceInterval = other.recurrenceInterval,
+                                note = other.note
+                            )
+                        },
+                        nowMillis = System.currentTimeMillis(),
+                        timeZone = tz,
+                        editedNote = item.note
+                    )
+                } else {
+                    emptyMap()
+                }
+
+                // 1. Stamp adopted/merged rows into seriesId FIRST so clearSeriesRecurringFlag
+                //    catches every member including any previously active split-series head.
+                candidatesToAdopt.forEach { (candidateId, candidateDay) ->
+                    debtPaybackDao.stampSeriesIdentity(candidateId, seriesId, candidateDay)
+                }
+
+                // 2. Clear recurring flags across the unified series BEFORE updating this item
+                //    so this item's freshly edited schedule is unambiguously the sole template.
+                if (existing == null || !existing.isRecurring || scheduleChanged || candidatesToAdopt.isNotEmpty()) {
                     debtPaybackDao.clearSeriesRecurringFlag(seriesId)
                 }
             }
 
+            // 3. Persist the edited row
             debtPaybackDao.update(normalizedItem)
 
             if (seriesId != null) {
                 if (item.isRecurring) {
-                    if (existing == null || !existing.isRecurring || scheduleChanged) {
-                        val allForPerson = debtPaybackDao.getItemsForPerson(item.personId)
-                        val candidatesToAdopt = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
-                            editedId = item.id,
-                            editedIsDebt = item.isDebt,
-                            editedAmount = item.amount,
-                            originalAmount = existing?.amount,
-                            editedCurrencyCode = item.currencyCode,
-                            editedDateMillis = item.date,
-                            originalDateMillis = existing?.date,
-                            existingSeriesId = existing?.recurrenceSeriesId,
-                            interval = item.recurrenceInterval,
-                            endType = item.recurrenceEndType,
-                            endDateMillis = item.recurrenceEndDate,
-                            maxCount = item.recurrenceMaxCount,
-                            samePersonItems = allForPerson.map { other ->
-                                RecurrenceScheduler.SeriesCandidateSnapshot(
-                                    id = other.id,
-                                    isDeleted = other.isDeleted,
-                                    isRecurring = other.isRecurring,
-                                    isDebt = other.isDebt,
-                                    amount = other.amount,
-                                    dateMillis = other.date,
-                                    currencyCode = other.currencyCode,
-                                    recurrenceSeriesId = other.recurrenceSeriesId
-                                )
-                            },
-                            nowMillis = System.currentTimeMillis(),
-                            timeZone = tz
-                        )
-                        candidatesToAdopt.forEach { (candidateId, candidateDay) ->
-                            debtPaybackDao.stampSeriesIdentity(candidateId, seriesId, candidateDay)
-                        }
-                    }
-
                     if (scheduleChanged) {
                         debtPaybackDao.setSeriesRecurrenceLastGeneratedDay(seriesId, null)
                     }

@@ -639,10 +639,13 @@ fun EditDebtScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(Icons.Default.Repeat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(IouStrings.recurringPayment(), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     Text(
                                         if (!initialItem.isRecurring && initialItem.recurrenceSeriesId != null) {
@@ -657,10 +660,12 @@ fun EditDebtScreen(
                                             str("Schedule future recurrences automatically", "جدولة التكرار المستقبلي تلقائياً", "Planifier automatiquement les récurrences", "Programar pagos futuros automáticamente", "Zukünftige Wiederholungen automatisch planen")
                                         },
                                         fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        lineHeight = 14.5.sp
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.width(12.dp))
                             Switch(
                                 checked = isRecurring,
                                 onCheckedChange = {

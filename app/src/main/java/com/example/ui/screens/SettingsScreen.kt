@@ -136,19 +136,17 @@ private fun getFileNameFromUri(context: Context, uri: Uri): String {
     return result?.ifBlank { null } ?: "Selected Backup File"
 }
 
-private fun openBackupFolderWithFileManager(context: Context) {
+private fun openFolderWithFileManager(context: Context, targetDir: File, fallbackLabel: String, hiddenHint: Boolean = false) {
     try {
-        val backupDir = SqliteBackupHelper.getBackupDirectory(context)
-        if (!backupDir.exists()) backupDir.mkdirs()
+        if (!targetDir.exists()) targetDir.mkdirs()
 
         // Relax StrictMode to allow external file managers (e.g. MiXplorer) to open file:// paths
         val builder = android.os.StrictMode.VmPolicy.Builder()
         android.os.StrictMode.setVmPolicy(builder.build())
 
-        val fileUri = Uri.fromFile(backupDir)
+        val fileUri = Uri.fromFile(targetDir)
         val pm = context.packageManager
 
-        // Known third-party file manager packages to check directly
         val knownPackages = listOf(
             "com.mixplorer",
             "com.mixplorer.silver",
@@ -176,42 +174,61 @@ private fun openBackupFolderWithFileManager(context: Context) {
             } catch (_: Exception) {}
         }
 
-        // Generic intent with resource/folder
         val folderIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(fileUri, "resource/folder")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val resolveList = pm.queryIntentActivities(folderIntent, 0)
-        if (resolveList.isNotEmpty()) {
-            val chooser = Intent.createChooser(folderIntent, "Open Backup Folder")
+        if (pm.queryIntentActivities(folderIntent, 0).isNotEmpty()) {
+            val chooser = Intent.createChooser(folderIntent, "Open $fallbackLabel")
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
             return
         }
 
-        // Try inode/directory
         val inodeIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(fileUri, "inode/directory")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (pm.queryIntentActivities(inodeIntent, 0).isNotEmpty()) {
-            val chooser = Intent.createChooser(inodeIntent, "Open Backup Folder")
+            val chooser = Intent.createChooser(inodeIntent, "Open $fallbackLabel")
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
             return
         }
 
-        // Fallback: Documents provider SAF intent
-        val relativeSubPath = if (backupDir.absolutePath.contains("Download")) "Download%2FIOU_Backups" else "Documents%2FIOU_Backups"
-        val contentUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3A$relativeSubPath")
+        val extRoot = android.os.Environment.getExternalStorageDirectory().absolutePath
+        val relPath = targetDir.absolutePath
+            .removePrefix(extRoot)
+            .trimStart('/')
+            .ifBlank { "Documents/IOU_Backups" }
+        val encodedRel = Uri.encode(relPath)
+        val contentUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3A$encodedRel")
         val safIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(contentUri, "vnd.android.document/directory")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(safIntent)
     } catch (_: Exception) {
-        Toast.makeText(context, "Backup folder: Documents/IOU_Backups", Toast.LENGTH_LONG).show()
+        val extra = if (hiddenHint) " (enable 'Show hidden files' if needed)" else ""
+        Toast.makeText(context, "$fallbackLabel: ${targetDir.absolutePath}$extra", Toast.LENGTH_LONG).show()
     }
+}
+
+private fun openBackupFolderWithFileManager(context: Context) {
+    openFolderWithFileManager(
+        context = context,
+        targetDir = SqliteBackupHelper.getBackupDirectory(context),
+        fallbackLabel = "Backup folder"
+    )
+}
+
+private fun openBackupRecycleBinWithFileManager(context: Context) {
+    openFolderWithFileManager(
+        context = context,
+        targetDir = SqliteBackupHelper.getLocalRecycleBinDirectory(context),
+        fallbackLabel = "Backup recycle bin",
+        hiddenHint = true
+    )
 }
 
 private fun shareApp(context: Context) {
@@ -912,16 +929,18 @@ fun SettingsScreen(
                             val ts = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", java.util.Locale.US).format(java.util.Date())
                             exportCustomBackupLauncher.launch("${SqliteBackupHelper.BACKUP_FILE_PREFIX}$ts.sqlite")
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         shape = buttonCornerShape
                     ) {
                         Icon(imageVector = Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            str("Save Full Backup to Custom Location", "حفظ نسخة كاملة في مكان مخصص", "Enregistrer dans un emplacement personnalisé", "Guardar copia en ubicación personalizada", "Vollbackup an eigenem Ort speichern"),
+                            str("Save Full Backup to Custom Location", "حفظ نسخة كاملة في مكان مخصص", "Enregistrer à un emplacement personnalisé", "Guardar copia en ubicación personalizada", "Vollbackup an eigenem Ort speichern"),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2
                         )
                     }
                     Text(
@@ -947,16 +966,18 @@ fun SettingsScreen(
                                 showDebtRecordWarningDialog = true
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         shape = buttonCornerShape
                     ) {
                         Icon(imageVector = Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            str("Export for DebtRecord (Legacy Compatible)", "تصدير متوافق مع DebtRecord", "Exporter pour DebtRecord", "Exportar para DebtRecord", "Für DebtRecord exportieren"),
+                            str("Export for DebtRecord (Legacy)", "تصدير متوافق مع DebtRecord", "Exporter pour DebtRecord", "Exportar para DebtRecord", "Für DebtRecord exportieren"),
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2
                         )
                     }
 
@@ -974,7 +995,7 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(str("Current Backup Folder", "مجلد النسخ الحالي", "Dossier actuel", "Carpeta actual", "Aktueller Ordner"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(currentBackupFolderDisplay, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                                    Text(currentBackupFolderDisplay, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 2)
                                 }
                             }
 
@@ -2792,6 +2813,58 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    // Location info & Open Folder button for Recycle Bin
+                    val localBinDisplay = "$currentBackupFolderDisplay / ${SqliteBackupHelper.LOCAL_RECYCLE_BIN_DIR}"
+                    val remoteBinDisplay = "${webDavFolder.trim().trim('/')}/${WebDavSyncHelper.RECYCLE_BIN_SUBFOLDER}/"
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (activeBinTab == 0) Icons.Default.Folder else Icons.Default.CloudDone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (activeBinTab == 0) {
+                                        str("Local recycle bin folder", "مجلد سلة النسخ المحلية", "Dossier corbeille locale", "Carpeta papelera local", "Lokaler Papierkorb-Ordner")
+                                    } else {
+                                        str("WebDAV recycle bin folder", "مجلد سلة النسخ على WebDAV", "Dossier corbeille WebDAV", "Carpeta papelera WebDAV", "WebDAV Papierkorb-Ordner")
+                                    },
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (activeBinTab == 0) localBinDisplay else remoteBinDisplay,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            if (activeBinTab == 0) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                OutlinedButton(
+                                    onClick = { openBackupRecycleBinWithFileManager(context) },
+                                    shape = buttonCornerShape,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "Open Recycle Bin Folder", modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(str("Open", "فتح", "Ouvrir", "Abrir", "Öffnen"), fontSize = 11.5.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     if (activeBinTab == 1 && isLoadingRecycledRemote) {
                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -2820,6 +2893,9 @@ fun SettingsScreen(
                         currentList.forEach { info ->
                             val expiresAt = info.recycledAtMillis + backupRecycleBinDays.toLong() * 86_400_000L
                             val daysLeft = ((expiresAt - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
+                            val formattedRecycledDate = com.example.util.IouDatePickerDefaults.sanitizeMonthText(
+                                dateFmt.format(java.util.Date(info.recycledAtMillis))
+                            )
                             Surface(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 shape = RoundedCornerShape(10.dp),
@@ -2830,9 +2906,15 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(info.originalName, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, maxLines = 1)
                                         Text(
-                                            "${info.sizeText} • ${dateFmt.format(java.util.Date(info.recycledAtMillis))}",
+                                            text = info.originalName,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 14.5.sp,
+                                            maxLines = 2
+                                        )
+                                        Text(
+                                            "${info.sizeText} • $formattedRecycledDate",
                                             fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
