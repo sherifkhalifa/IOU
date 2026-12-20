@@ -87,16 +87,21 @@ object RecurrenceScheduler {
         existingDays: Set<Long>,
         savedLastGeneratedDay: Long?,
         nowMillis: Long,
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        allowFillBeforeExistingMax: Boolean = false
     ): RecurrencePlanResult {
         val parsed = RecurrenceHelper.parseInterval(interval)
         val anchorDay = toDayKey(anchorMillis, timeZone)
         val todayDay = toDayKey(nowMillis, timeZone)
-        val baseHighWater = maxOf(
-            anchorDay,
-            savedLastGeneratedDay ?: anchorDay,
-            existingDays.maxOrNull() ?: anchorDay
-        )
+        val baseHighWater = if (allowFillBeforeExistingMax) {
+            maxOf(anchorDay, savedLastGeneratedDay ?: anchorDay)
+        } else {
+            maxOf(
+                anchorDay,
+                savedLastGeneratedDay ?: anchorDay,
+                existingDays.maxOrNull() ?: anchorDay
+            )
+        }
 
         val normalizedEndType = endType?.trim()?.uppercase() ?: "INDEFINITE"
         val untilDay = if (normalizedEndType == "UNTIL_DATE" && endDateMillis != null) {
@@ -413,9 +418,14 @@ object RecurrenceScheduler {
             }
         }
 
-        if (expectedDays.isEmpty()) return result
+        val adoptableUnlinkedDays = HashSet<Long>(expectedDays).apply {
+            add(editedDay)
+            if (originalDay != null) add(originalDay)
+        }
 
-        // 4. Adopt matching unlinked entries on those scheduled days (exact edited amount preferred)
+        // 4. Adopt ALL matching unlinked entries on the anchor day or scheduled days
+        //    (including exact duplicates on the same day) so they share one unique series code
+        //    and show "Past repeat" instead of being orphaned or duplicated.
         val unlinkedMatches = samePersonItems
             .filter { other ->
                 other.id != editedId &&
@@ -440,8 +450,9 @@ object RecurrenceScheduler {
 
         for (candidate in unlinkedMatches) {
             val candidateDay = toDayKey(candidate.dateMillis, timeZone)
-            if (candidateDay in expectedDays && adoptedDays.add(candidateDay)) {
+            if (candidateDay in adoptableUnlinkedDays) {
                 result[candidate.id] = candidateDay
+                adoptedDays.add(candidateDay)
             }
         }
 

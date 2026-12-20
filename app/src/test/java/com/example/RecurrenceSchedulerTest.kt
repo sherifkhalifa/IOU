@@ -580,4 +580,105 @@ class RecurrenceSchedulerTest {
         assertEquals(1, withRegular.activeRecurringCount)
         assertEquals(95.0, withRegular.netBalance, 0.0001)
     }
+
+    @Test
+    fun middleRowSetToDaily_adoptsDuplicateAndFutureMatchAndFillsGapsWithoutDuplicating() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(1L, false, false, 0, 1.0, millis(2026, 11, 28, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(2L, false, false, 0, 1.0, millis(2026, 12, 5, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(3L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(4L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(5L, false, false, 0, 1.0, millis(2026, 12, 19, 14, 3), "EGP", null, null, "Payment")
+        )
+        val now = millis(2026, 12, 20, 10, 0)
+
+        // User clicks middle 12/12 (#3) and makes it recurring DAILY
+        val adopted = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+            editedId = 3L,
+            editedIsDebt = 0,
+            editedAmount = 1.0,
+            originalAmount = 1.0,
+            editedCurrencyCode = "EGP",
+            editedDateMillis = millis(2026, 12, 12, 14, 3),
+            originalDateMillis = millis(2026, 12, 12, 14, 3),
+            existingSeriesId = null,
+            interval = "DAILY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            samePersonItems = items,
+            nowMillis = now,
+            timeZone = utc,
+            editedNote = "Payment"
+        )
+
+        // Duplicate 12/12 (#4) AND scheduled 19/12 (#5) are adopted into series 3;
+        // earlier weekly entries 28/11 (#1) and 05/12 (#2) stay untouched regular entries.
+        assertEquals(mapOf(4L to 20261212L, 5L to 20261219L), adopted)
+
+        // With allowFillBeforeExistingMax = true on initial schedule activation,
+        // missing daily gaps 13..18 AND today (20) are generated, while 19/12 is NOT duplicated.
+        val plan = RecurrenceScheduler.planSeriesOccurrences(
+            anchorMillis = millis(2026, 12, 12, 14, 3),
+            interval = "DAILY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            existingDays = setOf(20261212L, 20261219L),
+            savedLastGeneratedDay = null,
+            nowMillis = now,
+            timeZone = utc,
+            allowFillBeforeExistingMax = true
+        )
+        assertEquals(
+            listOf(20261213L, 20261214L, 20261215L, 20261216L, 20261217L, 20261218L, 20261220L),
+            plan.occurrencesToCreate.map { it.dayKey }
+        )
+        assertEquals(20261220L, plan.newHighWaterDay)
+        assertFalse(plan.reachedEnd)
+
+        // Once savedLastGeneratedDay is 20261220L, deleting a past entry (e.g. 15/12) never regenerates it.
+        val nextRun = RecurrenceScheduler.planSeriesOccurrences(
+            anchorMillis = millis(2026, 12, 12, 14, 3),
+            interval = "DAILY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            existingDays = setOf(20261212L, 20261213L, 20261214L, 20261216L, 20261217L, 20261218L, 20261219L, 20261220L),
+            savedLastGeneratedDay = 20261220L,
+            nowMillis = now,
+            timeZone = utc,
+            allowFillBeforeExistingMax = false
+        )
+        assertTrue(nextRun.occurrencesToCreate.isEmpty())
+    }
+
+    @Test
+    fun findSeriesCandidateIdsToAdopt_adoptsMultipleDuplicatesOnScheduledDay() {
+        val items = listOf(
+            RecurrenceScheduler.SeriesCandidateSnapshot(1L, false, false, 0, 1.0, millis(2026, 12, 12, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(2L, false, false, 0, 1.0, millis(2026, 12, 19, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(3L, false, false, 0, 1.0, millis(2026, 12, 19, 14, 3), "EGP", null, null, "Payment"),
+            RecurrenceScheduler.SeriesCandidateSnapshot(4L, false, false, 0, 2.0, millis(2026, 12, 19, 14, 3), "EGP", null, null, "Payment")
+        )
+        val adopted = RecurrenceScheduler.findSeriesCandidateIdsToAdopt(
+            editedId = 1L,
+            editedIsDebt = 0,
+            editedAmount = 1.0,
+            originalAmount = 1.0,
+            editedCurrencyCode = "EGP",
+            editedDateMillis = millis(2026, 12, 12, 14, 3),
+            originalDateMillis = millis(2026, 12, 12, 14, 3),
+            existingSeriesId = null,
+            interval = "WEEKLY",
+            endType = "INDEFINITE",
+            endDateMillis = null,
+            maxCount = null,
+            samePersonItems = items,
+            nowMillis = millis(2026, 12, 20, 10, 0),
+            timeZone = utc,
+            editedNote = "Payment"
+        )
+        assertEquals(mapOf(2L to 20261219L, 3L to 20261219L), adopted)
+    }
 }

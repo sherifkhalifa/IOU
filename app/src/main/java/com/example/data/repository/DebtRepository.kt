@@ -431,7 +431,8 @@ class DebtRepository(
     }
 
     suspend fun processDueRecurringDebts(
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        backfillGapSeriesIds: Set<Long> = emptySet()
     ): Int = withContext(Dispatchers.IO) {
         recurrenceMutex.withLock {
             val allItems = debtPaybackDao.getAllItemsIncludingDeleted()
@@ -578,7 +579,8 @@ class DebtRepository(
                     existingDays = existingDays,
                     savedLastGeneratedDay = maxSavedLastDay,
                     nowMillis = nowMillis,
-                    timeZone = timeZone
+                    timeZone = timeZone,
+                    allowFillBeforeExistingMax = seriesId in backfillGapSeriesIds
                 )
 
                 val targetLastDay = maxOf(plan.newHighWaterDay, maxSavedLastDay ?: plan.newHighWaterDay)
@@ -916,7 +918,9 @@ class DebtRepository(
         if (item.isRecurring && seriesId != null) {
             // Always run head-resolution (even if paused) so strictly the latest non-deleted row
             // in the series holds isRecurring = true.
-            processDueRecurringDebts()
+            processDueRecurringDebts(
+                backfillGapSeriesIds = if (scheduleChanged) setOf(seriesId) else emptySet()
+            )
             val promotedHead = debtPaybackDao.getItemsForPerson(item.personId)
                 .filter { !it.isDeleted && it.isRecurring && (it.recurrenceSeriesId == seriesId || it.id == seriesId) }
                 .maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
