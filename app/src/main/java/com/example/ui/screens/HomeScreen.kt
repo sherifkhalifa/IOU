@@ -753,10 +753,10 @@ fun HomeScreen(
                                     Text(
                                         text = "${IouStrings.backupLabel()}: $lastLocalBackupTime • ${IouStrings.cloudLabel()}: $lastWebDavSyncTime",
                                         color = Color.White.copy(alpha = 0.95f),
-                                        fontSize = 11.sp,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 2
                                     )
                                 }
                             }

@@ -65,14 +65,14 @@ object WebDavSyncHelper {
 
     fun getLastSyncTimeString(context: Context): String {
         val time = getLastSyncTime(context)
-        if (time == 0L) return "Never synced"
+        if (time == 0L) return "Never"
         val diff = System.currentTimeMillis() - time
         return when {
             diff < 60_000 -> "Just now"
-            diff < 3600_000 -> "${diff / 60_000} min ago"
-            diff < 86400_000 -> "${diff / 3600_000} hr ago"
+            diff < 3600_000 -> "${diff / 60_000}m ago"
+            diff < 86400_000 -> "${diff / 3600_000}h ago"
             else -> IouDatePickerDefaults.sanitizeMonthText(
-                SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(time))
+                SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(time))
             )
         }
     }
@@ -573,25 +573,44 @@ object WebDavSyncHelper {
                 }
             }
 
-            // 3. Permanently delete ONLY expired `recycled_*` backups inside `<remote_folder>/recycle_bin/`
+            // 3. Permanently delete expired `recycled_*` backups inside `<remote_folder>/recycle_bin/`
+            //    and enforce per-day cap if enabled (default: 2 per day).
             val recycledList = listRecycledRemoteBackupsInternal(rawServerUrl, recycleFolder, auth)
+            val toDeleteRemotely = LinkedHashSet<RecycledBackupInfo>()
+            val remainingRecycled = mutableListOf<RecycledBackupInfo>()
             for (recycled in recycledList) {
                 if (recycled.recycledAtMillis in 1L..cutoffMillis && recycled.remoteUrl != null) {
-                    try {
-                        val cleanUrl = recycled.remoteUrl.replace("([^:])//+".toRegex(), "$1/")
-                        val delReq = Request.Builder()
-                            .url(cleanUrl)
-                            .header("Authorization", auth)
-                            .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
-                            .delete()
-                            .build()
-                        client.newCall(delReq).execute().use { delResp ->
-                            if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
-                                affectedCount++
-                            }
-                        }
-                    } catch (_: Exception) {}
+                    toDeleteRemotely.add(recycled)
+                } else if (recycled.remoteUrl != null) {
+                    remainingRecycled.add(recycled)
                 }
+            }
+            if (ThemeHelper.isBackupRecycleDailyLimitEnabled(context)) {
+                val maxPerDay = ThemeHelper.getBackupRecycleMaxPerDay(context)
+                val excess = PersonAutoDeleteHelper.findExcessRecycledPerDay(
+                    entries = remainingRecycled.map {
+                        PersonAutoDeleteHelper.RecycledEntryRef(it, it.recycledAtMillis, it.recycledName)
+                    },
+                    maxPerDay = maxPerDay
+                )
+                toDeleteRemotely.addAll(excess)
+            }
+            for (recycled in toDeleteRemotely) {
+                val remoteUrl = recycled.remoteUrl ?: continue
+                try {
+                    val cleanUrl = remoteUrl.replace("([^:])//+".toRegex(), "$1/")
+                    val delReq = Request.Builder()
+                        .url(cleanUrl)
+                        .header("Authorization", auth)
+                        .header("User-Agent", "IOU-Debt-Manager/1.0 (Android)")
+                        .delete()
+                        .build()
+                    client.newCall(delReq).execute().use { delResp ->
+                        if (delResp.isSuccessful || delResp.code in listOf(200, 202, 204)) {
+                            affectedCount++
+                        }
+                    }
+                } catch (_: Exception) {}
             }
 
             affectedCount

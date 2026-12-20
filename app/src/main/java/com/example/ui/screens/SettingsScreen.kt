@@ -351,6 +351,8 @@ fun SettingsScreen(
     val currentBackupFolderDisplay by viewModel.currentBackupFolderDisplay.collectAsState()
     val maxRetainedBackups by viewModel.maxRetainedBackups.collectAsState()
     val backupRecycleBinDays by viewModel.backupRecycleBinDays.collectAsState()
+    val backupRecycleDailyLimitEnabled by viewModel.backupRecycleDailyLimitEnabled.collectAsState()
+    val backupRecycleMaxPerDay by viewModel.backupRecycleMaxPerDay.collectAsState()
     val recycledLocalBackups by viewModel.recycledLocalBackups.collectAsState()
     val recycledRemoteBackups by viewModel.recycledRemoteBackups.collectAsState()
     val isLoadingRecycledRemote by viewModel.isLoadingRecycledRemote.collectAsState()
@@ -416,6 +418,7 @@ fun SettingsScreen(
     var showChangeFolderDialog by remember { mutableStateOf(false) }
     var showBackupRecycleBinDialog by remember { mutableStateOf(false) }
     var showCustomRecycleDaysDialog by remember { mutableStateOf(false) }
+    var showCustomRecycleMaxPerDayDialog by remember { mutableStateOf(false) }
     var showDebtRecordWarningDialog by remember { mutableStateOf(false) }
     var debtRecordHasMultiCurrency by remember { mutableStateOf(false) }
     var pendingFolderChange by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
@@ -609,11 +612,11 @@ fun SettingsScreen(
                 iconTint = Color(0xFF16A34A),
                 title = str("Backup & Restore", "النسخ الاحتياطي والاسترجاع", "Sauvegarde & Restauration", "Copia y Restauración", "Sicherung & Wiederherstellung"),
                 subtitle = str(
-                    "Local & Cloud • Keep ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Bin ${backupRecycleBinDays}d",
-                    "محلي وسحابي • حفظ ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • السلة ${backupRecycleBinDays} يوم",
-                    "Local & Cloud • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Corbeille ${backupRecycleBinDays}j",
-                    "Local y Nube • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Papelera ${backupRecycleBinDays}d",
-                    "Lokal & Cloud • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Papierkorb ${backupRecycleBinDays}T"
+                    "Local & Cloud • Keep ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Bin ${backupRecycleBinDays}d${if (backupRecycleDailyLimitEnabled) " (${backupRecycleMaxPerDay}/d)" else ""}",
+                    "محلي وسحابي • حفظ ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • السلة ${backupRecycleBinDays} يوم${if (backupRecycleDailyLimitEnabled) " (${backupRecycleMaxPerDay}/يوم)" else ""}",
+                    "Local & Cloud • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Corbeille ${backupRecycleBinDays}j${if (backupRecycleDailyLimitEnabled) " (${backupRecycleMaxPerDay}/j)" else ""}",
+                    "Local y Nube • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Papelera ${backupRecycleBinDays}d${if (backupRecycleDailyLimitEnabled) " (${backupRecycleMaxPerDay}/d)" else ""}",
+                    "Lokal & Cloud • Max ${if (maxRetainedBackups > 0) maxRetainedBackups else "∞"} • Papierkorb ${backupRecycleBinDays}T${if (backupRecycleDailyLimitEnabled) " (${backupRecycleMaxPerDay}/T)" else ""}"
                 ),
                 onClick = { showBackupRestoreDialog = true }
             )
@@ -1110,6 +1113,96 @@ fun SettingsScreen(
                             },
                             shape = buttonCornerShape
                         )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    // Backup Recycle Bin Daily Cap (default: enabled, 2/day => 60 max for 30 days)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { viewModel.setBackupRecycleDailyLimitEnabled(!backupRecycleDailyLimitEnabled) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = backupRecycleDailyLimitEnabled,
+                            onCheckedChange = { viewModel.setBackupRecycleDailyLimitEnabled(it) }
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = str(
+                                    "Limit backups per day in Recycle Bin",
+                                    "تحديد الحد الأقصى للنسخ يومياً في السلة",
+                                    "Limiter les sauvegardes par jour dans la corbeille",
+                                    "Limitar copias por día en la papelera",
+                                    "Backups pro Tag im Papierkorb begrenzen"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (backupRecycleDailyLimitEnabled) {
+                                    val maxTotal = backupRecycleBinDays * backupRecycleMaxPerDay
+                                    str(
+                                        "Max $maxTotal backups ($backupRecycleMaxPerDay/day × ${backupRecycleBinDays}d). Extras are permanently deleted.",
+                                        "الحد الأقصى $maxTotal نسخة ($backupRecycleMaxPerDay/يوم × ${backupRecycleBinDays} يوم). الزائد يُحذف نهائياً.",
+                                        "Max $maxTotal copies ($backupRecycleMaxPerDay/j × ${backupRecycleBinDays}j). Le surplus est supprimé.",
+                                        "Máx $maxTotal copias ($backupRecycleMaxPerDay/d × ${backupRecycleBinDays}d). El exceso se borra.",
+                                        "Max $maxTotal Backups ($backupRecycleMaxPerDay/T × ${backupRecycleBinDays}T). Überschuss wird gelöscht."
+                                    )
+                                } else {
+                                    str(
+                                        "No daily cap — all recycled backups kept for $backupRecycleBinDays days.",
+                                        "بدون حد يومي — كل النسخ تُحفظ لمدة $backupRecycleBinDays يوماً.",
+                                        "Aucune limite quotidienne.",
+                                        "Sin límite diario.",
+                                        "Kein Tageslimit."
+                                    )
+                                },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 14.sp
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = backupRecycleDailyLimitEnabled) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, top = 4.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(1, 2, 3, 5).forEach { count ->
+                                FilterChip(
+                                    selected = backupRecycleMaxPerDay == count,
+                                    onClick = { viewModel.setBackupRecycleMaxPerDay(count) },
+                                    label = {
+                                        Text(
+                                            if (count == 2) "2/day (Default)" else "$count/day",
+                                            fontSize = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    shape = buttonCornerShape
+                                )
+                            }
+                            FilterChip(
+                                selected = backupRecycleMaxPerDay !in listOf(1, 2, 3, 5),
+                                onClick = { showCustomRecycleMaxPerDayDialog = true },
+                                label = {
+                                    Text(
+                                        if (backupRecycleMaxPerDay !in listOf(1, 2, 3, 5)) "$backupRecycleMaxPerDay/day" else str("Custom", "مخصص", "Perso", "Otro", "Eigen"),
+                                        fontSize = 12.sp,
+                                        maxLines = 1
+                                    )
+                                },
+                                shape = buttonCornerShape
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -2774,6 +2867,68 @@ fun SettingsScreen(
         )
     }
 
+    // 19b. Custom Backup Recycle Bin Max Backups Per Day Dialog
+    if (showCustomRecycleMaxPerDayDialog) {
+        var maxInput by remember { mutableStateOf(backupRecycleMaxPerDay.toString()) }
+        AlertDialog(
+            onDismissRequest = { showCustomRecycleMaxPerDayDialog = false },
+            title = {
+                Text(
+                    str(
+                        "Max Recycled Backups Per Day",
+                        "الحد الأقصى للنسخ يومياً في السلة",
+                        "Max sauvegardes par jour",
+                        "Máx copias por día",
+                        "Max Backups pro Tag"
+                    ),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        str(
+                            "Keep only the newest N recycled backups per day (local & WebDAV). Extra backups beyond this limit are permanently deleted.",
+                            "الاحتفاظ بأحدث N نسخ محذوفة يومياً فقط (محلياً وعلى WebDAV). النسخ الزائدة تُحذف نهائياً.",
+                            "Conserver uniquement les N plus récentes par jour. Le surplus est supprimé définitivement.",
+                            "Conservar solo las N más recientes por día. El exceso se elimina permanentemente.",
+                            "Nur die neuesten N pro Tag behalten. Überschuss wird endgültig gelöscht."
+                        ),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = maxInput,
+                        onValueChange = { input -> maxInput = input.filter { it.isDigit() }.take(3) },
+                        label = { Text(str("Per day (min 1)", "يومياً (أقل شيء 1)", "Par jour", "Por día", "Pro Tag")) },
+                        singleLine = true,
+                        shape = buttonCornerShape,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = maxInput.toIntOrNull()?.coerceAtLeast(1) ?: 2
+                        viewModel.setBackupRecycleMaxPerDay(parsed)
+                        showCustomRecycleMaxPerDayDialog = false
+                    },
+                    shape = buttonCornerShape
+                ) {
+                    Text(str("Save", "حفظ", "Enregistrer", "Guardar", "Speichern"))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showCustomRecycleMaxPerDayDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                }
+            }
+        )
+    }
+
     // 20. Backup Recycle Bin Viewer Dialog (Local & WebDAV)
     if (showBackupRecycleBinDialog) {
         var activeBinTab by remember { mutableStateOf(0) } // 0 = Local, 1 = WebDAV
@@ -2878,10 +3033,13 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else if (currentList.isEmpty()) {
+                        val capHint = if (backupRecycleDailyLimitEnabled) {
+                            " (max $backupRecycleMaxPerDay/day, ${backupRecycleBinDays * backupRecycleMaxPerDay} total)"
+                        } else ""
                         Text(
                             str(
-                                "No recycled backups here. Backups older than your limit stay here for $backupRecycleBinDays days before permanent deletion.",
-                                "لا توجد نسخ في السلة. النسخ الأقدم من الحد تبقى هنا لمدة $backupRecycleBinDays يوماً قبل الحذف النهائي.",
+                                "No recycled backups here. Backups older than your limit stay here for $backupRecycleBinDays days$capHint before permanent deletion.",
+                                "لا توجد نسخ في السلة. النسخ الأقدم من الحد تبقى هنا لمدة $backupRecycleBinDays يوماً${if (backupRecycleDailyLimitEnabled) " (حد أقصى $backupRecycleMaxPerDay/يوم)" else ""} قبل الحذف النهائي.",
                                 "Corbeille vide.",
                                 "Papelera vacía.",
                                 "Papierkorb ist leer."

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -17,29 +18,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -58,16 +63,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.DebtPaybackEntity
 import com.example.ui.DebtViewModel
 import com.example.util.CurrencyHelper
+import com.example.util.IouDatePickerDefaults
+import com.example.util.RecurrenceHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun RecycleBinScreen(
     viewModel: DebtViewModel,
@@ -77,6 +86,11 @@ fun RecycleBinScreen(
     val currency by viewModel.currency.collectAsState()
     val deletedPersons by viewModel.recycleBinPersons.collectAsState()
     val deletedDebts by viewModel.recycleBinDebts.collectAsState()
+    val allPersonsIncludingAll by viewModel.allPersonsIncludingAll.collectAsState()
+
+    val personById = remember(allPersonsIncludingAll) {
+        allPersonsIncludingAll.associateBy { it.id }
+    }
 
     var selectedTabIndex by remember { mutableIntStateOf(0) }
 
@@ -91,6 +105,7 @@ fun RecycleBinScreen(
     var showEmptyConfirmDialog by remember { mutableStateOf(false) }
     var showRestoreAllConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteSelectedConfirmDialog by remember { mutableStateOf(false) }
+    var debtForReadOnlyDetails by remember { mutableStateOf<DebtPaybackEntity?>(null) }
 
     BackHandler {
         if (isMultiSelectMode) {
@@ -103,11 +118,115 @@ fun RecycleBinScreen(
     val currentDateFormat by viewModel.dateFormat.collectAsState()
     val dateFormat = remember(currentDateFormat) { SimpleDateFormat("$currentDateFormat, hh:mm a", Locale.US) }
 
+    fun formatDate(millis: Long): String {
+        if (millis <= 0L) return "—"
+        return IouDatePickerDefaults.sanitizeMonthText(dateFormat.format(Date(millis)))
+    }
+
     fun calculateDaysLeft(deletedTimestamp: Long): Int {
         val thirtyDaysMillis = 30L * 24 * 60 * 60 * 1000L
         val elapsed = System.currentTimeMillis() - deletedTimestamp
         val remaining = thirtyDaysMillis - elapsed
         return ((remaining / (24L * 60 * 60 * 1000L)).coerceAtLeast(0L)).toInt()
+    }
+
+    // Read-only Deleted Debt Details Dialog
+    debtForReadOnlyDetails?.let { item ->
+        val ownerName = personById[item.personId]?.name ?: "Unknown Contact"
+        val itemCurr = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
+        val isTheyOwe = (item.isDebt == 0 && item.amount >= 0) || (item.amount > 0 && item.isDebt != 1)
+        val daysLeft = calculateDaysLeft(item.deletedTimestamp)
+        val parsedRec = item.recurrenceInterval?.let { RecurrenceHelper.parseInterval(it) }
+
+        AlertDialog(
+            onDismissRequest = { debtForReadOnlyDetails = null },
+            title = {
+                Text("Deleted Debt Details", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isTheyOwe) Color(0xFFDCFCE7) else Color(0xFFFFE4E6),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "${if (!isTheyOwe) "-" else "+"}${CurrencyHelper.formatAmount(abs(item.amount), itemCurr)}",
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (!isTheyOwe) Color(0xFFDC2626) else Color(0xFF16A34A)
+                            )
+                            Text(
+                                text = if (isTheyOwe) "They owe you" else "You owe them",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (!isTheyOwe) Color(0xFF991B1B) else Color(0xFF166534)
+                            )
+                        }
+                    }
+
+                    DetailReadOnlyRow("Person", ownerName)
+                    DetailReadOnlyRow(
+                        "Description",
+                        item.note?.ifBlank { null } ?: if (isTheyOwe) "Payment" else "Debt Record"
+                    )
+                    DetailReadOnlyRow("Currency", "${itemCurr.name} (${itemCurr.code})")
+                    DetailReadOnlyRow("Debt Date", formatDate(item.date))
+                    if (item.isRecurring || item.recurrenceSeriesId != null) {
+                        val recDesc = when {
+                            item.isRecurring && parsedRec != null -> "${parsedRec.baseInterval.lowercase().replaceFirstChar { it.uppercase() }} (${if (item.isRecurrenceActive) "Active" else "Paused"})"
+                            else -> "Part of recurring series"
+                        }
+                        DetailReadOnlyRow("Recurring", recDesc)
+                    }
+                    HorizontalDivider()
+                    DetailReadOnlyRow("Deleted On", formatDate(item.deletedTimestamp))
+                    DetailReadOnlyRow("Auto-deletes In", "$daysLeft day(s)")
+                    Text(
+                        text = "Read-only preview. Restore this debt to edit it.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.restoreDebtFromRecycleBin(item.id)
+                        debtForReadOnlyDetails = null
+                    },
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Restore")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteDebtPermanently(item.id)
+                            debtForReadOnlyDetails = null
+                        }
+                    ) {
+                        Text("Delete Forever", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { debtForReadOnlyDetails = null }) {
+                        Text("Close")
+                    }
+                }
+            }
+        )
     }
 
     // Confirmation dialog: Delete All / Empty Bin
@@ -193,7 +312,6 @@ fun RecycleBinScreen(
     Scaffold(
         topBar = {
             if (isMultiSelectMode) {
-                // Contextual selection TopAppBar
                 TopAppBar(
                     title = {
                         Text(
@@ -210,7 +328,6 @@ fun RecycleBinScreen(
                         }
                     },
                     actions = {
-                        // Toggle select all
                         val currentListSize = if (isContactTab) deletedPersons.size else deletedDebts.size
                         val allSelected = activeSelectedIds.size == currentListSize && currentListSize > 0
                         IconButton(onClick = {
@@ -223,7 +340,6 @@ fun RecycleBinScreen(
                             Icon(Icons.Default.SelectAll, contentDescription = if (allSelected) "Deselect All" else "Select All", tint = Color.White)
                         }
 
-                        // Restore Selected
                         IconButton(onClick = {
                             if (isContactTab) {
                                 viewModel.restoreMultiplePersonsFromRecycleBin(selectedPersonIds.toList())
@@ -236,7 +352,6 @@ fun RecycleBinScreen(
                             Icon(Icons.Default.Restore, contentDescription = "Restore Selected", tint = Color.White)
                         }
 
-                        // Delete Selected
                         IconButton(onClick = { showDeleteSelectedConfirmDialog = true }) {
                             Icon(Icons.Default.DeleteForever, contentDescription = "Delete Selected", tint = Color.White)
                         }
@@ -371,22 +486,17 @@ fun RecycleBinScreen(
             ) {
                 Tab(
                     selected = selectedTabIndex == 0,
-                    onClick = {
-                        selectedTabIndex = 0
-                    },
+                    onClick = { selectedTabIndex = 0 },
                     text = { Text("Contacts (${deletedPersons.size})", fontWeight = FontWeight.Bold) }
                 )
                 Tab(
                     selected = selectedTabIndex == 1,
-                    onClick = {
-                        selectedTabIndex = 1
-                    },
+                    onClick = { selectedTabIndex = 1 },
                     text = { Text("Debts (${deletedDebts.size})", fontWeight = FontWeight.Bold) }
                 )
             }
 
             if (selectedTabIndex == 0) {
-                // Deleted Contacts List
                 if (deletedPersons.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("Recycle bin is empty for contacts", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -401,55 +511,88 @@ fun RecycleBinScreen(
                         items(deletedPersons, key = { it.id }) { person ->
                             val daysLeft = calculateDaysLeft(person.deletedTimestamp)
                             val isSelected = selectedPersonIds.contains(person.id)
-                            Card(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        selectedPersonIds = if (isSelected) {
-                                            selectedPersonIds - person.id
-                                        } else {
-                                            selectedPersonIds + person.id
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            selectedPersonIds = if (isSelected) {
+                                                selectedPersonIds - person.id
+                                            } else {
+                                                selectedPersonIds + person.id
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedPersonIds = selectedPersonIds + person.id
                                         }
-                                    },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) themeOption.primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
-                                ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 0.dp else 1.dp)
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) {
+                                    themeOption.primaryColor.copy(alpha = 0.13f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
+                                },
+                                border = null,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Checkbox(
-                                            checked = isSelected,
-                                            onCheckedChange = { checked ->
-                                                selectedPersonIds = if (checked) {
-                                                    selectedPersonIds + person.id
-                                                } else {
-                                                    selectedPersonIds - person.id
-                                                }
-                                            },
-                                            colors = CheckboxDefaults.colors(checkedColor = themeOption.primaryColor)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isSelected) themeOption.primaryColor
+                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                                )
+                                                .clickable {
+                                                    selectedPersonIds = if (isSelected) {
+                                                        selectedPersonIds - person.id
+                                                    } else {
+                                                        selectedPersonIds + person.id
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = "Select contact",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(person.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                                Text(person.name, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Spacer(modifier = Modifier.width(6.dp))
                                                 Text("$daysLeft days left", color = Color(0xFFD97706), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                             if (!person.phone.isNullOrBlank()) {
                                                 Text(person.phone, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                             }
                                             Text(
-                                                text = "Deleted on ${dateFormat.format(Date(person.deletedTimestamp))}",
+                                                text = "Deleted on ${formatDate(person.deletedTimestamp)}",
                                                 fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                             )
                                         }
                                     }
@@ -480,7 +623,6 @@ fun RecycleBinScreen(
                     }
                 }
             } else {
-                // Deleted Debts List
                 if (deletedDebts.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("Recycle bin is empty for debts", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -497,40 +639,81 @@ fun RecycleBinScreen(
                             val itemCurr = item.currencyCode?.let { CurrencyHelper.getOptionByCode(it) } ?: currency
                             val isSelected = selectedDebtIds.contains(item.id)
                             val isTheyOwe = (item.isDebt == 0 && item.amount >= 0) || (item.amount > 0 && item.isDebt != 1)
+                            val ownerName = personById[item.personId]?.name ?: "Unknown Contact"
 
-                            Card(
+                            Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        selectedDebtIds = if (isSelected) {
-                                            selectedDebtIds - item.id
-                                        } else {
-                                            selectedDebtIds + item.id
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (isMultiSelectMode) {
+                                                selectedDebtIds = if (isSelected) {
+                                                    selectedDebtIds - item.id
+                                                } else {
+                                                    selectedDebtIds + item.id
+                                                }
+                                            } else {
+                                                debtForReadOnlyDetails = item
+                                            }
+                                        },
+                                        onLongClick = {
+                                            selectedDebtIds = if (isSelected) {
+                                                selectedDebtIds - item.id
+                                            } else {
+                                                selectedDebtIds + item.id
+                                            }
                                         }
-                                    },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isSelected) themeOption.primaryColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface
-                                ),
-                                elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 0.dp else 1.dp)
+                                    ),
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) {
+                                    themeOption.primaryColor.copy(alpha = 0.13f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)
+                                },
+                                border = null,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Checkbox(
-                                            checked = isSelected,
-                                            onCheckedChange = { checked ->
-                                                selectedDebtIds = if (checked) {
-                                                    selectedDebtIds + item.id
-                                                } else {
-                                                    selectedDebtIds - item.id
-                                                }
-                                            },
-                                            colors = CheckboxDefaults.colors(checkedColor = themeOption.primaryColor)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isSelected) themeOption.primaryColor
+                                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                                                )
+                                                .clickable {
+                                                    selectedDebtIds = if (isSelected) {
+                                                        selectedDebtIds - item.id
+                                                    } else {
+                                                        selectedDebtIds + item.id
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -546,23 +729,44 @@ fun RecycleBinScreen(
                                                 Text("$daysLeft days left", color = Color(0xFFD97706), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(if (isTheyOwe) Color(0xFF16A34A) else Color(0xFFDC2626))
-                                                )
-                                                Spacer(modifier = Modifier.width(5.dp))
                                                 Text(
                                                     text = item.note?.ifBlank { null } ?: (if (isTheyOwe) "Payment" else "Debt Record"),
                                                     fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (item.isRecurring || item.recurrenceSeriesId != null) {
+                                                    Spacer(modifier = Modifier.width(5.dp))
+                                                    Icon(
+                                                        imageVector = Icons.Default.Repeat,
+                                                        contentDescription = "Recurring",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    tint = themeOption.primaryColor,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = ownerName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = themeOption.primaryColor,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                             Text(
-                                                text = "Deleted on ${dateFormat.format(Date(item.deletedTimestamp))}",
+                                                text = "Deleted on ${formatDate(item.deletedTimestamp)}",
                                                 fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                                             )
                                         }
                                     }
@@ -594,5 +798,28 @@ fun RecycleBinScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailReadOnlyRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(108.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
     }
 }

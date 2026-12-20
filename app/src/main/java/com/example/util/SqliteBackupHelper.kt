@@ -226,7 +226,8 @@ object SqliteBackupHelper {
                 .append(p.isArchived).append('|')
                 .append(p.isDeleted).append('|')
                 .append(p.deletedTimestamp).append('|')
-                .append(p.createdAt).append(';')
+                .append(p.createdAt).append('|')
+                .append(p.autoDeleteDays).append(';')
         }
         folders.sortedBy { it.id }.forEach { f ->
             sb.append(f.id).append('|')
@@ -318,7 +319,8 @@ object SqliteBackupHelper {
                     "is_archived" INTEGER NOT NULL DEFAULT 0,
                     "is_deleted" INTEGER NOT NULL DEFAULT 0,
                     "deleted_timestamp" INTEGER NOT NULL DEFAULT 0,
-                    "created_at" INTEGER NOT NULL DEFAULT 0
+                    "created_at" INTEGER NOT NULL DEFAULT 0,
+                    "auto_delete_days" INTEGER NOT NULL DEFAULT 0
                 );
                 """.trimIndent()
             )
@@ -424,8 +426,8 @@ object SqliteBackupHelper {
                     INSERT INTO person (
                         id, name, profile_img_color_index, address, phone, folder_id,
                         is_pinned, is_pinned_bottom, is_favorite, is_archived,
-                        is_deleted, deleted_timestamp, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        is_deleted, deleted_timestamp, created_at, auto_delete_days
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent()
                 )
                 persons.forEach { p ->
@@ -443,6 +445,7 @@ object SqliteBackupHelper {
                     personStmt.bindLong(11, if (p.isDeleted) 1L else 0L)
                     personStmt.bindLong(12, p.deletedTimestamp)
                     personStmt.bindLong(13, p.createdAt)
+                    personStmt.bindLong(14, p.autoDeleteDays.toLong())
                     personStmt.executeInsert()
                 }
                 personStmt.close()
@@ -1046,16 +1049,38 @@ object SqliteBackupHelper {
             }
         }
 
-        // Step 3: Permanently delete ONLY expired backups inside `.recycle_bin` (older than N days)
+        // Step 3: Permanently delete expired backups inside `.recycle_bin` (older than N days)
+        //         and enforce per-day cap if enabled (default: 2 per day).
         if (recycleDir.exists() && recycleDir.isDirectory) {
-            recycleDir.listFiles { f -> f.isFile && f.name.startsWith(RECYCLED_PREFIX) }?.forEach { rf ->
+            val recycledFiles = recycleDir.listFiles { f -> f.isFile && f.name.startsWith(RECYCLED_PREFIX) }?.toList() ?: emptyList()
+            val toDeleteFiles = LinkedHashSet<File>()
+            val remainingFiles = mutableListOf<Pair<File, Long>>()
+
+            recycledFiles.forEach { rf ->
                 val recycledAt = parseRecycledFileName(rf.name)?.first ?: rf.lastModified()
                 if (recycledAt in 1L..cutoffMillis) {
-                    val path = rf.absolutePath
-                    if (forceDeleteFile(context, rf)) {
-                        affectedCount++
-                        scannedPathsToNotify.add(path)
-                    }
+                    toDeleteFiles.add(rf)
+                } else {
+                    remainingFiles.add(rf to recycledAt)
+                }
+            }
+
+            if (ThemeHelper.isBackupRecycleDailyLimitEnabled(context)) {
+                val maxPerDay = ThemeHelper.getBackupRecycleMaxPerDay(context)
+                val excess = PersonAutoDeleteHelper.findExcessRecycledPerDay(
+                    entries = remainingFiles.map { (file, ts) ->
+                        PersonAutoDeleteHelper.RecycledEntryRef(file, ts, file.name)
+                    },
+                    maxPerDay = maxPerDay
+                )
+                toDeleteFiles.addAll(excess)
+            }
+
+            toDeleteFiles.forEach { rf ->
+                val path = rf.absolutePath
+                if (forceDeleteFile(context, rf)) {
+                    affectedCount++
+                    scannedPathsToNotify.add(path)
                 }
             }
         }
@@ -1509,7 +1534,8 @@ object SqliteBackupHelper {
                             isArchived = cursor.getBoolOrDefault("is_archived", false),
                             isDeleted = cursor.getBoolOrDefault("is_deleted", false),
                             deletedTimestamp = cursor.getLongOrDefault("deleted_timestamp", 0L),
-                            createdAt = cursor.getLongOrDefault("created_at", 0L)
+                            createdAt = cursor.getLongOrDefault("created_at", 0L),
+                            autoDeleteDays = cursor.getIntOrDefault("auto_delete_days", 0)
                         )
                     )
                 }
@@ -1931,6 +1957,7 @@ object SqliteBackupHelper {
             obj.put("isDeleted", p.isDeleted)
             obj.put("deletedTimestamp", p.deletedTimestamp)
             obj.put("createdAt", p.createdAt)
+            obj.put("autoDeleteDays", p.autoDeleteDays)
             personsArray.put(obj)
         }
         root.put("persons", personsArray)
@@ -2024,7 +2051,8 @@ object SqliteBackupHelper {
                     isArchived = obj.optBoolean("isArchived", false),
                     isDeleted = obj.optBoolean("isDeleted", false),
                     deletedTimestamp = obj.optLong("deletedTimestamp", 0L),
-                    createdAt = obj.optLong("createdAt", 0L)
+                    createdAt = obj.optLong("createdAt", 0L),
+                    autoDeleteDays = obj.optInt("autoDeleteDays", 0)
                 )
             )
         }

@@ -26,6 +26,12 @@ interface PersonDao {
     @Query("SELECT * FROM person ORDER BY id ASC")
     suspend fun getAllPersonsIncludingDeletedAndArchived(): List<PersonEntity>
 
+    @Query("SELECT * FROM person ORDER BY id ASC")
+    fun getAllPersonsIncludingDeletedAndArchivedFlow(): Flow<List<PersonEntity>>
+
+    @Query("UPDATE person SET auto_delete_days = :days WHERE id = :id")
+    suspend fun setAutoDeleteDays(id: Long, days: Int)
+
     @Query("UPDATE person SET is_archived = :isArchived WHERE id = :id")
     suspend fun setArchived(id: Long, isArchived: Boolean)
 

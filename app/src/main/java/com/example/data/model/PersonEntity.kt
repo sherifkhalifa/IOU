@@ -52,5 +52,8 @@ data class PersonEntity(
     val deletedTimestamp: Long = 0L,
 
     @ColumnInfo(name = "created_at", defaultValue = "0")
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+
+    @ColumnInfo(name = "auto_delete_days", defaultValue = "0")
+    val autoDeleteDays: Int = 0
 )

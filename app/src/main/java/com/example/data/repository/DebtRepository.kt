@@ -9,6 +9,7 @@ import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 import com.example.data.model.PersonSummary
+import com.example.util.PersonAutoDeleteHelper
 import com.example.util.PersonIntegrityHelper
 import com.example.util.RecurrenceScheduler
 import com.example.util.SqliteBackupHelper
@@ -54,6 +55,7 @@ class DebtRepository(
     // Recycle bin flows
     val recycleBinPersonsFlow: Flow<List<PersonEntity>> = personDao.getRecycleBinPersonsFlow()
     val recycleBinDebtsFlow: Flow<List<DebtPaybackEntity>> = debtPaybackDao.getRecycleBinDebtsFlow()
+    val allPersonsIncludingAllFlow: Flow<List<PersonEntity>> = personDao.getAllPersonsIncludingDeletedAndArchivedFlow()
 
     // Archive flows
     val archivedPersonsFlow: Flow<List<PersonEntity>> = personDao.getArchivedPersonsFlow()
@@ -301,10 +303,126 @@ class DebtRepository(
         triggerAutoBackup()
     }
 
+    suspend fun setPersonAutoDeleteDays(personId: Long, days: Int): Int = withContext(Dispatchers.IO) {
+        val safeDays = days.coerceAtLeast(0)
+        personDao.setAutoDeleteDays(personId, safeDays)
+        val deletedCount = if (safeDays > 0) {
+            applyAutoDeleteForPerson(personId)
+        } else {
+            0
+        }
+        if (deletedCount == 0) {
+            triggerAutoBackup()
+        }
+        deletedCount
+    }
+
+    suspend fun applyAutoDeleteForPerson(
+        personId: Long,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = withContext(Dispatchers.IO) {
+        val person = personDao.getPersonById(personId) ?: return@withContext 0
+        if (person.isDeleted || person.autoDeleteDays <= 0) return@withContext 0
+        applyAutoDeleteInternal(listOf(person), nowMillis)
+    }
+
+    suspend fun applyAutoDeleteForAllPersons(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = withContext(Dispatchers.IO) {
+        val persons = personDao.getAllPersonsIncludingDeletedAndArchived()
+            .filter { !it.isDeleted && it.autoDeleteDays > 0 }
+        if (persons.isEmpty()) return@withContext 0
+        applyAutoDeleteInternal(persons, nowMillis)
+    }
+
+    private suspend fun applyAutoDeleteInternal(
+        persons: List<PersonEntity>,
+        nowMillis: Long
+    ): Int {
+        val allItems = debtPaybackDao.getAllItemsIncludingDeleted()
+        val itemsByPerson = allItems.groupBy { it.personId }
+        val idsToDelete = mutableListOf<Long>()
+
+        persons.forEach { person ->
+            val personItems = itemsByPerson[person.id].orEmpty()
+            if (personItems.isNotEmpty()) {
+                val snapshots = personItems.map { item ->
+                    PersonAutoDeleteHelper.AutoDeleteItemSnapshot(
+                        id = item.id,
+                        dateMillis = item.date,
+                        isDeleted = item.isDeleted,
+                        isRecurring = item.isRecurring,
+                        isRecurrenceActive = item.isRecurrenceActive,
+                        recurrenceSeriesId = item.recurrenceSeriesId
+                    )
+                }
+                idsToDelete.addAll(
+                    PersonAutoDeleteHelper.findOldDebtIdsToAutoDelete(
+                        autoDeleteDays = person.autoDeleteDays,
+                        personItems = snapshots,
+                        nowMillis = nowMillis
+                    )
+                )
+            }
+        }
+
+        if (idsToDelete.isNotEmpty()) {
+            // Soft-delete only: preserves recurrence_* metadata (including recurrenceSeriesId)
+            // so active recurring series continue generating future occurrences normally.
+            idsToDelete.chunked(500).forEach { chunk ->
+                debtPaybackDao.moveMultipleToRecycleBin(chunk, nowMillis)
+            }
+            processDueRecurringDebts(nowMillis = nowMillis)
+            triggerAutoBackup()
+        }
+        return idsToDelete.size
+    }
+
     suspend fun purgeExpiredRecycleBinItems() = withContext(Dispatchers.IO) {
         val thirtyDaysAgo = System.currentTimeMillis() - (30L * 24 * 60 * 60 * 1000L)
+        val allPersons = personDao.getAllPersonsIncludingDeletedAndArchived()
+        val autoDeletePersonIds = allPersons
+            .filter { !it.isDeleted && it.autoDeleteDays > 0 }
+            .map { it.id }
+            .toSet()
+
         personDao.purgeOldDeleted(thirtyDaysAgo)
-        debtPaybackDao.purgeOldDeleted(thirtyDaysAgo)
+
+        if (autoDeletePersonIds.isEmpty()) {
+            debtPaybackDao.purgeOldDeleted(thirtyDaysAgo)
+            return@withContext
+        }
+
+        val allDebts = debtPaybackDao.getAllItemsIncludingDeleted()
+        val liveActiveSeriesIds = allDebts
+            .filter { !it.isDeleted && it.isRecurring && it.isRecurrenceActive }
+            .map { it.recurrenceSeriesId ?: it.id }
+            .toSet()
+
+        // Preserve the single newest deleted active recurring head per series for contacts
+        // with Auto-Delete enabled when no live head currently exists (e.g., Yearly > 60 days).
+        val protectedDebtIds = allDebts
+            .filter {
+                it.isDeleted &&
+                    it.isRecurring &&
+                    it.isRecurrenceActive &&
+                    it.personId in autoDeletePersonIds &&
+                    (it.recurrenceSeriesId ?: it.id) !in liveActiveSeriesIds
+            }
+            .groupBy { it.recurrenceSeriesId ?: it.id }
+            .values
+            .mapNotNull { group ->
+                group.maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })?.id
+            }
+            .toSet()
+
+        val idsToPurge = allDebts
+            .filter { it.isDeleted && it.deletedTimestamp < thirtyDaysAgo && it.id !in protectedDebtIds }
+            .map { it.id }
+
+        idsToPurge.chunked(500).forEach { chunk ->
+            debtPaybackDao.deletePermanentlyByIds(chunk)
+        }
     }
 
     /**
@@ -439,7 +557,9 @@ class DebtRepository(
             val recurringPool = allItems.filter { it.isRecurring || it.recurrenceSeriesId != null }
             if (recurringPool.isEmpty()) return@withLock 0
 
-            val activePersonIds = personDao.getAllPersons().map { it.id }.toSet()
+            val activePersons = personDao.getAllPersons()
+            val activePersonIds = activePersons.map { it.id }.toSet()
+            val autoDeletePersonIds = activePersons.filter { it.autoDeleteDays > 0 }.map { it.id }.toSet()
             val timeZone = TimeZone.getDefault()
 
             data class HeadPromotion(
@@ -510,10 +630,20 @@ class DebtRepository(
 
             for ((seriesId, seriesItems) in groupedBySeries) {
                 val nonDeletedInSeries = seriesItems.filter { !it.isDeleted }
-                if (nonDeletedInSeries.isEmpty()) continue
+                val deletedActiveHead = seriesItems
+                    .filter { it.isDeleted && it.isRecurring && it.isRecurrenceActive }
+                    .maxWithOrNull(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id })
+                val hasDeletedActiveHead = deletedActiveHead != null
+                val seriesOwnerId = nonDeletedInSeries.firstOrNull()?.personId
+                    ?: deletedActiveHead?.personId
+                    ?: seriesItems.maxWith(compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }).personId
+                val preserveDeletedHead = nonDeletedInSeries.isEmpty() &&
+                    hasDeletedActiveHead &&
+                    seriesOwnerId in autoDeletePersonIds
+                if (nonDeletedInSeries.isEmpty() && !preserveDeletedHead) continue
 
                 val nonDeletedRecurring = nonDeletedInSeries.filter { it.isRecurring }
-                val latestNonDeleted = nonDeletedInSeries.maxWith(
+                val latestNonDeleted = nonDeletedInSeries.maxWithOrNull(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
                 val latestTemplate = seriesItems.maxWith(
@@ -522,9 +652,8 @@ class DebtRepository(
                 val activeRecurringTemplate = nonDeletedRecurring.maxWithOrNull(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
-                val personId = latestNonDeleted.personId
+                val personId = latestNonDeleted?.personId ?: seriesOwnerId
                 val personIsActive = personId in activePersonIds
-                val hasDeletedActiveHead = seriesItems.any { it.isDeleted && it.isRecurring && it.isRecurrenceActive }
 
                 // If no live row is marked recurring and no active head was just soft-deleted
                 // (awaiting promotion), this series was disabled or orphaned — clear its code
@@ -534,16 +663,17 @@ class DebtRepository(
                     continue
                 }
 
-                val seriesIsActive = (activeRecurringTemplate?.isRecurrenceActive ?: latestTemplate.isRecurrenceActive) &&
-                    (activeRecurringTemplate?.recurrenceInterval != null || latestTemplate.recurrenceInterval != null || nonDeletedRecurring.isNotEmpty())
+                val headTemplate = activeRecurringTemplate ?: deletedActiveHead ?: latestTemplate
+                val seriesIsActive = headTemplate.isRecurrenceActive &&
+                    (headTemplate.recurrenceInterval != null || nonDeletedRecurring.isNotEmpty())
 
                 // If series is paused/stopped or person is inactive/archived, still collapse any
                 // duplicate recurring labels down to at most the single latest non-deleted entry.
                 if (!personIsActive || !seriesIsActive) {
-                    if (nonDeletedRecurring.size > 1 ||
-                        (nonDeletedRecurring.size == 1 && nonDeletedRecurring.first().id != latestNonDeleted.id)
+                    if (latestNonDeleted != null && (nonDeletedRecurring.size > 1 ||
+                        (nonDeletedRecurring.size == 1 && nonDeletedRecurring.first().id != latestNonDeleted.id))
                     ) {
-                        val effectiveTemplate = activeRecurringTemplate ?: latestTemplate
+                        val effectiveTemplate = activeRecurringTemplate ?: deletedActiveHead ?: latestTemplate
                         seriesToClearRecurring.add(seriesId)
                         headsToPromote.add(
                             HeadPromotion(
@@ -561,7 +691,8 @@ class DebtRepository(
                 }
 
                 val template = activeRecurringTemplate
-                    ?: if (latestNonDeleted.isRecurring) latestNonDeleted else latestTemplate
+                    ?: if (latestNonDeleted?.isRecurring == true) latestNonDeleted
+                    else deletedActiveHead ?: latestTemplate
                 val anchorItem = seriesItems.minWith(
                     compareBy<DebtPaybackEntity> { it.date }.thenBy { it.id }
                 )
@@ -603,8 +734,8 @@ class DebtRepository(
                     // Older entries become regular debts; only the newest occurrence gets isRecurring = true
                     seriesToClearRecurring.add(seriesId)
                     val lastIdx = plan.occurrencesToCreate.lastIndex
-                    val newHeadIsAfterExisting = plan.occurrencesToCreate.last().dayKey >=
-                        RecurrenceScheduler.toDayKey(latestNonDeleted.date, timeZone)
+                    val newHeadIsAfterExisting = latestNonDeleted == null ||
+                        plan.occurrencesToCreate.last().dayKey >= RecurrenceScheduler.toDayKey(latestNonDeleted.date, timeZone)
 
                     plan.occurrencesToCreate.forEachIndexed { idx, occ ->
                         val isNewestRow = (idx == lastIdx) && newHeadIsAfterExisting
@@ -625,7 +756,7 @@ class DebtRepository(
                         )
                     }
 
-                    if (!newHeadIsAfterExisting) {
+                    if (!newHeadIsAfterExisting && latestNonDeleted != null) {
                         headsToPromote.add(
                             HeadPromotion(
                                 id = latestNonDeleted.id,
@@ -638,9 +769,11 @@ class DebtRepository(
                             )
                         )
                     }
-                } else {
+                } else if (latestNonDeleted != null) {
                     // No new occurrences generated today: ensure strictly the single latest non-deleted row
-                    // carries isRecurring = true (fixes legacy multi-badged series & post-delete promotion)
+                    // carries isRecurring = true (fixes legacy multi-badged series & post-delete promotion).
+                    // When latestNonDeleted == null (auto-deleted sole head waiting for next due date),
+                    // preserve isRecurring = true on the deleted head so the series stays alive.
                     val needsSingleHeadFix = nonDeletedRecurring.size != 1 ||
                         nonDeletedRecurring.first().id != latestNonDeleted.id ||
                         latestNonDeleted.recurrenceInterval != template.recurrenceInterval ||

@@ -134,6 +134,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
     val currentBackupFolderDisplay = MutableStateFlow(SqliteBackupHelper.getDisplayFolderPath(application))
     val maxRetainedBackups = MutableStateFlow(ThemeHelper.getMaxRetainedBackups(application))
     val backupRecycleBinDays = MutableStateFlow(ThemeHelper.getBackupRecycleBinDays(application))
+    val backupRecycleDailyLimitEnabled = MutableStateFlow(ThemeHelper.isBackupRecycleDailyLimitEnabled(application))
+    val backupRecycleMaxPerDay = MutableStateFlow(ThemeHelper.getBackupRecycleMaxPerDay(application))
     val recycledLocalBackups = MutableStateFlow<List<com.example.util.RecycledBackupInfo>>(emptyList())
     val recycledRemoteBackups = MutableStateFlow<List<com.example.util.RecycledBackupInfo>>(emptyList())
     val isLoadingRecycledRemote = MutableStateFlow(false)
@@ -171,6 +173,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val recycleBinDebts: StateFlow<List<DebtPaybackEntity>> = repository.recycleBinDebtsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allPersonsIncludingAll: StateFlow<List<PersonEntity>> = repository.allPersonsIncludingAllFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Archive flows
@@ -398,16 +403,15 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 snackbarMessage.value = repairNotes.first()
             }
             repository.processDueRecurringDebts()
+            repository.applyAutoDeleteForAllPersons()
             val localPruned = SqliteBackupHelper.pruneOldBackups(getApplication())
             val webDavPruned = if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
                 WebDavSyncHelper.pruneRemoteBackups(getApplication())
             } else 0
             refreshBackups()
-        }
-        refreshBackups()
-        viewModelScope.launch {
             repository.purgeExpiredRecycleBinItems()
         }
+        refreshBackups()
     }
 
     fun processRecurringDebts() {
@@ -2171,6 +2175,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(app)
             maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(app)
             backupRecycleBinDays.value = ThemeHelper.getBackupRecycleBinDays(app)
+            backupRecycleDailyLimitEnabled.value = ThemeHelper.isBackupRecycleDailyLimitEnabled(app)
+            backupRecycleMaxPerDay.value = ThemeHelper.getBackupRecycleMaxPerDay(app)
             cloudBackups.value = GoogleDriveSyncHelper.getCloudBackups(app)
             lastDriveSyncTime.value = GoogleDriveSyncHelper.getLastSyncTimeString(app)
             relativeSyncDuration.value = GoogleDriveSyncHelper.getRelativeSyncDuration(app)
@@ -2298,6 +2304,49 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setBackupRecycleDailyLimitEnabled(enabled: Boolean) {
+        ThemeHelper.setBackupRecycleDailyLimitEnabled(getApplication(), enabled)
+        backupRecycleDailyLimitEnabled.value = enabled
+        viewModelScope.launch(Dispatchers.IO) {
+            SqliteBackupHelper.pruneOldBackups(getApplication())
+            if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            }
+            refreshBackups()
+        }
+    }
+
+    fun setBackupRecycleMaxPerDay(maxPerDay: Int) {
+        val safeMax = maxPerDay.coerceAtLeast(1)
+        ThemeHelper.setBackupRecycleMaxPerDay(getApplication(), safeMax)
+        backupRecycleMaxPerDay.value = safeMax
+        viewModelScope.launch(Dispatchers.IO) {
+            SqliteBackupHelper.pruneOldBackups(getApplication())
+            if (WebDavSyncHelper.isWebDavEnabled(getApplication())) {
+                WebDavSyncHelper.pruneRemoteBackups(getApplication())
+            }
+            refreshBackups()
+        }
+    }
+
+    fun setPersonAutoDeleteDays(personId: Long, days: Int, onDone: ((deletedCount: Int) -> Unit)? = null) {
+        val safeDays = days.coerceAtLeast(0)
+        viewModelScope.launch {
+            val deletedCount = repository.setPersonAutoDeleteDays(personId, safeDays)
+            snackbarMessage.value = if (safeDays > 0) {
+                if (deletedCount > 0) {
+                    "Auto-delete enabled ($safeDays days). Moved $deletedCount old debt(s) to Recycle Bin."
+                } else {
+                    "Auto-delete enabled ($safeDays days)."
+                }
+            } else {
+                "Auto-delete turned off."
+            }
+            refreshBackups()
+            onDone?.invoke(deletedCount)
+        }
+    }
+
     fun pruneOldBackupsManually() {
         viewModelScope.launch(Dispatchers.IO) {
             val localAffected = SqliteBackupHelper.pruneOldBackups(getApplication())
@@ -2390,6 +2439,8 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         currentBackupFolderDisplay.value = SqliteBackupHelper.getDisplayFolderPath(app)
         maxRetainedBackups.value = ThemeHelper.getMaxRetainedBackups(app)
         backupRecycleBinDays.value = ThemeHelper.getBackupRecycleBinDays(app)
+        backupRecycleDailyLimitEnabled.value = ThemeHelper.isBackupRecycleDailyLimitEnabled(app)
+        backupRecycleMaxPerDay.value = ThemeHelper.getBackupRecycleMaxPerDay(app)
         lastLocalBackupTime.value = ThemeHelper.getLastLocalBackupTimeString(app)
         lastWebDavSyncTime.value = WebDavSyncHelper.getLastSyncTimeString(app)
         lastWebDavSyncStatus.value = WebDavSyncHelper.getLastSyncStatus(app)

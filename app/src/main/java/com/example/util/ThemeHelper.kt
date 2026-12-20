@@ -221,6 +221,26 @@ object ThemeHelper {
         getPrefs(context).edit().putInt(KEY_BACKUP_RECYCLE_DAYS, days.coerceAtLeast(1)).commit()
     }
 
+    // --- Backup Recycle Bin Daily Limit (Default: Enabled, 2 per day -> 60 max with 30 days) ---
+    private const val KEY_BACKUP_RECYCLE_DAILY_LIMIT_ENABLED = "backup_recycle_daily_limit_enabled"
+    private const val KEY_BACKUP_RECYCLE_MAX_PER_DAY = "backup_recycle_max_per_day"
+
+    fun isBackupRecycleDailyLimitEnabled(context: Context): Boolean {
+        return getPrefs(context).getBoolean(KEY_BACKUP_RECYCLE_DAILY_LIMIT_ENABLED, true)
+    }
+
+    fun setBackupRecycleDailyLimitEnabled(context: Context, enabled: Boolean) {
+        getPrefs(context).edit().putBoolean(KEY_BACKUP_RECYCLE_DAILY_LIMIT_ENABLED, enabled).commit()
+    }
+
+    fun getBackupRecycleMaxPerDay(context: Context): Int {
+        return getPrefs(context).getInt(KEY_BACKUP_RECYCLE_MAX_PER_DAY, 2).coerceAtLeast(1)
+    }
+
+    fun setBackupRecycleMaxPerDay(context: Context, maxPerDay: Int) {
+        getPrefs(context).edit().putInt(KEY_BACKUP_RECYCLE_MAX_PER_DAY, maxPerDay.coerceAtLeast(1)).commit()
+    }
+
     // --- Custom Local Folder Path (Defaults to Documents/IOU_Backups) ---
     private const val KEY_CUSTOM_BACKUP_FOLDER = "custom_backup_folder_path"
 
@@ -458,11 +478,13 @@ object ThemeHelper {
             when (k) {
                 KEY_SHOW_BALANCE_SUMMARY, KEY_APP_LOCK_ENABLED, KEY_BIOMETRIC_ENABLED,
                 KEY_SYNC_APP_START, KEY_SYNC_DAILY, KEY_INCLUDE_SETTINGS_BACKUP,
-                KEY_SWIPE_ACTIONS, KEY_PDF_INCLUDE_BALANCE, KEY_PDF_INCLUDE_HEADER_FOOTER -> {
+                KEY_SWIPE_ACTIONS, KEY_PDF_INCLUDE_BALANCE, KEY_PDF_INCLUDE_HEADER_FOOTER,
+                KEY_BACKUP_RECYCLE_DAILY_LIMIT_ENABLED -> {
                     editor.putBoolean(k, v.toBoolean())
                     count++
                 }
-                KEY_DEFAULT_START_TAB, KEY_DEFAULT_START_TAB_V2, KEY_MAX_RETAINED_BACKUPS, KEY_LATE_CUSTOMER_DAYS -> {
+                KEY_DEFAULT_START_TAB, KEY_DEFAULT_START_TAB_V2, KEY_MAX_RETAINED_BACKUPS,
+                KEY_LATE_CUSTOMER_DAYS, KEY_BACKUP_RECYCLE_DAYS, KEY_BACKUP_RECYCLE_MAX_PER_DAY -> {
                     v.toIntOrNull()?.let {
                         editor.putInt(k, it)
                         count++
