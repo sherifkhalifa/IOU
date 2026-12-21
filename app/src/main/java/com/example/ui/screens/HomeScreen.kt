@@ -11,6 +11,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -42,6 +46,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import com.example.util.IouDatePickerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -287,7 +292,7 @@ fun HomeScreen(
         scope.launch {
             pagerState.animateScrollToPage(
                 page = target,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -1067,7 +1072,11 @@ fun HomeScreen(
                 }
 
                 // Sub-chips for Debts tab: All, They Owe Me (+), I Owe Them (-), Recurring
-                if (currentTabOrdinal == 2) {
+                AnimatedVisibility(
+                    visible = currentTabOrdinal == 2,
+                    enter = fadeIn(tween(130)) + expandVertically(tween(170, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(100)) + shrinkVertically(tween(150, easing = FastOutSlowInEasing))
+                ) {
                     val chipColors = FilterChipDefaults.filterChipColors(
                         containerColor = Color.White.copy(alpha = 0.22f),
                         labelColor = Color.White,
@@ -1155,7 +1164,11 @@ fun HomeScreen(
             Column(modifier = Modifier.fillMaxSize()) {
 
                 // Balance summary card (Redesigned with prominent Net Balance hero row and 2 balanced columns to prevent text clipping/wrapping)
-                if (showBalanceSummary && currentTabOrdinal != 2) {
+                AnimatedVisibility(
+                    visible = showBalanceSummary && currentTabOrdinal != 2,
+                    enter = fadeIn(tween(130)) + expandVertically(tween(170, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(100)) + shrinkVertically(tween(150, easing = FastOutSlowInEasing))
+                ) {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1288,10 +1301,57 @@ fun HomeScreen(
                     }
                 }
 
-                // HorizontalPager with Looping Swipe Navigation (keep all 3 tabs warm for instant switches)
+                // Hoist list construction outside HorizontalPager so swiping does zero list filtering/sorting work
+                val activeFolders = remember(allFolders) { allFolders.filter { !it.isArchived } }
+                val favoritesListItems: List<IouListItem> = remember(displayedFavoriteSummaries) {
+                    displayedFavoriteSummaries.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
+                }
+                val peopleListItems: List<IouListItem> = remember(
+                    currentFolderId,
+                    folderPosition,
+                    activeFolders,
+                    displayedPeopleSummaries
+                ) {
+                    if (currentFolderId != null) {
+                        displayedPeopleSummaries.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
+                    } else {
+                        val indexedContacts = displayedPeopleSummaries.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
+                        val pinnedTopContacts = indexedContacts.filter { it.summary.person.isPinned }
+                        val pinnedBottomContacts = indexedContacts.filter { it.summary.person.isPinnedBottom }
+                        val normalContacts = indexedContacts.filter { !it.summary.person.isPinned && !it.summary.person.isPinnedBottom }
+
+                        val pinnedTopFolders = activeFolders.filter { it.isPinned }.map { IouListItem.Folder(it) }
+                        val pinnedBottomFolders = activeFolders.filter { it.isPinnedBottom }.map { IouListItem.Folder(it) }
+                        val normalFolders = activeFolders.filter { !it.isPinned && !it.isPinnedBottom }.map { IouListItem.Folder(it) }
+
+                        val topSection = when (folderPosition) {
+                            ThemeHelper.FOLDER_POS_VERY_TOP -> pinnedTopFolders + normalFolders + pinnedTopContacts
+                            else -> pinnedTopContacts + pinnedTopFolders
+                        }
+                        val middleSection = when (folderPosition) {
+                            ThemeHelper.FOLDER_POS_VERY_TOP -> normalContacts
+                            ThemeHelper.FOLDER_POS_MIXED -> (normalFolders + normalContacts).sortedBy { item ->
+                                when (item) {
+                                    is IouListItem.Folder -> item.folder.name.lowercase()
+                                    is IouListItem.Contact -> item.summary.person.name.lowercase()
+                                }
+                            }
+                            else -> normalFolders + normalContacts
+                        }
+                        val bottomSection = pinnedBottomFolders + pinnedBottomContacts
+                        topSection + middleSection + bottomSection
+                    }
+                }
+
+                // HorizontalPager with Looping Swipe Navigation (3 warm tabs: prev, current, next)
                 HorizontalPager(
                     state = pagerState,
-                    beyondViewportPageCount = 2,
+                    beyondViewportPageCount = 1,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        snapPositionalThreshold = 0.2f,
+                        snapAnimationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                    ),
                     modifier = Modifier
                         .fillMaxSize()
                         .weight(1f)
@@ -1299,53 +1359,7 @@ fun HomeScreen(
                     val pageTabOrdinal = page % 3
                     when (pageTabOrdinal) {
                         0, 1 -> {
-                            // Favorites (0) or People (1)
-                            val summariesToDisplay = if (pageTabOrdinal == 0) {
-                                displayedFavoriteSummaries
-                            } else {
-                                displayedPeopleSummaries
-                            }
-
-                            val activeFolders = remember(allFolders) { allFolders.filter { !it.isArchived } }
-                            val listItems: List<IouListItem> = remember(
-                                pageTabOrdinal,
-                                currentFolderId,
-                                folderPosition,
-                                activeFolders,
-                                summariesToDisplay
-                            ) {
-                                if (pageTabOrdinal == 0) {
-                                    summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
-                                } else if (currentFolderId != null) {
-                                    summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
-                                } else {
-                                    val indexedContacts = summariesToDisplay.mapIndexed { idx, s -> IouListItem.Contact(s, idx) }
-                                    val pinnedTopContacts = indexedContacts.filter { it.summary.person.isPinned }
-                                    val pinnedBottomContacts = indexedContacts.filter { it.summary.person.isPinnedBottom }
-                                    val normalContacts = indexedContacts.filter { !it.summary.person.isPinned && !it.summary.person.isPinnedBottom }
-
-                                    val pinnedTopFolders = activeFolders.filter { it.isPinned }.map { IouListItem.Folder(it) }
-                                    val pinnedBottomFolders = activeFolders.filter { it.isPinnedBottom }.map { IouListItem.Folder(it) }
-                                    val normalFolders = activeFolders.filter { !it.isPinned && !it.isPinnedBottom }.map { IouListItem.Folder(it) }
-
-                                    val topSection = when (folderPosition) {
-                                        ThemeHelper.FOLDER_POS_VERY_TOP -> pinnedTopFolders + normalFolders + pinnedTopContacts
-                                        else -> pinnedTopContacts + pinnedTopFolders
-                                    }
-                                    val middleSection = when (folderPosition) {
-                                        ThemeHelper.FOLDER_POS_VERY_TOP -> normalContacts
-                                        ThemeHelper.FOLDER_POS_MIXED -> (normalFolders + normalContacts).sortedBy { item ->
-                                            when (item) {
-                                                is IouListItem.Folder -> item.folder.name.lowercase()
-                                                is IouListItem.Contact -> item.summary.person.name.lowercase()
-                                            }
-                                        }
-                                        else -> normalFolders + normalContacts
-                                    }
-                                    val bottomSection = pinnedBottomFolders + pinnedBottomContacts
-                                    topSection + middleSection + bottomSection
-                                }
-                            }
+                            val listItems = if (pageTabOrdinal == 0) favoritesListItems else peopleListItems
 
                             if (listItems.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

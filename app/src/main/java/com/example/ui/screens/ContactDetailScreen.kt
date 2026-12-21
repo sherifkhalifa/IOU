@@ -6,8 +6,13 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -147,6 +152,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.PersonEntity
@@ -214,8 +221,8 @@ fun ContactDetailScreen(
     var showEditContactDialog by remember { mutableStateOf(false) }
     var showAutoDeleteDialog by remember { mutableStateOf(false) }
     var autoDeleteConfirmStep1 by remember { mutableStateOf(false) }
-    var autoDeleteConfirmStep2 by remember { mutableStateOf(false) }
     var pendingAutoDeleteDays by remember { mutableIntStateOf(PersonAutoDeleteHelper.DEFAULT_PERSON_AUTO_DELETE_DAYS) }
+    var pendingAutoDeleteLabel by remember { mutableStateOf("2 months (60 days)") }
     var showMenu by remember { mutableStateOf(false) }
     var showPdfDialog by remember { mutableStateOf(false) }
 
@@ -481,10 +488,11 @@ fun ContactDetailScreen(
                         val selectedDebtsList = remember(selectedDebtIds, filteredDisplayItems) {
                             filteredDisplayItems.filter { selectedDebtIds.contains(it.id) }
                         }
+                        val canRecordPartialPayment = selectedDebtsList.size == 1 && !isReadOnly
                         val canPinSelectedTop = selectedDebtsList.any { !it.isPinned }
                         val canPinSelectedBottom = selectedDebtsList.any { !it.isPinnedBottom }
                         val canUnpinSelected = selectedDebtsList.any { it.isPinned || it.isPinnedBottom }
-                        if (canPinSelectedTop || canPinSelectedBottom || canUnpinSelected) {
+                        if (canRecordPartialPayment || canPinSelectedTop || canPinSelectedBottom || canUnpinSelected) {
                             Box {
                                 ToolbarIconButton(
                                     icon = Icons.Default.MoreVert,
@@ -496,6 +504,19 @@ fun ContactDetailScreen(
                                     expanded = showBatchMoreMenu,
                                     onDismissRequest = { showBatchMoreMenu = false }
                                 ) {
+                                    if (canRecordPartialPayment) {
+                                        val singleDebt = selectedDebtsList.first()
+                                        DropdownMenuItem(
+                                            text = { Text(IouStrings.recordPayment()) },
+                                            leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null, tint = primaryColor) },
+                                            onClick = {
+                                                showBatchMoreMenu = false
+                                                isSelectionMode = false
+                                                selectedDebtIds = emptySet()
+                                                onNavigateToAddPayment(contactId, singleDebt.id)
+                                            }
+                                        )
+                                    }
                                     if (canPinSelectedTop) {
                                         DropdownMenuItem(
                                             text = { Text("Pin Selected to Top") },
@@ -735,14 +756,6 @@ fun ContactDetailScreen(
                                         PersonAutoDeleteHelper.DEFAULT_PERSON_AUTO_DELETE_DAYS
                                     }
                                     showAutoDeleteDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(IouStrings.recordPayment()) },
-                                leadingIcon = { Icon(Icons.Default.Payment, contentDescription = null) },
-                                onClick = {
-                                    showMenu = false
-                                    onNavigateToAddPayment(contactId, null)
                                 }
                             )
                             DropdownMenuItem(
@@ -2565,11 +2578,12 @@ fun ContactDetailScreen(
         )
     }
 
-    // Debt Detail View Dialog
+    // Debt Detail View Dialog (Full Screen)
     itemToView?.let { item ->
         DebtDetailViewDialog(
             item = item,
             currency = currency,
+            personName = person?.name ?: "",
             onDismiss = { itemToView = null },
             onEdit = {
                 itemToView = null
@@ -2960,64 +2974,115 @@ fun ContactDetailScreen(
         )
     }
 
-    // Per-person Auto-Delete Settings Dialog
+    // Per-person Auto-Delete Settings Dialog (Smooth expandable Dialog with Day/Month/Year units)
     if (showAutoDeleteDialog && person != null) {
         val currentDays = person.autoDeleteDays
-        var enabled by remember(person.id, currentDays) { mutableStateOf(currentDays > 0) }
-        var daysInput by remember(person.id, currentDays) {
-            mutableStateOf(
-                if (currentDays > 0) currentDays.toString()
-                else PersonAutoDeleteHelper.DEFAULT_PERSON_AUTO_DELETE_DAYS.toString()
-            )
+        // Unit index: 0 = Days (x1), 1 = Months (x30), 2 = Years (x365)
+        val initialUnit = when {
+            currentDays <= 0 -> 1 // Default: 2 months (60 days)
+            currentDays % 365 == 0 -> 2
+            currentDays % 30 == 0 -> 1
+            else -> 0
         }
-        val parsedDays = daysInput.toIntOrNull()?.coerceAtLeast(1) ?: PersonAutoDeleteHelper.DEFAULT_PERSON_AUTO_DELETE_DAYS
-        val affectedCount = remember(allPersonItems, parsedDays) {
+        val initialAmount = when {
+            currentDays <= 0 -> "2"
+            initialUnit == 2 -> (currentDays / 365).toString()
+            initialUnit == 1 -> (currentDays / 30).toString()
+            else -> currentDays.toString()
+        }
+
+        var enabled by remember(person.id, currentDays) { mutableStateOf(currentDays > 0) }
+        var selectedUnit by remember(person.id, currentDays) { mutableIntStateOf(initialUnit) }
+        var amountInput by remember(person.id, currentDays) { mutableStateOf(initialAmount) }
+
+        val unitMultiplier = when (selectedUnit) {
+            1 -> 30
+            2 -> 365
+            else -> 1
+        }
+        val parsedAmount = amountInput.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        val totalDays = (parsedAmount * unitMultiplier).coerceAtLeast(1)
+        val durationLabel = when (selectedUnit) {
+            2 -> if (parsedAmount == 1) "1 year ($totalDays days)" else "$parsedAmount years ($totalDays days)"
+            1 -> if (parsedAmount == 1) "1 month ($totalDays days)" else "$parsedAmount months ($totalDays days)"
+            else -> if (parsedAmount == 1) "1 day" else "$parsedAmount days"
+        }
+
+        val itemSnapshots = remember(allPersonItems) {
+            allPersonItems.map {
+                PersonAutoDeleteHelper.AutoDeleteItemSnapshot(
+                    id = it.id,
+                    dateMillis = it.date,
+                    isDeleted = it.isDeleted,
+                    isRecurring = it.isRecurring,
+                    isRecurrenceActive = it.isRecurrenceActive,
+                    recurrenceSeriesId = it.recurrenceSeriesId
+                )
+            }
+        }
+        val nowSnapshot = remember(showAutoDeleteDialog) { System.currentTimeMillis() }
+        val affectedCount = remember(itemSnapshots, totalDays, nowSnapshot) {
             PersonAutoDeleteHelper.findOldDebtIdsToAutoDelete(
-                autoDeleteDays = parsedDays,
-                personItems = allPersonItems.map {
-                    PersonAutoDeleteHelper.AutoDeleteItemSnapshot(
-                        id = it.id,
-                        dateMillis = it.date,
-                        isDeleted = it.isDeleted,
-                        isRecurring = it.isRecurring,
-                        isRecurrenceActive = it.isRecurrenceActive,
-                        recurrenceSeriesId = it.recurrenceSeriesId
-                    )
-                },
-                nowMillis = System.currentTimeMillis()
+                autoDeleteDays = totalDays,
+                personItems = itemSnapshots,
+                nowMillis = nowSnapshot
             ).size
         }
 
-        AlertDialog(
+        Dialog(
             onDismissRequest = { showAutoDeleteDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.AutoDelete,
-                    contentDescription = null,
-                    tint = Color(0xFFB45309)
-                )
-            },
-            title = {
-                Text(
-                    str(
-                        "Auto-Delete Old Debts",
-                        "الحذف التلقائي للديون القديمة",
-                        "Suppression automatique",
-                        "Auto-eliminar deudas antiguas",
-                        "Alte Schulden auto-löschen"
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp)
+                    .animateContentSize(
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
                     ),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                shadowElevation = 8.dp
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
+                    // Header
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoDelete,
+                            contentDescription = null,
+                            tint = Color(0xFFB45309),
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = str(
+                                "Auto-Delete Old Debts",
+                                "الحذف التلقائي للديون القديمة",
+                                "Suppression automatique",
+                                "Auto-eliminar deudas antiguas",
+                                "Alte Schulden auto-löschen"
+                            ),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Toggle Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { enabled = !enabled }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -3035,7 +3100,7 @@ fun ContactDetailScreen(
                             )
                             Text(
                                 text = str(
-                                    "Automatically moves debts older than the limit to Recycle Bin.",
+                                    "Moves debts older than the limit to Recycle Bin.",
                                     "ينقل الديون الأقدم من المدة المحددة تلقائياً إلى سلة المحذوفات.",
                                     "Déplace les anciennes dettes vers la corbeille.",
                                     "Mueve deudas antiguas a la papelera.",
@@ -3052,52 +3117,90 @@ fun ContactDetailScreen(
                         )
                     }
 
-                    AnimatedVisibility(visible = enabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Smoothly animated expandable options (Day / Month / Year + number)
+                    AnimatedVisibility(
+                        visible = enabled,
+                        enter = fadeIn(tween(180)) + expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(130)) + shrinkVertically(tween(190, easing = FastOutSlowInEasing))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Text(
                                 text = str(
-                                    "Delete debts older than:",
-                                    "حذف الديون الأقدم من:",
-                                    "Supprimer les dettes de plus de :",
-                                    "Eliminar deudas mayores a:",
-                                    "Lösche Schulden älter als:"
+                                    "Choose unit & enter duration:",
+                                    "اختر الوحدة ثم أدخل الرقم:",
+                                    "Choisir l'unité et la durée :",
+                                    "Elige unidad y duración:",
+                                    "Einheit & Dauer wählen:"
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold
                             )
-                            FlowRow(
+
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf(30, 60, 90, 180, 365).forEach { d ->
+                                listOf(
+                                    0 to str("Days", "أيام", "Jours", "Días", "Tage"),
+                                    1 to str("Months", "أشهر", "Mois", "Meses", "Monate"),
+                                    2 to str("Years", "سنوات", "Ans", "Años", "Jahre")
+                                ).forEach { (unitIdx, label) ->
                                     FilterChip(
-                                        selected = parsedDays == d && daysInput == d.toString(),
-                                        onClick = { daysInput = d.toString() },
-                                        label = { Text(if (d == 60) "60d (Default)" else "${d}d", fontSize = 12.sp) }
+                                        selected = selectedUnit == unitIdx,
+                                        onClick = { selectedUnit = unitIdx },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selectedUnit == unitIdx) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
+
                             OutlinedTextField(
-                                value = daysInput,
-                                onValueChange = { raw -> daysInput = raw.filter { it.isDigit() }.take(4) },
-                                label = { Text(str("Days (min 1)", "الأيام (أقل شيء 1)", "Jours", "Días", "Tage")) },
+                                value = amountInput,
+                                onValueChange = { raw -> amountInput = raw.filter { it.isDigit() }.take(4) },
+                                label = {
+                                    Text(
+                                        when (selectedUnit) {
+                                            2 -> str("Number of years (min 1)", "عدد السنوات (أقل شيء 1)", "Années", "Años", "Jahre")
+                                            1 -> str("Number of months (min 1)", "عدد الأشهر (أقل شيء 1)", "Mois", "Meses", "Monate")
+                                            else -> str("Number of days (min 1)", "عدد الأيام (أقل شيء 1)", "Jours", "Días", "Tage")
+                                        }
+                                    )
+                                },
+                                supportingText = if (selectedUnit != 0) {
+                                    { Text("= $totalDays days", fontSize = 11.5.sp) }
+                                } else null,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.fillMaxWidth()
                             )
+
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     Text(
                                         text = str(
-                                            "$affectedCount current debt(s) are older than $parsedDays days.",
-                                            "$affectedCount معاملة حالية أقدم من $parsedDays يوماً.",
-                                            "$affectedCount dette(s) ont plus de $parsedDays jours.",
-                                            "$affectedCount deuda(s) son mayores a $parsedDays días.",
-                                            "$affectedCount Schuld(en) älter als $parsedDays Tage."
+                                            "$affectedCount current debt(s) are older than $durationLabel.",
+                                            "$affectedCount معاملة حالية أقدم من $totalDays يوماً.",
+                                            "$affectedCount dette(s) ont plus de $totalDays jours.",
+                                            "$affectedCount deuda(s) son mayores a $totalDays días.",
+                                            "$affectedCount Schuld(en) älter als $totalDays Tage."
                                         ),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -3105,8 +3208,8 @@ fun ContactDetailScreen(
                                     )
                                     Text(
                                         text = str(
-                                            "Recurring debts keep their unique series code when deleted, so they continue recurring normally.",
-                                            "الديون المتكررة تحتفظ برمزها الفريد عند حذفها وتستمر بالتكرار بشكل طبيعي.",
+                                            "Recurring debts keep their unique code so they continue recurring normally.",
+                                            "الديون المتكررة تحتفظ برمزها الفريد وتستمر بالتكرار بشكل طبيعي.",
                                             "Les dettes récurrentes conservent leur code et continuent normalement.",
                                             "Las deudas periódicas conservan su código y siguen repitiéndose.",
                                             "Wiederkehrende Schulden behalten ihren Code und laufen normal weiter."
@@ -3119,39 +3222,45 @@ fun ContactDetailScreen(
                             }
                         }
                     }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (!enabled) {
-                            viewModel.setPersonAutoDeleteDays(person.id, 0)
-                            showAutoDeleteDialog = false
-                        } else {
-                            val chosen = daysInput.toIntOrNull()?.coerceAtLeast(1)
-                                ?: PersonAutoDeleteHelper.DEFAULT_PERSON_AUTO_DELETE_DAYS
-                            pendingAutoDeleteDays = chosen
-                            showAutoDeleteDialog = false
-                            autoDeleteConfirmStep1 = true
+
+                    // Action Buttons
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showAutoDeleteDialog = false }) {
+                            Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
                         }
-                    },
-                    colors = if (enabled) ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)) else ButtonDefaults.buttonColors()
-                ) {
-                    Text(
-                        if (!enabled) str("Turn Off", "إيقاف", "Désactiver", "Desactivar", "Aus")
-                        else str("Continue", "متابعة", "Continuer", "Continuar", "Weiter")
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAutoDeleteDialog = false }) {
-                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                if (!enabled) {
+                                    viewModel.setPersonAutoDeleteDays(person.id, 0)
+                                    showAutoDeleteDialog = false
+                                } else {
+                                    pendingAutoDeleteDays = totalDays
+                                    pendingAutoDeleteLabel = durationLabel
+                                    showAutoDeleteDialog = false
+                                    autoDeleteConfirmStep1 = true
+                                }
+                            },
+                            colors = if (enabled) ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)) else ButtonDefaults.buttonColors()
+                        ) {
+                            Text(
+                                if (!enabled) str("Turn Off", "إيقاف", "Désactiver", "Desactivar", "Aus")
+                                else str("Continue", "متابعة", "Continuer", "Continuar", "Weiter")
+                            )
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 
-    // Auto-Delete Double Confirmation — Step 1 of 2
+    // Auto-Delete Confirmation Dialog (single confirmation step after Continue)
     if (autoDeleteConfirmStep1 && person != null) {
         val affectedCount = remember(allPersonItems, pendingAutoDeleteDays) {
             PersonAutoDeleteHelper.findOldDebtIdsToAutoDelete(
@@ -3174,18 +3283,18 @@ fun ContactDetailScreen(
             icon = { Icon(Icons.Default.AutoDelete, contentDescription = null, tint = Color(0xFFD97706)) },
             title = {
                 Text(
-                    str("Confirm Auto-Delete (1/2)", "تأكيد الحذف التلقائي (1/2)", "Confirmer (1/2)", "Confirmar (1/2)", "Bestätigen (1/2)"),
+                    str("Confirm Auto-Delete", "تأكيد الحذف التلقائي", "Confirmer la suppression auto", "Confirmar auto-eliminación", "Auto-Löschen bestätigen"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     str(
-                        "Any debt for ${person.name} older than $pendingAutoDeleteDays days will be automatically moved to the Recycle Bin. Right now, $affectedCount debt(s) match.\n\nIf an old debt is recurring, its unique code is preserved so future payments keep recurring normally.",
-                        "سيتم نقل أي دين لـ ${person.name} أقدم من $pendingAutoDeleteDays يوماً تلقائياً إلى سلة المحذوفات. حالياً هناك $affectedCount دين/ديون مطابقة.\n\nإذا كان الدين القديم متكرراً فسيتم الاحتفاظ برمزه الفريد ليستمر التكرار بشكل طبيعي.",
-                        "Toute dette de ${person.name} de plus de $pendingAutoDeleteDays jours ira à la corbeille ($affectedCount actuellement).\n\nLes dettes récurrentes gardent leur code.",
-                        "Toda deuda de ${person.name} mayor a $pendingAutoDeleteDays días irá a la papelera ($affectedCount ahora).\n\nLas periódicas conservan su código.",
-                        "Schulden von ${person.name} älter als $pendingAutoDeleteDays Tage gehen in den Papierkorb ($affectedCount aktuell)."
+                        "Activate Auto-Delete ($pendingAutoDeleteLabel) for ${person.name}?\n\nDebts older than $pendingAutoDeleteDays days will automatically move to the Recycle Bin. Right now, $affectedCount debt(s) match.\n\nRecurring debts keep their unique code so future payments continue normally.",
+                        "تفعيل الحذف التلقائي ($pendingAutoDeleteDays يوماً) لـ ${person.name}؟\n\nسيتم نقل الديون الأقدم من $pendingAutoDeleteDays يوماً تلقائياً إلى سلة المحذوفات. حالياً هناك $affectedCount دين/ديون مطابقة.\n\nالديون المتكررة تحتفظ برمزها الفريد وتستمر بالتكرار بشكل طبيعي.",
+                        "Activer la suppression auto ($pendingAutoDeleteDays jours) pour ${person.name} ? ($affectedCount dette(s) actuellement).",
+                        "¿Activar auto-eliminación ($pendingAutoDeleteDays días) para ${person.name}? ($affectedCount deuda(s) ahora).",
+                        "Auto-Löschen ($pendingAutoDeleteDays Tage) für ${person.name} aktivieren? ($affectedCount aktuell)."
                     ),
                     fontSize = 13.sp,
                     lineHeight = 19.sp
@@ -3195,59 +3304,15 @@ fun ContactDetailScreen(
                 Button(
                     onClick = {
                         autoDeleteConfirmStep1 = false
-                        autoDeleteConfirmStep2 = true
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
-                ) {
-                    Text(str("Yes, Continue", "نعم، متابعة", "Oui, continuer", "Sí, continuar", "Ja, weiter"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { autoDeleteConfirmStep1 = false }) {
-                    Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
-                }
-            }
-        )
-    }
-
-    // Auto-Delete Double Confirmation — Step 2 of 2 (Final)
-    if (autoDeleteConfirmStep2 && person != null) {
-        AlertDialog(
-            onDismissRequest = { autoDeleteConfirmStep2 = false },
-            icon = { Icon(Icons.Default.AutoDelete, contentDescription = null, tint = Color(0xFFDC2626)) },
-            title = {
-                Text(
-                    str("Final Confirmation (2/2)", "التأكيد النهائي (2/2)", "Confirmation finale (2/2)", "Confirmación final (2/2)", "Endgültige Bestätigung (2/2)"),
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFDC2626)
-                )
-            },
-            text = {
-                Text(
-                    str(
-                        "Are you absolutely sure you want to activate Auto-Delete ($pendingAutoDeleteDays days) for ${person.name}?\n\nOld debts will be moved to Recycle Bin automatically whenever you open the app.",
-                        "هل أنت متأكد تماماً من تفعيل الحذف التلقائي ($pendingAutoDeleteDays يوماً) لـ ${person.name}؟\n\nسيتم نقل الديون القديمة إلى سلة المحذوفات تلقائياً عند فتح التطبيق.",
-                        "Voulez-vous vraiment activer la suppression auto ($pendingAutoDeleteDays jours) pour ${person.name} ?",
-                        "¿Seguro que deseas activar la auto-eliminación ($pendingAutoDeleteDays días) para ${person.name}?",
-                        "Auto-Löschen ($pendingAutoDeleteDays Tage) für ${person.name} wirklich aktivieren?"
-                    ),
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        autoDeleteConfirmStep2 = false
                         viewModel.setPersonAutoDeleteDays(person.id, pendingAutoDeleteDays)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
                 ) {
                     Text(str("Yes, Activate", "نعم، تفعيل", "Oui, activer", "Sí, activar", "Ja, aktivieren"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { autoDeleteConfirmStep2 = false }) {
+                TextButton(onClick = { autoDeleteConfirmStep1 = false }) {
                     Text(str("Cancel", "إلغاء", "Annuler", "Cancelar", "Abbrechen"))
                 }
             }
