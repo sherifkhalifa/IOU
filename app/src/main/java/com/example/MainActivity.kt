@@ -16,7 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
 import com.example.ui.DebtViewModel
+import com.example.ui.components.DebtDetailViewDialog
 import com.example.ui.screens.AddDebtScreen
 import com.example.ui.screens.AddPaymentScreen
 import com.example.ui.screens.AddPersonScreen
@@ -40,6 +47,7 @@ sealed interface Screen {
     data object Settings : Screen
     data class AddPerson(val prefilledFolderId: Long? = null) : Screen
     data class AddDebt(val preselectedPersonId: Long? = null, val initialFolderId: Long? = null) : Screen
+    data class ViewDebt(val debtId: Long, val personName: String = "", val isReadOnly: Boolean = false) : Screen
     data class EditDebt(val debtId: Long) : Screen
     data class AddPayment(val personId: Long, val targetDebtId: Long? = null) : Screen
     data object RecycleBin : Screen
@@ -160,6 +168,9 @@ class MainActivity : ComponentActivity() {
                                     onNavigateToEditDebt = { debtId ->
                                         navigateTo(Screen.EditDebt(debtId))
                                     },
+                                    onNavigateToViewDebt = { debtId, personName, isReadOnly ->
+                                        navigateTo(Screen.ViewDebt(debtId, personName, isReadOnly))
+                                    },
                                     onNavigateToAddPayment = { personId, debtId ->
                                         navigateTo(Screen.AddPayment(personId, debtId))
                                     },
@@ -192,6 +203,57 @@ class MainActivity : ComponentActivity() {
                                     initialFolderId = currentScreen.initialFolderId,
                                     onNavigateBack = { navigateBack() }
                                 )
+                            }
+                            is Screen.ViewDebt -> {
+                                val allItems by viewModel.allItems.collectAsState()
+                                val currency by viewModel.currency.collectAsState()
+                                val debtItem = remember(currentScreen.debtId, allItems) {
+                                    allItems.find { it.id == currentScreen.debtId }
+                                }
+                                var showDeleteConfirm by remember(currentScreen.debtId) { mutableStateOf(false) }
+
+                                if (debtItem == null) {
+                                    LaunchedEffect(currentScreen.debtId) {
+                                        navigateBack()
+                                    }
+                                } else {
+                                    DebtDetailViewDialog(
+                                        item = debtItem,
+                                        currency = currency,
+                                        personName = currentScreen.personName,
+                                        onDismiss = { navigateBack() },
+                                        onEdit = {
+                                            screenStack = screenStack.dropLast(1) + Screen.EditDebt(debtItem.id)
+                                        },
+                                        onDelete = if (!currentScreen.isReadOnly) {
+                                            { showDeleteConfirm = true }
+                                        } else null
+                                    )
+                                    if (showDeleteConfirm) {
+                                        AlertDialog(
+                                            onDismissRequest = { showDeleteConfirm = false },
+                                            title = { Text("Move to Recycle Bin?") },
+                                            text = { Text("This transaction will be moved to the Recycle Bin.") },
+                                            confirmButton = {
+                                                Button(
+                                                    onClick = {
+                                                        showDeleteConfirm = false
+                                                        viewModel.moveDebtToRecycleBin(debtItem)
+                                                        navigateBack()
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                                                ) {
+                                                    Text("Delete")
+                                                }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { showDeleteConfirm = false }) {
+                                                    Text("Cancel")
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                             is Screen.EditDebt -> {
                                 EditDebtScreen(

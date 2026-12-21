@@ -182,6 +182,7 @@ fun ContactDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToAddDebt: (personId: Long, folderId: Long?) -> Unit,
     onNavigateToEditDebt: (debtId: Long) -> Unit,
+    onNavigateToViewDebt: ((debtId: Long, personName: String, isReadOnly: Boolean) -> Unit)? = null,
     onNavigateToAddPayment: (personId: Long, debtId: Long?) -> Unit,
     onNavigateToSettings: () -> Unit = {}
 ) {
@@ -1579,7 +1580,11 @@ fun ContactDetailScreen(
                                                     if (set.isEmpty()) isSelectionMode = false
                                                     lastSelectedIndex = index
                                                 } else {
+                                                if (onNavigateToViewDebt != null) {
+                                                    onNavigateToViewDebt(item.id, person?.name ?: "", isReadOnly)
+                                                } else {
                                                     itemToView = item
+                                                }
                                                 }
                                             },
                                             onLongClick = {
