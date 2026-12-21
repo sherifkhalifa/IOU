@@ -283,13 +283,16 @@ object ThemeHelper {
 
     fun isSyncOver24Hours(context: Context): Boolean {
         val now = System.currentTimeMillis()
-        val lastSync = if (WebDavSyncHelper.isWebDavEnabled(context)) {
-            WebDavSyncHelper.getLastSyncTime(context)
+        val twentyFourHoursMillis = 24L * 3600L * 1000L
+        val lastLocal = getLastLocalBackupTime(context)
+        val localStale = (lastLocal <= 0L) || ((now - lastLocal) >= twentyFourHoursMillis)
+        val cloudStale = if (WebDavSyncHelper.isWebDavEnabled(context)) {
+            val lastCloud = WebDavSyncHelper.getLastSyncTime(context)
+            (lastCloud <= 0L) || ((now - lastCloud) >= twentyFourHoursMillis)
         } else {
-            getLastLocalBackupTime(context)
+            false
         }
-        val twentyFourHoursMillis = 24L * 3600 * 1000L
-        return (lastSync <= 0L) || ((now - lastSync) >= twentyFourHoursMillis)
+        return localStale || cloudStale
     }
 
     fun setLastLocalBackupTime(context: Context, time: Long) {

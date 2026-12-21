@@ -787,7 +787,7 @@ fun HomeScreen(
 
                             ToolbarIconButton(
                                 icon = Icons.Default.Sync,
-                                description = if (isSyncOver24Hours) "${IouStrings.syncNow()} (Last sync over 24h ago)" else IouStrings.syncNow(),
+                                description = if (isSyncOver24Hours) "${IouStrings.syncNow()} (Local or cloud backup over 24h ago)" else IouStrings.syncNow(),
                                 iconModifier = Modifier.graphicsLayer {
                                     rotationZ = if (isSyncing) syncRotation else 0f
                                     scaleX = if (isSyncing) syncScale else 1f

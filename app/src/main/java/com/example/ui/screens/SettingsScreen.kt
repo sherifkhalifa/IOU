@@ -1896,6 +1896,56 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = str(
+                                "Auto Sync Frequency (Local & Cloud)",
+                                "تكرار المزامنة التلقائية (محلي وسحابي)",
+                                "Fréquence de synchronisation auto",
+                                "Frecuencia de sincronización auto",
+                                "Auto-Sync-Intervall (Lokal & Cloud)"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                "EVERYDAY" to str("Every 24h (Default)", "كل 24 ساعة (افتراضي)", "Toutes les 24h", "Cada 24h", "Alle 24h"),
+                                "12_HOURS" to IouStrings.every12Hours(),
+                                "APP_OPEN" to IouStrings.onAppOpen(),
+                                "DAILY_AND_APP_OPEN" to str("24h & App Start", "كل 24س وعند الفتح", "24h & démarrage", "24h y al abrir", "24h & Start"),
+                                "MANUAL" to str("Manual Only", "يدوي فقط", "Manuel", "Solo manual", "Nur manuell")
+                            ).forEach { (freqKey, label) ->
+                                FilterChip(
+                                    selected = syncFrequency == freqKey,
+                                    onClick = {
+                                        syncFrequency = freqKey
+                                        ThemeHelper.setSyncFrequency(context, freqKey)
+                                    },
+                                    label = { Text(label, fontSize = 11.5.sp, maxLines = 1) },
+                                    shape = buttonCornerShape
+                                )
+                            }
+                        }
+                        Text(
+                            text = str(
+                                "Runs automatically when you open or return to the app after the interval passes. Red ! appears if local or cloud is over 24h old.",
+                                "تعمل تلقائياً عند فتح التطبيق أو العودة إليه بعد مرور المدة. تظهر علامة ! الحمراء إذا تجاوز المحلي أو السحابي 24 ساعة.",
+                                "S'exécute à l'ouverture après l'intervalle. ! rouge si > 24h.",
+                                "Se ejecuta al abrir tras el intervalo. ! rojo si > 24h.",
+                                "Läuft beim Öffnen nach Ablauf des Intervalls. Rotes ! bei > 24h."
+                            ),
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 14.sp
+                        )
+
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Row(
