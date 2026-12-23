@@ -138,6 +138,16 @@ fun DebtDetailViewDialog(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("view_debt_top_edit_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit",
+                            tint = Color.White
+                        )
+                    }
                     if (onDelete != null) {
                         IconButton(
                             onClick = onDelete,

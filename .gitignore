@@ -19,3 +19,12 @@ debug.keystore
 *.jks
 *.keystore
 *.base64
+
+# Never commit uploaded chat attachments, screenshots, or personal backups
+/public/assets/aistudio/
+Screenshot_*.jpg
+Screenshot_*.png
+backup_*.txt
+*.iou
+*.sqlite
+*.db
