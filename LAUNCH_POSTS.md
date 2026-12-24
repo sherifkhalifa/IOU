@@ -1,7 +1,6 @@
 # GitHub Metadata & Launch Post Templates
 
 Copy-paste templates to publish **IOU** cleanly across GitHub and Android communities.
-Replace `YOUR_USERNAME/YOUR_REPO` with your real repository path before posting.
 
 > **Privacy Reminder:** Only attach **new, anonymized screenshots or a short GIF** created with dummy names and sample amounts. Never post personal data or chat screenshots.
 
@@ -71,8 +70,8 @@ Most IOU apps either lock multi-currency/recurring entries behind subscriptions 
 - Storage access — choosing custom local backup folders on device
 
 **Download & Updates:**
-- GitHub Releases: https://github.com/YOUR_USERNAME/YOUR_REPO/releases/latest
-- Obtainium (auto-updates via `IOU.apk`): https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/YOUR_USERNAME/YOUR_REPO
+- GitHub Releases: https://github.com/sherifkhalifa/IOU/releases/latest
+- Obtainium (auto-updates via `IOU.apk`): https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/sherifkhalifa/IOU
 
 I'd appreciate honest feedback — especially on the workflow, backup UX, and permissions!
 ```
@@ -101,8 +100,8 @@ I'd appreciate honest feedback — especially on the workflow, backup UX, and pe
 - **Security & Customization:** PIN/Biometric App Lock, 7 themes (including AMOLED), 5 languages (English, Arabic RTL, French, Spanish, German).
 
 ### Install & Auto-Update
-- **Latest APK (`IOU.apk`):** https://github.com/YOUR_USERNAME/YOUR_REPO/releases/latest
-- **Add to Obtainium:** https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/YOUR_USERNAME/YOUR_REPO
+- **Latest APK (`IOU.apk`):** https://github.com/sherifkhalifa/IOU/releases/latest
+- **Add to Obtainium:** https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/sherifkhalifa/IOU
   - *Obtainium APK filter regex:* `IOU\.apk$`
 - **Package ID:** `com.ioudebt011` | **Min Android:** 7.0 (API 24+)
 
