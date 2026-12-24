@@ -12,9 +12,17 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
   </a>
 </p>
 
-![Android](https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Package](https://img.shields.io/badge/Package-com.ioudebt011-2055B8?style=flat-square)
-![Latest Release](https://img.shields.io/github/v/release/sherifkhalifa/IOU?style=flat-square&logo=github)
+<p>
+  <a href="https://github.com/sherifkhalifa/IOU#permissions--privacy">
+    <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+ (API 24+)" />
+  </a>
+  <a href="https://github.com/sherifkhalifa/IOU">
+    <img src="https://img.shields.io/badge/Package-com.ioudebt011-2055B8?style=flat-square" alt="Package com.ioudebt011" />
+  </a>
+  <a href="https://github.com/sherifkhalifa/IOU/releases/latest">
+    <img src="https://img.shields.io/github/v/release/sherifkhalifa/IOU?style=flat-square&logo=github" alt="Latest Release" />
+  </a>
+</p>
 
 **Install (1 line):** Download [**`IOU.apk`**](https://github.com/sherifkhalifa/IOU/releases/latest/download/IOU.apk) from the [latest GitHub Release](https://github.com/sherifkhalifa/IOU/releases/latest) (or tap **Add to Obtainium** above) and install it.
 
