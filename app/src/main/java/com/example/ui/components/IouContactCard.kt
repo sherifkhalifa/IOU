@@ -20,10 +20,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Star
@@ -311,19 +311,19 @@ fun IouContactCard(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AutoDelete,
-                                contentDescription = str("Auto-delete enabled", "الحذف التلقائي مفعل", "Suppression auto", "Eliminación automática", "Auto-Löschen aktiv"),
+                                imageVector = Icons.Default.Merge,
+                                contentDescription = str("Auto-merge enabled", "الدمج التلقائي مفعل", "Fusion auto", "Fusión automática", "Auto-Zusammenführen aktiv"),
                                 tint = autoDeleteColor,
                                 modifier = Modifier.size(11.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = str(
-                                    "Auto-del ${summary.person.autoDeleteDays}d",
-                                    "حذف تلقائي ${summary.person.autoDeleteDays}ي",
-                                    "Auto-suppr ${summary.person.autoDeleteDays}j",
-                                    "Auto-elim ${summary.person.autoDeleteDays}d",
-                                    "Auto-Lösch ${summary.person.autoDeleteDays}T"
+                                    "Auto-merge ${summary.person.autoDeleteDays}d",
+                                    "دمج تلقائي ${summary.person.autoDeleteDays}ي",
+                                    "Auto-fusion ${summary.person.autoDeleteDays}j",
+                                    "Auto-fusión ${summary.person.autoDeleteDays}d",
+                                    "Auto-Merge ${summary.person.autoDeleteDays}T"
                                 ),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -564,19 +564,19 @@ fun IouContactCard(
                             val autoDeleteColor = Color(0xFFB45309)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Default.AutoDelete,
-                                    contentDescription = str("Auto-delete enabled", "الحذف التلقائي مفعل", "Suppression auto", "Eliminación automática", "Auto-Löschen aktiv"),
+                                    imageVector = Icons.Default.Merge,
+                                    contentDescription = str("Auto-merge enabled", "الدمج التلقائي مفعل", "Fusion auto", "Fusión automática", "Auto-Zusammenführen aktiv"),
                                     tint = autoDeleteColor,
                                     modifier = Modifier.size(11.dp)
                                 )
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = str(
-                                        "Auto-del ${summary.person.autoDeleteDays}d",
-                                        "حذف تلقائي ${summary.person.autoDeleteDays}ي",
-                                        "Auto-suppr ${summary.person.autoDeleteDays}j",
-                                        "Auto-elim ${summary.person.autoDeleteDays}d",
-                                        "Auto-Lösch ${summary.person.autoDeleteDays}T"
+                                        "Auto-merge ${summary.person.autoDeleteDays}d",
+                                        "دمج تلقائي ${summary.person.autoDeleteDays}ي",
+                                        "Auto-fusion ${summary.person.autoDeleteDays}j",
+                                        "Auto-fusión ${summary.person.autoDeleteDays}d",
+                                        "Auto-Merge ${summary.person.autoDeleteDays}T"
                                     ),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,

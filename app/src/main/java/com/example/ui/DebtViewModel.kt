@@ -397,6 +397,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
+        SqliteBackupHelper.registerSettingsAutoSaveListener(getApplication())
         viewModelScope.launch(Dispatchers.IO) {
             val repairNotes = repository.repairDatabaseIntegrity()
             if (repairNotes.isNotEmpty()) {
@@ -410,6 +411,11 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
             } else 0
             refreshBackups()
             repository.purgeExpiredRecycleBinItems()
+            try {
+                SqliteBackupHelper.saveLiveDatabaseNow(getApplication())
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
         refreshBackups()
     }
@@ -2329,21 +2335,21 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setPersonAutoDeleteDays(personId: Long, days: Int, onDone: ((deletedCount: Int) -> Unit)? = null) {
+    fun setPersonAutoDeleteDays(personId: Long, days: Int, onDone: ((mergedCount: Int) -> Unit)? = null) {
         val safeDays = days.coerceAtLeast(0)
         viewModelScope.launch {
-            val deletedCount = repository.setPersonAutoDeleteDays(personId, safeDays)
+            val mergedCount = repository.setPersonAutoDeleteDays(personId, safeDays)
             snackbarMessage.value = if (safeDays > 0) {
-                if (deletedCount > 0) {
-                    "Auto-delete enabled ($safeDays days). Moved $deletedCount old debt(s) to Recycle Bin."
+                if (mergedCount > 0) {
+                    "Auto-merge enabled ($safeDays days). Merged $mergedCount old debt(s) into Old Debts."
                 } else {
-                    "Auto-delete enabled ($safeDays days)."
+                    "Auto-merge enabled ($safeDays days)."
                 }
             } else {
-                "Auto-delete turned off."
+                "Auto-merge turned off."
             }
             refreshBackups()
-            onDone?.invoke(deletedCount)
+            onDone?.invoke(mergedCount)
         }
     }
 
@@ -2493,6 +2499,7 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
 
                 if (needsLocal || needsWebDav) {
                     hasRunAppOpenSync = true
+                    isSyncing.value = true
                     var backupFile: File? = null
                     try {
                         backupFile = SqliteBackupHelper.createBackup(app)
@@ -2517,7 +2524,9 @@ class DebtViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(app)
             } finally {
+                isSyncing.value = false
                 isAutoSyncRunning = false
+                isSyncOver24Hours.value = ThemeHelper.isSyncOver24Hours(getApplication())
             }
         }
     }

@@ -44,8 +44,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.EventBusy
 import com.example.util.IouDatePickerDefaults
@@ -736,15 +736,15 @@ fun ContactDetailScreen(
                                     val days = person?.autoDeleteDays ?: 0
                                     Text(
                                         if (days > 0) {
-                                            str("Auto-Delete Old Debts (${days}d)", "حذف الديون القديمة تلقائياً (${days}ي)", "Suppression auto (${days}j)", "Auto-eliminar (${days}d)", "Auto-Löschen (${days}T)")
+                                            str("Auto-Merge Old Debts (${days}d)", "دمج الديون القديمة تلقائياً (${days}ي)", "Fusion auto (${days}j)", "Auto-fusionar (${days}d)", "Auto-Merge (${days}T)")
                                         } else {
-                                            str("Auto-Delete Old Debts", "حذف الديون القديمة تلقائياً", "Suppression auto des dettes", "Auto-eliminar deudas antiguas", "Alte Schulden auto-löschen")
+                                            str("Auto-Merge Old Debts", "دمج الديون القديمة تلقائياً", "Fusion auto des dettes", "Auto-fusionar deudas antiguas", "Alte Schulden zusammenführen")
                                         }
                                     )
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        Icons.Default.AutoDelete,
+                                        Icons.Default.Merge,
                                         contentDescription = null,
                                         tint = if ((person?.autoDeleteDays ?: 0) > 0) Color(0xFFB45309) else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1100,7 +1100,7 @@ fun ContactDetailScreen(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.AutoDelete,
+                                                        imageVector = Icons.Default.Merge,
                                                         contentDescription = null,
                                                         tint = Color(0xFFB45309),
                                                         modifier = Modifier.size(12.dp)
@@ -1108,11 +1108,11 @@ fun ContactDetailScreen(
                                                     Spacer(modifier = Modifier.width(4.dp))
                                                     Text(
                                                         text = str(
-                                                            "Auto-delete ${autoDelDays}d",
-                                                            "حذف تلقائي ${autoDelDays}ي",
-                                                            "Auto-suppr ${autoDelDays}j",
-                                                            "Auto-elim ${autoDelDays}d",
-                                                            "Auto-Lösch ${autoDelDays}T"
+                                                            "Auto-merge ${autoDelDays}d",
+                                                            "دمج تلقائي ${autoDelDays}ي",
+                                                            "Auto-fusion ${autoDelDays}j",
+                                                            "Auto-fusión ${autoDelDays}d",
+                                                            "Auto-Merge ${autoDelDays}T"
                                                         ),
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.Bold,
@@ -3063,18 +3063,18 @@ fun ContactDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.AutoDelete,
+                            imageVector = Icons.Default.Merge,
                             contentDescription = null,
                             tint = Color(0xFFB45309),
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
                             text = str(
-                                "Auto-Delete Old Debts",
-                                "الحذف التلقائي للديون القديمة",
-                                "Suppression automatique",
-                                "Auto-eliminar deudas antiguas",
-                                "Alte Schulden auto-löschen"
+                                "Auto-Merge Old Debts",
+                                "دمج الديون القديمة تلقائياً",
+                                "Fusion automatique",
+                                "Auto-fusionar deudas antiguas",
+                                "Alte Schulden zusammenführen"
                             ),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
@@ -3105,11 +3105,11 @@ fun ContactDetailScreen(
                             )
                             Text(
                                 text = str(
-                                    "Moves debts older than the limit to Recycle Bin.",
-                                    "ينقل الديون الأقدم من المدة المحددة تلقائياً إلى سلة المحذوفات.",
-                                    "Déplace les anciennes dettes vers la corbeille.",
-                                    "Mueve deudas antiguas a la papelera.",
-                                    "Verschiebt alte Schulden in den Papierkorb."
+                                    "Combines debts older than the limit into one \"Old Debts\" entry per currency.",
+                                    "يدمج الديون الأقدم من المدة المحددة في سجل \"Old Debts\" واحد لكل عملة.",
+                                    "Regroupe les anciennes dettes en une entrée « Old Debts » par devise.",
+                                    "Agrupa deudas antiguas en una entrada «Old Debts» por moneda.",
+                                    "Fasst alte Schulden je Währung in einem Eintrag «Old Debts» zusammen."
                                 ),
                                 fontSize = 11.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -3201,11 +3201,11 @@ fun ContactDetailScreen(
                                 ) {
                                     Text(
                                         text = str(
-                                            "$affectedCount current debt(s) are older than $durationLabel.",
-                                            "$affectedCount معاملة حالية أقدم من $totalDays يوماً.",
-                                            "$affectedCount dette(s) ont plus de $totalDays jours.",
-                                            "$affectedCount deuda(s) son mayores a $totalDays días.",
-                                            "$affectedCount Schuld(en) älter als $totalDays Tage."
+                                            "$affectedCount current debt(s) older than $durationLabel will be merged per currency.",
+                                            "سيتم دمج $affectedCount معاملة أقدم من $totalDays يوماً لكل عملة.",
+                                            "$affectedCount dette(s) de plus de $totalDays jours seront fusionnées par devise.",
+                                            "$affectedCount deuda(s) mayores a $totalDays días se fusionarán por moneda.",
+                                            "$affectedCount Schuld(en) älter als $totalDays Tage werden je Währung zusammengeführt."
                                         ),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -3213,11 +3213,11 @@ fun ContactDetailScreen(
                                     )
                                     Text(
                                         text = str(
-                                            "Recurring debts keep their unique code so they continue recurring normally.",
-                                            "الديون المتكررة تحتفظ برمزها الفريد وتستمر بالتكرار بشكل طبيعي.",
-                                            "Les dettes récurrentes conservent leur code et continuent normalement.",
-                                            "Las deudas periódicas conservan su código y siguen repitiéndose.",
-                                            "Wiederkehrende Schulden behalten ihren Code und laufen normal weiter."
+                                            "Keeps the oldest date, updates the \"From ... to ...\" note, and keeps recurring schedules active.",
+                                            "يحتفظ بأقدم تاريخ، ويحدّث ملاحظة الفترة (من ... إلى ...)، وتستمر الديون المتكررة بشكل طبيعي.",
+                                            "Conserve la date la plus ancienne, met à jour la note et garde les récurrences actives.",
+                                            "Conserva la fecha más antigua, actualiza la nota y mantiene activas las recurrencias.",
+                                            "Behält das älteste Datum, aktualisiert die Notiz und lässt Wiederholungen weiterlaufen."
                                         ),
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
@@ -3285,21 +3285,21 @@ fun ContactDetailScreen(
         }
         AlertDialog(
             onDismissRequest = { autoDeleteConfirmStep1 = false },
-            icon = { Icon(Icons.Default.AutoDelete, contentDescription = null, tint = Color(0xFFD97706)) },
+            icon = { Icon(Icons.Default.Merge, contentDescription = null, tint = Color(0xFFD97706)) },
             title = {
                 Text(
-                    str("Confirm Auto-Delete", "تأكيد الحذف التلقائي", "Confirmer la suppression auto", "Confirmar auto-eliminación", "Auto-Löschen bestätigen"),
+                    str("Confirm Auto-Merge", "تأكيد الدمج التلقائي", "Confirmer la fusion auto", "Confirmar auto-fusión", "Auto-Merge bestätigen"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     str(
-                        "Activate Auto-Delete ($pendingAutoDeleteLabel) for ${person.name}?\n\nDebts older than $pendingAutoDeleteDays days will automatically move to the Recycle Bin. Right now, $affectedCount debt(s) match.\n\nRecurring debts keep their unique code so future payments continue normally.",
-                        "تفعيل الحذف التلقائي ($pendingAutoDeleteDays يوماً) لـ ${person.name}؟\n\nسيتم نقل الديون الأقدم من $pendingAutoDeleteDays يوماً تلقائياً إلى سلة المحذوفات. حالياً هناك $affectedCount دين/ديون مطابقة.\n\nالديون المتكررة تحتفظ برمزها الفريد وتستمر بالتكرار بشكل طبيعي.",
-                        "Activer la suppression auto ($pendingAutoDeleteDays jours) pour ${person.name} ? ($affectedCount dette(s) actuellement).",
-                        "¿Activar auto-eliminación ($pendingAutoDeleteDays días) para ${person.name}? ($affectedCount deuda(s) ahora).",
-                        "Auto-Löschen ($pendingAutoDeleteDays Tage) für ${person.name} aktivieren? ($affectedCount aktuell)."
+                        "Activate Auto-Merge ($pendingAutoDeleteLabel) for ${person.name}?\n\nDebts older than $pendingAutoDeleteDays days will merge into one \"Old Debts\" entry per currency, keeping the oldest date and updating the \"From ... to ...\" note. Right now, $affectedCount debt(s) match.\n\nRecurring debts keep their schedule so future payments continue normally.",
+                        "تفعيل الدمج التلقائي ($pendingAutoDeleteDays يوماً) لـ ${person.name}؟\n\nسيتم دمج الديون الأقدم من $pendingAutoDeleteDays يوماً في سجل \"Old Debts\" واحد لكل عملة مع الاحتفاظ بأقدم تاريخ وتحديث ملاحظة الفترة (من ... إلى ...). حالياً هناك $affectedCount معاملة مطابقة.\n\nالديون المتكررة تستمر بالتكرار بشكل طبيعي.",
+                        "Activer la fusion auto ($pendingAutoDeleteDays jours) pour ${person.name} ? ($affectedCount dette(s) actuellement).",
+                        "¿Activar auto-fusión ($pendingAutoDeleteDays días) para ${person.name}? ($affectedCount deuda(s) ahora).",
+                        "Auto-Merge ($pendingAutoDeleteDays Tage) für ${person.name} aktivieren? ($affectedCount aktuell)."
                     ),
                     fontSize = 13.sp,
                     lineHeight = 19.sp

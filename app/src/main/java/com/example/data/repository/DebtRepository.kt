@@ -9,6 +9,7 @@ import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
 import com.example.data.model.PersonSummary
+import com.example.util.CurrencyHelper
 import com.example.util.PersonAutoDeleteHelper
 import com.example.util.PersonIntegrityHelper
 import com.example.util.RecurrenceScheduler
@@ -339,43 +340,89 @@ class DebtRepository(
         persons: List<PersonEntity>,
         nowMillis: Long
     ): Int {
+        val defaultCurrencyCode = CurrencyHelper.getSelectedCurrency(context).code
         val allItems = debtPaybackDao.getAllItemsIncludingDeleted()
         val itemsByPerson = allItems.groupBy { it.personId }
-        val idsToDelete = mutableListOf<Long>()
+        var totalMergedCount = 0
+        var touchedRecurring = false
 
         persons.forEach { person ->
             val personItems = itemsByPerson[person.id].orEmpty()
-            if (personItems.isNotEmpty()) {
-                val snapshots = personItems.map { item ->
-                    PersonAutoDeleteHelper.AutoDeleteItemSnapshot(
-                        id = item.id,
-                        dateMillis = item.date,
-                        isDeleted = item.isDeleted,
-                        isRecurring = item.isRecurring,
-                        isRecurrenceActive = item.isRecurrenceActive,
-                        recurrenceSeriesId = item.recurrenceSeriesId
-                    )
-                }
-                idsToDelete.addAll(
-                    PersonAutoDeleteHelper.findOldDebtIdsToAutoDelete(
-                        autoDeleteDays = person.autoDeleteDays,
-                        personItems = snapshots,
-                        nowMillis = nowMillis
-                    )
+            if (personItems.isEmpty()) return@forEach
+
+            val snapshots = personItems.map { item ->
+                PersonAutoDeleteHelper.MergeItemSnapshot(
+                    id = item.id,
+                    folderId = item.folderId,
+                    dateMillis = item.date,
+                    amount = item.amount,
+                    currencyCode = item.currencyCode,
+                    isDebt = item.isDebt,
+                    note = item.note,
+                    isDeleted = item.isDeleted,
+                    isRecurring = item.isRecurring,
+                    isRecurrenceActive = item.isRecurrenceActive,
+                    recurrenceSeriesId = item.recurrenceSeriesId
                 )
+            }
+            val plans = PersonAutoDeleteHelper.planOldDebtMerges(
+                mergeDays = person.autoDeleteDays,
+                personItems = snapshots,
+                defaultCurrencyCode = defaultCurrencyCode,
+                nowMillis = nowMillis
+            )
+            if (plans.isEmpty()) return@forEach
+
+            db.withTransaction {
+                plans.forEach { plan ->
+                    val existing = plan.existingMergedId?.let { debtPaybackDao.getItemById(it) }
+                    if (existing != null) {
+                        debtPaybackDao.update(
+                            existing.copy(
+                                amount = plan.netAmount,
+                                date = plan.oldestDateMillis,
+                                isDebt = 1,
+                                note = plan.note,
+                                currencyCode = plan.currencyCode
+                            )
+                        )
+                    } else {
+                        debtPaybackDao.insert(
+                            DebtPaybackEntity(
+                                personId = person.id,
+                                folderId = plan.folderId,
+                                amount = plan.netAmount,
+                                date = plan.oldestDateMillis,
+                                isDebt = 1,
+                                note = plan.note,
+                                currencyCode = plan.currencyCode
+                            )
+                        )
+                    }
+
+                    plan.idsToDeletePermanently.chunked(500).forEach { chunk ->
+                        debtPaybackDao.deletePermanentlyByIds(chunk)
+                    }
+                    // Soft-delete active recurring heads only so recurrenceSeriesId stays intact
+                    // and future occurrences continue generating normally.
+                    if (plan.idsToSoftDeleteForRecurrence.isNotEmpty()) {
+                        touchedRecurring = true
+                        plan.idsToSoftDeleteForRecurrence.chunked(500).forEach { chunk ->
+                            debtPaybackDao.moveMultipleToRecycleBin(chunk, nowMillis)
+                        }
+                    }
+                    totalMergedCount += plan.mergedCount
+                }
             }
         }
 
-        if (idsToDelete.isNotEmpty()) {
-            // Soft-delete only: preserves recurrence_* metadata (including recurrenceSeriesId)
-            // so active recurring series continue generating future occurrences normally.
-            idsToDelete.chunked(500).forEach { chunk ->
-                debtPaybackDao.moveMultipleToRecycleBin(chunk, nowMillis)
+        if (totalMergedCount > 0) {
+            if (touchedRecurring) {
+                processDueRecurringDebts(nowMillis = nowMillis)
             }
-            processDueRecurringDebts(nowMillis = nowMillis)
             triggerAutoBackup()
         }
-        return idsToDelete.size
+        return totalMergedCount
     }
 
     suspend fun purgeExpiredRecycleBinItems() = withContext(Dispatchers.IO) {
@@ -1104,6 +1151,7 @@ class DebtRepository(
     }
 
     private fun triggerAutoBackup() {
+        SqliteBackupHelper.scheduleLiveDatabaseSave(context)
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             try {
                 SqliteBackupHelper.createBackup(context)

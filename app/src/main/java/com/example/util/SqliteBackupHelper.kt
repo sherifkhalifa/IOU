@@ -10,7 +10,14 @@ import com.example.data.db.AppDatabase
 import com.example.data.model.DebtPaybackEntity
 import com.example.data.model.FolderEntity
 import com.example.data.model.PersonEntity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,8 +87,17 @@ object SqliteBackupHelper {
     const val RECYCLED_PREFIX = "recycled_"
     private const val SAFETY_BACKUP_DIR = "restore_safety"
     private const val SAFETY_BACKUP_NAME = "pre_restore_latest.sqlite"
+    const val LIVE_DB_DIR_NAME = "database"
+    const val LIVE_DB_FILE_NAME = "iou_database.db"
+    private const val LIVE_DB_DEBOUNCE_MILLIS = 600L
     private val SQLITE_MAGIC_BYTES = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
     private val RECYCLED_NAME_REGEX = Regex("^recycled_(\\d+)_(.+)$")
+
+    private val liveDbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val liveDbMutex = Mutex()
+    @Volatile private var pendingLiveDbJob: Job? = null
+    @Volatile private var settingsListenerRegistered = false
+    private val prefChangeListeners = mutableListOf<android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
 
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
     private val debtRecordDateFormat = SimpleDateFormat("yyyy-MM-dd_HH_mm_ss", Locale.US)
@@ -177,6 +193,108 @@ object SqliteBackupHelper {
         val dir = File(context.filesDir, SAFETY_BACKUP_DIR)
         if (!dir.exists()) dir.mkdirs()
         return File(dir, SAFETY_BACKUP_NAME)
+    }
+
+    fun getLiveDatabaseDirectory(context: Context): File {
+        val dir = File(getBackupDirectory(context), LIVE_DB_DIR_NAME)
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    fun getLiveDatabaseFile(context: Context): File {
+        return File(getLiveDatabaseDirectory(context), LIVE_DB_FILE_NAME)
+    }
+
+    fun getLiveDatabaseDisplayPath(context: Context): String {
+        return "${getDisplayFolderPath(context)} / $LIVE_DB_DIR_NAME / $LIVE_DB_FILE_NAME"
+    }
+
+    /**
+     * Atomically writes a single self-contained SQLite file (all tables + all app settings)
+     * into `<Backup Folder>/database/iou_database.db` so it survives uninstalling the app.
+     */
+    suspend fun saveLiveDatabaseNow(context: Context): File = withContext(Dispatchers.IO) {
+        liveDbMutex.withLock {
+            val appCtx = context.applicationContext
+            val targetDir = getLiveDatabaseDirectory(appCtx)
+            val destFile = File(targetDir, LIVE_DB_FILE_NAME)
+            val tempFile = File(targetDir, "$LIVE_DB_FILE_NAME.tmp")
+            val timestamp = System.currentTimeMillis()
+            try {
+                createVerifiedSnapshotToFile(
+                    context = appCtx,
+                    targetFile = tempFile,
+                    timestamp = timestamp,
+                    includeSettings = true
+                )
+                if (destFile.exists() && !tempFile.renameTo(destFile)) {
+                    tempFile.copyTo(destFile, overwrite = true)
+                    tempFile.delete()
+                } else if (!destFile.exists()) {
+                    if (!tempFile.renameTo(destFile)) {
+                        tempFile.copyTo(destFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                }
+                destFile
+            } catch (e: Exception) {
+                try { tempFile.delete() } catch (_: Exception) {}
+                throw e
+            }
+        }
+    }
+
+    /**
+     * Coalesces rapid edits/settings changes into a single background atomic write
+     * after a short debounce so the UI stays completely responsive.
+     */
+    fun scheduleLiveDatabaseSave(context: Context) {
+        val appCtx = context.applicationContext
+        pendingLiveDbJob?.cancel()
+        pendingLiveDbJob = liveDbScope.launch {
+            delay(LIVE_DB_DEBOUNCE_MILLIS)
+            try {
+                saveLiveDatabaseNow(appCtx)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    /**
+     * Watches all app SharedPreferences files so every setting change also triggers
+     * an automatic debounced save to `database/iou_database.db`.
+     */
+    fun registerSettingsAutoSaveListener(context: Context) {
+        if (settingsListenerRegistered) return
+        settingsListenerRegistered = true
+        val appCtx = context.applicationContext
+        val ignoredKeys = setOf(
+            "last_local_backup_time",
+            "last_sync_time",
+            "last_sync_status",
+            "last_backup_prune_time",
+            "last_webdav_sync_time",
+            "last_webdav_sync_status",
+            "last_drive_sync_time",
+            "sync_status"
+        )
+        val prefNames = listOf(
+            "iou_theme_prefs",
+            "iou_webdav_prefs",
+            "google_drive_prefs",
+            "debt_manager_prefs"
+        )
+        prefNames.forEach { name ->
+            val prefs = appCtx.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key != null && key !in ignoredKeys) {
+                    scheduleLiveDatabaseSave(appCtx)
+                }
+            }
+            prefChangeListeners.add(listener)
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+        }
     }
 
     private fun isSqliteFile(file: File): Boolean {

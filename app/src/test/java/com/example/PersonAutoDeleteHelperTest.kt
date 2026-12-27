@@ -96,4 +96,129 @@ class PersonAutoDeleteHelperTest {
         assertTrue(PersonAutoDeleteHelper.findOldDebtIdsToAutoDelete(0, items, now).isEmpty())
         assertTrue(PersonAutoDeleteHelper.findOldDebtIdsToAutoDelete(-5, items, now).isEmpty())
     }
+
+    @Test
+    fun planOldDebtMerges_createsOneEntryPerCurrencyAndPreservesRecurringHeads() {
+        val day = PersonAutoDeleteHelper.DAY_MILLIS
+        val now = millis(2026, 12, 27, 12)
+        val oldestEgp = millis(2026, 10, 1, 9)
+        val newerOldEgp = millis(2026, 11, 15, 14)
+        val oldUsd = millis(2026, 10, 20, 10)
+        val recentEgp = now - 5 * day
+
+        val items = listOf(
+            PersonAutoDeleteHelper.MergeItemSnapshot(1L, 0L, oldestEgp, 100.0, "EGP", 1, "Lunch", false, false, false, null),
+            PersonAutoDeleteHelper.MergeItemSnapshot(2L, 0L, newerOldEgp, -40.0, "EGP", 0, "Part pay", false, false, false, null),
+            PersonAutoDeleteHelper.MergeItemSnapshot(3L, 0L, millis(2026, 10, 10, 8), 25.5, null, 1, "Monthly", false, true, true, 3L),
+            PersonAutoDeleteHelper.MergeItemSnapshot(4L, 0L, oldUsd, 50.0, "USD", 1, "Flight split", false, false, false, null),
+            PersonAutoDeleteHelper.MergeItemSnapshot(5L, 0L, recentEgp, 999.0, "EGP", 1, "Recent", false, false, false, null)
+        )
+
+        val plans = PersonAutoDeleteHelper.planOldDebtMerges(
+            mergeDays = 30,
+            personItems = items,
+            defaultCurrencyCode = "EGP",
+            nowMillis = now,
+            timeZone = utc
+        ).associateBy { it.currencyCode }
+
+        assertEquals(setOf("EGP", "USD"), plans.keys)
+
+        val egp = plans["EGP"]!!
+        assertEquals(null, egp.existingMergedId)
+        assertEquals(85.5, egp.netAmount, 0.001)
+        assertEquals(oldestEgp, egp.oldestDateMillis)
+        assertEquals("Old Debts — From 01/10/2026 to 15/11/2026", egp.note)
+        assertEquals(setOf(1L, 2L), egp.idsToDeletePermanently.toSet())
+        assertEquals(listOf(3L), egp.idsToSoftDeleteForRecurrence)
+        assertEquals(3, egp.mergedCount)
+
+        val usd = plans["USD"]!!
+        assertEquals(50.0, usd.netAmount, 0.001)
+        assertEquals(oldUsd, usd.oldestDateMillis)
+        assertEquals("Old Debts — From 20/10/2026 to 20/10/2026", usd.note)
+    }
+
+    @Test
+    fun planOldDebtMerges_foldsIntoExistingOldDebtsAndUpdatesToDate() {
+        val now = millis(2026, 12, 27, 12)
+        val oldestDate = millis(2026, 9, 5, 9)
+        val newlyAgedDate = millis(2026, 11, 20, 12)
+
+        val items = listOf(
+            PersonAutoDeleteHelper.MergeItemSnapshot(
+                id = 10L,
+                folderId = 2L,
+                dateMillis = oldestDate,
+                amount = 150.0,
+                currencyCode = "EGP",
+                isDebt = 1,
+                note = "Old Debts — From 05/09/2026 to 15/10/2026",
+                isDeleted = false,
+                isRecurring = false,
+                isRecurrenceActive = false,
+                recurrenceSeriesId = null
+            ),
+            PersonAutoDeleteHelper.MergeItemSnapshot(
+                id = 11L,
+                folderId = 2L,
+                dateMillis = newlyAgedDate,
+                amount = 50.0,
+                currencyCode = "EGP",
+                isDebt = 1,
+                note = "Taxi",
+                isDeleted = false,
+                isRecurring = false,
+                isRecurrenceActive = false,
+                recurrenceSeriesId = null
+            )
+        )
+
+        val plans = PersonAutoDeleteHelper.planOldDebtMerges(
+            mergeDays = 30,
+            personItems = items,
+            defaultCurrencyCode = "EGP",
+            nowMillis = now,
+            timeZone = utc
+        )
+
+        assertEquals(1, plans.size)
+        val egp = plans.first()
+        assertEquals(10L, egp.existingMergedId)
+        assertEquals(200.0, egp.netAmount, 0.001)
+        assertEquals(oldestDate, egp.oldestDateMillis)
+        assertEquals("Old Debts — From 05/09/2026 to 20/11/2026", egp.note)
+        assertEquals(listOf(11L), egp.idsToDeletePermanently)
+        assertEquals(1, egp.mergedCount)
+    }
+
+    @Test
+    fun planOldDebtMerges_skipsWhenOnlyExistingMergedEntryExists() {
+        val now = millis(2026, 12, 27, 12)
+        val items = listOf(
+            PersonAutoDeleteHelper.MergeItemSnapshot(
+                id = 10L,
+                folderId = 0L,
+                dateMillis = millis(2026, 9, 5, 9),
+                amount = 150.0,
+                currencyCode = "EGP",
+                isDebt = 1,
+                note = "Old Debts — From 05/09/2026 to 15/10/2026",
+                isDeleted = false,
+                isRecurring = false,
+                isRecurrenceActive = false,
+                recurrenceSeriesId = null
+            )
+        )
+
+        val plans = PersonAutoDeleteHelper.planOldDebtMerges(
+            mergeDays = 30,
+            personItems = items,
+            defaultCurrencyCode = "EGP",
+            nowMillis = now,
+            timeZone = utc
+        )
+
+        assertTrue(plans.isEmpty())
+    }
 }

@@ -34,7 +34,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarToday
@@ -42,8 +44,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Fingerprint
@@ -424,6 +428,7 @@ fun SettingsScreen(
     var showSecurityDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var showWebDavDialog by remember { mutableStateOf(false) }
+    var showWebDavHelpDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showChangeFolderDialog by remember { mutableStateOf(false) }
     var showBackupRecycleBinDialog by remember { mutableStateOf(false) }
@@ -708,6 +713,14 @@ fun SettingsScreen(
                 iconTint = Color(0xFFDB61A2),
                 title = IouStrings.sponsorLabel(),
                 subtitle = IouStrings.sponsorSubtitle(),
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = str("Opens external website", "يفتح موقعاً خارجياً", "Ouvre un site externe", "Abre sitio externo", "Öffnet externe Website"),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
                 onClick = { openSponsorPage(context) }
             )
 
@@ -924,23 +937,76 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // ACTION 2: BROWSE FILE TO RESTORE
-                    Button(
-                        onClick = { launchFilePicker() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = buttonCornerShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                    // ACTION 2: RESTORE FROM FILE / RESTORE FROM LIVE DATABASE
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            str("Browse File to Restore", "استعراض ملف واسترجاعه", "Parcourir un fichier à restaurer", "Buscar archivo para restaurar", "Datei durchsuchen"),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                        Button(
+                            onClick = { launchFilePicker() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = buttonCornerShape,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                        ) {
+                            Icon(imageVector = Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                str("Restore File", "استرجاع ملف", "Depuis fichier", "Desde archivo", "Aus Datei"),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+
+                        val missingLiveDbMsg = str(
+                            "No auto-saved database found yet at database/${SqliteBackupHelper.LIVE_DB_FILE_NAME}",
+                            "لم يتم العثور على ملف قاعدة البيانات التلقائية بعد في database/${SqliteBackupHelper.LIVE_DB_FILE_NAME}",
+                            "Aucune base auto-enregistrée trouvée",
+                            "Aún no existe base guardada automáticamente",
+                            "Noch keine automatisch gespeicherte Datenbank gefunden"
                         )
+                        Button(
+                            onClick = {
+                                val liveDb = SqliteBackupHelper.getLiveDatabaseFile(context)
+                                if (liveDb.exists() && liveDb.length() > 0L) {
+                                    pendingRestoreFile = liveDb
+                                } else {
+                                    Toast.makeText(context, missingLiveDbMsg, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = buttonCornerShape,
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488))
+                        ) {
+                            Icon(imageVector = Icons.Default.Storage, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                str("Restore DB", "استرجاع قاعدة", "Depuis base", "Desde BD", "Aus DB"),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
+                    Text(
+                        str(
+                            "Live auto-saved database (survives uninstall): ${SqliteBackupHelper.LIVE_DB_DIR_NAME}/${SqliteBackupHelper.LIVE_DB_FILE_NAME} — updates on every change & setting.",
+                            "قاعدة بيانات محلية تُحفظ تلقائياً مع كل تغيير وإعداد (تبقى بعد حذف التطبيق): ${SqliteBackupHelper.LIVE_DB_DIR_NAME}/${SqliteBackupHelper.LIVE_DB_FILE_NAME}",
+                            "Base enregistrée en direct (survit à la désinstallation) : ${SqliteBackupHelper.LIVE_DB_DIR_NAME}/${SqliteBackupHelper.LIVE_DB_FILE_NAME}",
+                            "Base guardada automáticamente (sobrevive a desinstalar): ${SqliteBackupHelper.LIVE_DB_DIR_NAME}/${SqliteBackupHelper.LIVE_DB_FILE_NAME}",
+                            "Automatisch gespeicherte Datenbank (bleibt nach Deinstallation): ${SqliteBackupHelper.LIVE_DB_DIR_NAME}/${SqliteBackupHelper.LIVE_DB_FILE_NAME}"
+                        ),
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                        lineHeight = 14.sp
+                    )
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -1849,6 +1915,27 @@ fun SettingsScreen(
 
                     if (webDavEnabled) {
                         Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = str("WebDAV Credentials", "بيانات اتصال WebDAV", "Identifiants WebDAV", "Credenciales WebDAV", "WebDAV-Zugangsdaten"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            IconButton(
+                                onClick = { showWebDavHelpDialog = true }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                                    contentDescription = str("Free WebDAV provider examples", "أمثلة مواقع WebDAV مجانية", "Exemples WebDAV gratuits", "Ejemplos WebDAV gratis", "Kostenlose WebDAV-Anbieter"),
+                                    tint = Color(0xFF2563EB),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = webDavUrl,
                             onValueChange = {
@@ -2131,11 +2218,119 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(str("Sponsor", "ادعمنا", "Soutenir", "Patrocinar", "Unterstützen"), color = Color(0xFFDB61A2))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = str("Opens external website", "يفتح موقعاً خارجياً", "Ouvre un site externe", "Abre sitio externo", "Öffnet externe Website"),
+                        tint = Color(0xFFDB61A2),
+                        modifier = Modifier.size(14.dp)
+                    )
                 }
             },
             confirmButton = {
                 Button(onClick = { showAboutDialog = false }, shape = buttonCornerShape) {
                     Text("OK")
+                }
+            }
+        )
+    }
+
+    // 12b. Free WebDAV Providers Help Overlay
+    if (showWebDavHelpDialog) {
+        val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+        val providers = remember {
+            listOf(
+                Triple(
+                    "Koofr (10 GB free)",
+                    "https://app.koofr.net/dav/Koofr",
+                    "Use your email + generate an App Password in Preferences → Password."
+                ),
+                Triple(
+                    "InfiniCLOUD (~20 GB free)",
+                    "https://<your-id>.teracloud.jp/dav/",
+                    "Find your unique URL & User ID on My Page → Apps Connection, then enable & create an App Password."
+                ),
+                Triple(
+                    "Disroot (~2–5 GB free, Nextcloud)",
+                    "https://cloud.disroot.org/remote.php/webdav/",
+                    "Use your Disroot username & password (or an App Password if 2FA is enabled)."
+                ),
+                Triple(
+                    "adminForge (3 GB free, Nextcloud)",
+                    "https://my.adminforge.de/remote.php/dav/files/USERNAME/",
+                    "Replace USERNAME with yours; create an App Password under Settings → Security."
+                ),
+                Triple(
+                    "Nextcloud (Self-hosted / Free hosts)",
+                    "https://your-server/remote.php/dav/files/USERNAME/",
+                    "Works with any Nextcloud host (App Password recommended)."
+                )
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { showWebDavHelpDialog = false },
+            icon = { Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = Color(0xFF2563EB)) },
+            title = {
+                Text(
+                    str("Free WebDAV Providers", "مواقع WebDAV مجانية", "Fournisseurs WebDAV gratuits", "Proveedores WebDAV gratuitos", "Kostenlose WebDAV-Anbieter"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        str(
+                            "Tap copy on any URL to paste into Server URL above:",
+                            "اضغط نسخ على أي رابط لاستخدامه في خانة رابط الخادم:",
+                            "Touchez copier pour utiliser une URL :",
+                            "Toca copiar para usar cualquier URL:",
+                            "Tippe zum Kopieren der URL:"
+                        ),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    providers.forEach { (name, url, note) ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(name, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = {
+                                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
+                                            Toast.makeText(context, "Copied URL", Toast.LENGTH_SHORT).show()
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ContentCopy,
+                                            contentDescription = "Copy $name URL",
+                                            tint = Color(0xFF2563EB),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(url, fontSize = 11.sp, color = Color(0xFF2563EB), lineHeight = 14.sp)
+                                Text(note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 14.sp)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showWebDavHelpDialog = false }, shape = buttonCornerShape) {
+                    Text(str("Close", "إغلاق", "Fermer", "Cerrar", "Schließen"))
                 }
             }
         )
