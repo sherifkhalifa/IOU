@@ -1,8 +1,14 @@
-# IOU
+<p align="center">
+  <img src="docs/icon.svg" alt="IOU App Icon" width="112" height="112" />
+</p>
 
-Offline-first Android debt ledger for people who lend, borrow, or track shared expenses regularly — multi-currency, recurring-ready, and backed up to your own local storage or WebDAV instead of locking your records in someone else's cloud.
+<h1 align="center">IOU</h1>
 
-<p>
+<p align="center">
+  Offline-first Android debt ledger for people who lend, borrow, or track shared expenses regularly — multi-currency, recurring-ready, and backed up to your own local storage or WebDAV instead of locking your records in someone else's cloud.
+</p>
+
+<p align="center">
   <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/sherifkhalifa/IOU">
     <img src="docs/badges/obtainium.svg" alt="Get it on Obtainium" height="72" />
   </a>
@@ -16,7 +22,7 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
   </a>
 </p>
 
-<p>
+<p align="center">
   <a href="https://github.com/sherifkhalifa/IOU#permissions--privacy">
     <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%2B)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+ (API 24+)" />
   </a>
@@ -31,12 +37,12 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
   </a>
 </p>
 
-**Install (1 line):** Download [**`IOU.apk`**](https://github.com/sherifkhalifa/IOU/releases/latest/download/IOU.apk) from the [latest GitHub Release](https://github.com/sherifkhalifa/IOU/releases/latest) (or tap **Add to Obtainium** above) and install it.
+**Install (1 line):** Download [**`IOU.apk`**](https://github.com/sherifkhalifa/IOU/releases/latest/download/IOU.apk) from the [latest GitHub Release](https://github.com/sherifkhalifa/IOU/releases/latest) (or tap **Get it on Obtainium** above) and install it.
 
 **First run (3 lines):**
 1. Tap **+** to add a person (or pick from your contacts) and optionally put them in a folder.
 2. Open a person and tap **+** to record **They Owe (+)** or **I Owe (-)** with currency, note, math expression, or recurrence.
-3. Open **Settings → Backup & Restore** to turn on automatic local backups or connect your own **WebDAV** server.
+3. Open **Settings → Backup & Restore** to verify your auto-saved local database or connect your own **WebDAV** server.
 
 ---
 
@@ -45,24 +51,25 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
 1. [Why IOU?](#why-iou)
 2. [Features Guide](#features-guide)
    - [Tabs & Folders](#tabs--folders)
-   - [Auto-Delete Old Debts](#auto-delete-old-debts)
+   - [Auto-Merge Old Debts](#auto-merge-old-debts)
    - [Debts, Payments & Partial Pay](#debts-payments--partial-pay)
    - [Recurring Transactions](#recurring-transactions)
    - [Calculator, Currencies & Search](#calculator-currencies--search)
    - [PDF Export, Recycle Bin & Undo](#pdf-export-recycle-bin--undo)
    - [App Lock, Themes & Languages](#app-lock-themes--languages)
-3. [Backups & Cloud Sync](#backups--cloud-sync)
+3. [Live Database, Backups & Cloud Sync](#live-database-backups--cloud-sync)
 4. [Automatic Updates with Obtainium](#automatic-updates-with-obtainium)
 5. [Permissions & Privacy](#permissions--privacy)
 6. [FAQ](#faq)
 7. [Build from Source](#build-from-source)
+8. [Support Development](#support-development)
 
 ---
 
 ## Why IOU?
 
-- **You own your data:** Everything is stored locally on your phone with portable backups and optional **WebDAV** sync (Nextcloud, OwnCloud, Synology, or any WebDAV server).
-- **Made for everyday tracking:** Multiple currencies, recurring entries, partial payments, settlements, and PDF statements.
+- **You own your data:** Everything is stored locally on your phone, automatically mirrored to a single portable database file that survives uninstall, and optionally synced to your own **WebDAV** server (Nextcloud, Koofr, InfiniCLOUD, Disroot, adminForge, etc.).
+- **Made for everyday tracking:** Multiple currencies, auto-merged old debts, recurring entries, partial payments, settlements, and PDF statements.
 - **Fast & private:** Smooth tab swiping, built-in calculator, Recycle Bin safety net, Undo/Redo, and optional PIN/fingerprint lock.
 
 ---
@@ -74,11 +81,13 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
 - Switch between grid, list, and dialer-style layouts.
 - Create custom **Folders** (e.g., *Family*, *Work*, *Trips*) and multi-select contacts to **Move**, **Copy**, **Pin**, **Favorite**, **Archive**, or **Delete**.
 
-### Auto-Delete Old Debts
-- Open a contact → three-dot menu → **Auto-Delete**.
+### Auto-Merge Old Debts
+- Open a contact → three-dot menu → **Auto-Merge Old Debts**.
 - Choose **Days**, **Months**, or **Years** and enter a number (default: **2 months / 60 days**), then confirm once.
-- A small `Auto-del` badge appears next to that person.
-- Old entries move to the Recycle Bin automatically, while active recurring debts keep their schedule alive so future repeats continue normally.
+- A compact `Auto-merge` badge appears next to that person on both the contact card and profile header.
+- Old entries combine into **one `Old Debts` entry per currency**, preserving the **exact oldest merged date** and updating the note (`From dd/MM/yyyy to dd/MM/yyyy`) as newer debts age past the cutoff.
+- Active recurring debts keep their schedule alive so future repeats continue normally.
+- Any contact that previously had Auto-Delete enabled automatically keeps its interval as **Auto-Merge** on update.
 
 ### Debts, Payments & Partial Pay
 - **They Owe (+):** Money others owe you (green).
@@ -90,7 +99,7 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
 - Repeat entries daily, weekly, monthly, or yearly.
 - Choose a stop condition: **Indefinitely**, **Until Date**, or **Number of Times**.
 - Pause, resume, or batch-stop recurring series anytime.
-- Separate recurring dates stay distinct so unrelated debts with the same amount are never merged.
+- Separate recurring dates stay distinct so unrelated debts with the same amount are never merged accidentally.
 
 ### Calculator, Currencies & Search
 - Type math directly in the amount box (e.g., `120+45.5*2`).
@@ -110,19 +119,20 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
 
 ---
 
-## Backups & Cloud Sync
+## Live Database, Backups & Cloud Sync
 
-- **Local Backups:** Saved automatically after changes and on schedule (portable SQLite/JSON format).
-- **Backup Recycle Bin Limit:** Enabled by default in **Settings → Backup & Restore** to keep **2 recycled backups per day** (60 max over 30 days). Older extras are permanently deleted automatically.
+- **Live Auto-Saved Database (survives uninstall):** Every data change and setting change is automatically mirrored on a background thread into a single self-contained SQLite file at **`<Backup Folder>/database/iou_database.db`**. Use **Restore DB** right next to **Restore File** in **Settings → Backup & Restore** to restore everything (including settings) after reinstalling.
+- **Scheduled Local Backups & Daily Recycle Bin Cap:** Snapshot backups run automatically with a configurable daily Recycle Bin cap (enabled by default: **2 recycled backups per day**, 60 max across 30 days).
 - **WebDAV Cloud Sync:** Configure any WebDAV server in **Settings → WebDAV Cloud Sync**.
-  - Default sync interval: every **24 hours** (changeable in the WebDAV Cloud Sync dialog).
+  - Tap the **`?`** icon beside **WebDAV Credentials** for ready-to-copy free WebDAV providers (Koofr, InfiniCLOUD, Disroot, adminForge, Nextcloud) and App Password tips.
+  - Default sync interval: every **24 hours** (changeable in the WebDAV Cloud Sync dialog). Runs immediately when you open the app after the interval passes, spinning the sync icon right away (with a 15-minute cooldown after failures).
   - The top-bar sync icon shows a **red `!`** whenever either your local backup or WebDAV cloud sync (when enabled) is older than **24 hours**.
 
 ---
 
 ## Automatic Updates with Obtainium
 
-Tap [**Add to Obtainium**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/sherifkhalifa/IOU), or add it manually in [Obtainium](https://github.com/ImranR98/Obtainium):
+Tap [**Get it on Obtainium**](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/sherifkhalifa/IOU), or add it manually in [Obtainium](https://github.com/ImranR98/Obtainium):
 
 | Field | Value |
 | :--- | :--- |
@@ -141,7 +151,7 @@ Each [GitHub Release](https://github.com/sherifkhalifa/IOU/releases) includes `I
 | `INTERNET` / `ACCESS_NETWORK_STATE` | Optional WebDAV cloud sync |
 | `USE_BIOMETRIC` | Optional fingerprint/face App Lock |
 | `READ_CONTACTS` | Picking names when adding a contact |
-| Storage access | Choosing custom local backup folders |
+| Storage access | Auto-saved `database/iou_database.db` and custom local backup folders |
 
 No ads, no tracking, and no required third-party account.
 
@@ -151,7 +161,7 @@ No ads, no tracking, and no required third-party account.
 
 - **Why does Google Play Protect ask to scan the APK?** APKs installed directly from GitHub often trigger a scan prompt because they aren't downloaded from the Play Store. Always download `IOU.apk` only from the [official Releases page](https://github.com/sherifkhalifa/IOU/releases).
 - **Why won't a new update install over my old version?** Both APKs must be signed with the same release key.
-- **Why is there a red `!` on the sync icon?** Either your local backup or your WebDAV cloud sync (if turned on) hasn't completed in the last 24 hours. Tap the sync icon to sync now.
+- **Why is there a red `!` on the sync icon?** Either your local backup or your WebDAV cloud sync (if turned on) hasn't completed in the last 24 hours. Opening the app starts syncing automatically (unless in the 15-minute retry cooldown), or tap the sync icon anytime.
 
 ---
 
@@ -170,4 +180,4 @@ See [`CHANGELOG.md`](CHANGELOG.md) for version history.
 
 ## Support Development
 
-If IOU helps you stay organized, you can support ongoing development on [GitHub Sponsors](https://github.com/sponsors/sherifkhalifa).
+If IOU helps you stay organized, tap the heart icon next to Sync, visit **Settings → Support Us** (external link), or support ongoing development on [GitHub Sponsors](https://github.com/sponsors/sherifkhalifa).

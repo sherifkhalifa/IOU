@@ -32,7 +32,7 @@ multi-currency
 ```
 
 **Before sharing your repo publicly:**
-- [ ] Push a tagged release (`v2.0.x`) with `IOU.apk` attached and concise release notes.
+- [ ] Push a tagged release (`v3.0.0`) with `IOU.apk` attached and concise release notes.
 - [ ] Confirm the **Obtainium** button in `README.md` points to your real repo URL.
 - [ ] Add **one clean hero screenshot or GIF** (`docs/preview.png`) using sample data only.
 - [ ] Choose and add an open-source `LICENSE` file (e.g., MIT or GPL-3.0) if you want open-source distribution or F-Droid review.
@@ -59,8 +59,8 @@ Most IOU apps either lock multi-currency/recurring entries behind subscriptions 
 - Recurring debts/payments (daily/weekly/monthly/yearly, stop conditions, pause/resume)
 - Partial payments tied directly to a selected debt + built-in calculator input
 - Export PDF statements per person or summary reports
-- Recycle Bin (30-day safety net), Undo/Redo, and optional per-person Auto-Delete for old debts (keeps recurring series active)
-- Automatic local SQLite/JSON backups (with daily recycle cap) + optional **WebDAV** cloud sync (default every 24h with a stale-sync warning badge)
+- Recycle Bin (30-day safety net), Undo/Redo, and optional per-person Auto-Merge for old debts (one `Old Debts` entry per currency, keeps recurring schedules active)
+- Live auto-saved single database file (`database/iou_database.db`, survives uninstall) + optional **WebDAV** cloud sync (with built-in `?` guide for free WebDAV providers)
 - App Lock (PIN + Biometrics), 7 color themes (incl. AMOLED), and 5 languages (English, Arabic RTL, French, Spanish, German)
 
 **Permissions (transparency):**

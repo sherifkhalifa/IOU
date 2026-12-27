@@ -1,13 +1,25 @@
 # Changelog
 
 All notable changes to **IOU** (`com.ioudebt011`) are documented in this file.
-GitHub Releases follow the automated workflow format `v2.0.<run_number>` (and manual `v*` tags).
+GitHub Releases use semantic versioning (`v3.0.0`, no run number appended).
 
-## [2.0] — 2026-12-27
+## [3.0.0] — 2026-12-27
+
+### Added
+- **Auto-Merge Old Debts (replaces Auto-Delete):** Keeps existing per-contact intervals automatically without disabling them. Combines debts older than the limit into one `Old Debts` entry per currency, preserves the exact oldest merged timestamp, updates the note (`From dd/MM/yyyy to dd/MM/yyyy`) as newer debts age in, keeps active recurring schedules alive, and shows the `Auto-merge` badge.
+- **Live Auto-Saved Single Database (`database/iou_database.db`):** Automatically mirrors all data and app settings on a debounced background thread into `<Backup Folder>/database/iou_database.db` (survives uninstall) with a **Restore DB** button right next to **Restore File** in **Settings → Backup & Restore**.
+- **WebDAV Free Providers `?` Help Overlay:** Added a `?` button beside **WebDAV Credentials** listing Koofr, InfiniCLOUD, Disroot, adminForge, and Nextcloud with one-tap URL copy and App Password tips.
+- **Repository App Icon:** Exported the IOU adaptive launcher icon to `docs/icon.svg` and added it to the top of `README.md`.
+- **External Link Indicator on Support:** Added an external-link arrow next to **Sponsor on GitHub** in Settings and the About dialog.
+
+### Improved
+- **Immediate Cloud Sync Indicator on App Open:** Auto-sync now spins the top-bar sync icon immediately upon opening the app when overdue (no background sync added; 15-minute failure cooldown preserved).
+- **Clean Release Versioning:** Removed the GitHub Actions run-number suffix from `VERSION_NAME`, APK filename, and release tags (`v3.0.0`).
+
+## [2.0.0] — 2026-12-27
 
 ### Added
 - **GitHub Sponsors Button:** Added a heart **Sponsor** button right next to the **Sync** button in the home top bar, a **Sponsor on GitHub** option in **Settings → Support Us**, a **Sponsor** action inside the About dialog, a large **Sponsor** badge in `README.md`, and `.github/FUNDING.yml` for the native GitHub repo Sponsor button.
-- **Version 2.0 Release Line:** Updated app version (`versionName = "2.0"`, `versionCode = 2`), GitHub Actions release tags (`v2.0.<run_number>`), and About screen version display.
 - **Per-Person Auto-Delete:** Automatically move a contact's old debts to the Recycle Bin after a configurable duration (**Days**, **Months**, or **Years**; default 2 months / 60 days) with smooth expandable controls, single confirmation step, and an `Auto-del` badge on contact cards and profile headers. Preserves active recurring series so future repeats continue normally.
 - **Backup Recycle Bin Daily Cap:** Checkbox in Settings to limit recycled backups per day (enabled by default: **2 per day**, up to 60 max across 30 days) with automatic pruning locally and on WebDAV.
 - **WebDAV Auto Sync Frequency Selector:** Choose sync frequency directly inside the WebDAV Cloud Sync dialog (default: every **24 hours**).

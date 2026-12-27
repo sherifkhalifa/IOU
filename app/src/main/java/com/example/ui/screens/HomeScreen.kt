@@ -57,6 +57,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
@@ -412,6 +413,7 @@ fun HomeScreen(
     var showDebtMultiSelectMoreMenu by remember { mutableStateOf(false) }
     var showDeleteBatchConfirmDialog by remember { mutableStateOf(false) }
     var showStopRecurringBatchConfirmDialog by remember { mutableStateOf(false) }
+    var showSponsorConfirmDialog by remember { mutableStateOf(false) }
 
     // Helper for toolbar button with optional long-press handler
     @Composable
@@ -419,6 +421,7 @@ fun HomeScreen(
         icon: ImageVector,
         description: String,
         iconModifier: Modifier = Modifier,
+        iconTint: Color = Color.White,
         buttonTestTag: String? = null,
         badgeContent: (@Composable () -> Unit)? = null,
         onLongClick: (() -> Unit)? = null,
@@ -445,7 +448,7 @@ fun HomeScreen(
                 Icon(
                     imageVector = icon,
                     contentDescription = description,
-                    tint = Color.White,
+                    tint = iconTint,
                     modifier = iconModifier
                 )
             }
@@ -831,24 +834,39 @@ fun HomeScreen(
                             }
 
                             ToolbarIconButton(
-                                icon = Icons.Default.Favorite,
-                                description = IouStrings.sponsorLabel(),
-                                buttonTestTag = "sponsor_toolbar_button"
-                            ) {
-                                try {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(IouStrings.SPONSOR_URL))
-                                    )
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, IouStrings.SPONSOR_URL, Toast.LENGTH_LONG).show()
-                                }
-                            }
-
-                            ToolbarIconButton(
                                 icon = Icons.Default.Search,
                                 description = str("Search", "بحث", "Recherche", "Buscar", "Suchen")
                             ) {
                                 onNavigateToAdvancedSearch()
+                            }
+
+                            ToolbarIconButton(
+                                icon = Icons.Default.Favorite,
+                                description = IouStrings.sponsorLabel(),
+                                iconTint = Color(0xFFDC2626),
+                                iconModifier = Modifier
+                                    .size(26.dp)
+                                    .background(Color.White.copy(alpha = 0.92f), CircleShape)
+                                    .padding(4.dp),
+                                buttonTestTag = "sponsor_toolbar_button",
+                                badgeContent = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .background(Color.White, CircleShape)
+                                            .border(1.dp, primaryColor, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            tint = Color(0xFFDC2626),
+                                            modifier = Modifier.size(8.dp)
+                                        )
+                                    }
+                                }
+                            ) {
+                                showSponsorConfirmDialog = true
                             }
 
                             ToolbarIconButton(
@@ -3029,6 +3047,88 @@ fun HomeScreen(
             dismissButton = {
                 TextButton(onClick = { showStopRecurringBatchConfirmDialog = false }) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showSponsorConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showSponsorConfirmDialog = false },
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = null,
+                        tint = Color(0xFFDC2626),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = str(
+                            "Open GitHub Sponsors?",
+                            "فتح صفحة الدعم على GitHub؟",
+                            "Ouvrir GitHub Sponsors ?",
+                            "¿Abrir GitHub Sponsors?",
+                            "GitHub Sponsors öffnen?"
+                        ),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        str(
+                            "This will leave the app and open the sponsor page in your browser:",
+                            "سيتم الخروج من التطبيق وفتح صفحة الدعم في المتصفح:",
+                            "Cela quittera l'application et ouvrira la page de parrainage dans votre navigateur :",
+                            "Esto saldrá de la app y abrirá la página de patrocinio en tu navegador:",
+                            "Dadurch wird die App verlassen und die Sponsorenseite im Browser geöffnet:"
+                        )
+                    )
+                    Text(
+                        text = IouStrings.SPONSOR_URL,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSponsorConfirmDialog = false
+                        try {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(IouStrings.SPONSOR_URL))
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(context, IouStrings.SPONSOR_URL, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("sponsor_confirm_open_button")
+                ) {
+                    Text(str("Open", "فتح", "Ouvrir", "Abrir", "Öffnen"))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSponsorConfirmDialog = false },
+                    modifier = Modifier.testTag("sponsor_confirm_cancel_button")
+                ) {
+                    Text(IouStrings.cancel())
                 }
             }
         )

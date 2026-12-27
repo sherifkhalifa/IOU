@@ -83,7 +83,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
           VERSION_CODE: ${{ github.run_number }}
-          VERSION_NAME: 2.0.${{ github.run_number }}
+          VERSION_NAME: 3.0.0
         run: |
           chmod +x ./gradlew 2>/dev/null || true
           ./gradlew :app:assembleRelease --no-daemon --stacktrace || ./gradlew :app:assembleRelease --no-daemon --refresh-dependencies --stacktrace
@@ -108,9 +108,9 @@ jobs:
 
           # Create standardized APK names for Obtainium
           cp "$APK_FILE" ./IOU.apk
-          cp "$APK_FILE" "./IOU-v2.0.${{ github.run_number }}.apk"
+          cp "$APK_FILE" "./IOU-v3.0.0.apk"
 
-          TAG_NAME="v2.0.${{ github.run_number }}"
+          TAG_NAME="v3.0.0"
           echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
           echo "apk_size=$APK_SIZE" >> $GITHUB_OUTPUT
 
@@ -125,7 +125,7 @@ jobs:
             - **Commit**: `${{ github.sha }}`
             - **Package**: `com.ioudebt011`
             - **Version Code**: `${{ github.run_number }}`
-            - **Version Name**: `2.0.${{ github.run_number }}`
+            - **Version Name**: `3.0.0`
             - **APK Size**: `${{ steps.package_apk.outputs.apk_size }}`
             - **Signing Key**: Release signing key from repository secrets
             
@@ -133,6 +133,6 @@ jobs:
             Obtainium will automatically detect this release, download **`IOU.apk`**, and seamlessly install the update over previous versions without signature mismatch.
           files: |
             ./IOU.apk
-            ./IOU-v2.0.${{ github.run_number }}.apk
+            ./IOU-v3.0.0.apk
           draft: false
           prerelease: false
