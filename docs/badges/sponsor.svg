@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="248" height="72" viewBox="0 0 248 72" role="img" aria-label="Sponsor on GitHub">
+  <rect x="1" y="1" width="246" height="70" rx="14" fill="#21121B" stroke="#DB61A2" stroke-width="2"/>
+  <g transform="translate(18,14)">
+    <rect x="0" y="0" width="44" height="44" rx="11" fill="#DB61A2"/>
+    <path fill="#FFFFFF" d="M22 33.4l-1.45-1.32C15.4 27.36 12 24.28 12 20.5 12 17.42 14.42 15 17.5 15c1.74 0 3.41.81 4.5 2.09C23.09 15.81 24.76 15 26.5 15 29.58 15 32 17.42 32 20.5c0 3.78-3.4 6.86-8.55 11.58L22 33.4z"/>
+  </g>
+  <text x="76" y="27" fill="#F9A8D4" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600" letter-spacing="1.1">SUPPORT ON</text>
+  <text x="76" y="51" fill="#FFFFFF" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif" font-size="25" font-weight="700" letter-spacing="0.2">Sponsor</text>
+</svg>

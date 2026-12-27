@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -70,6 +72,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
@@ -152,6 +155,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -415,12 +419,15 @@ fun HomeScreen(
         icon: ImageVector,
         description: String,
         iconModifier: Modifier = Modifier,
+        buttonTestTag: String? = null,
         badgeContent: (@Composable () -> Unit)? = null,
         onLongClick: (() -> Unit)? = null,
         onClick: () -> Unit
     ) {
         Box(
-            modifier = Modifier.size(40.dp),
+            modifier = Modifier
+                .size(40.dp)
+                .let { if (buttonTestTag != null) it.testTag(buttonTestTag) else it },
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -821,6 +828,20 @@ fun HomeScreen(
                                 }
                             ) {
                                 viewModel.syncNow()
+                            }
+
+                            ToolbarIconButton(
+                                icon = Icons.Default.Favorite,
+                                description = IouStrings.sponsorLabel(),
+                                buttonTestTag = "sponsor_toolbar_button"
+                            ) {
+                                try {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(IouStrings.SPONSOR_URL))
+                                    )
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, IouStrings.SPONSOR_URL, Toast.LENGTH_LONG).show()
+                                }
                             }
 
                             ToolbarIconButton(

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -241,6 +242,15 @@ private fun shareApp(context: Context) {
         val chooser = Intent.createChooser(sendIntent, "Share IOU Ledger")
         context.startActivity(chooser)
     } catch (_: Exception) {}
+}
+
+private fun openSponsorPage(context: Context) {
+    try {
+        val sponsorIntent = Intent(Intent.ACTION_VIEW, Uri.parse(IouStrings.SPONSOR_URL))
+        context.startActivity(sponsorIntent)
+    } catch (_: Exception) {
+        Toast.makeText(context, IouStrings.SPONSOR_URL, Toast.LENGTH_LONG).show()
+    }
 }
 
 @Composable
@@ -694,6 +704,14 @@ fun SettingsScreen(
             SettingsCategoryHeader(title = str("Support Us", "الدعم والمعلومات", "Soutien & Infos", "Soporte e Información", "Unterstützung & Info"))
 
             SettingsItemRow(
+                icon = Icons.Default.Favorite,
+                iconTint = Color(0xFFDB61A2),
+                title = IouStrings.sponsorLabel(),
+                subtitle = IouStrings.sponsorSubtitle(),
+                onClick = { openSponsorPage(context) }
+            )
+
+            SettingsItemRow(
                 icon = Icons.Default.Share,
                 iconTint = Color(0xFF0D9488),
                 title = str("Share App", "مشاركة التطبيق", "Partager l'application", "Compartir aplicación", "App teilen"),
@@ -705,7 +723,7 @@ fun SettingsScreen(
                 icon = Icons.Default.Info,
                 iconTint = currentThemeOption.primaryColor,
                 title = str("About IOU Ledger", "حول تطبيق دفتر الحسابات", "À propos d'IOU Ledger", "Acerca de IOU Ledger", "Über IOU Ledger"),
-                subtitle = "v1.0 • Native Android • Safe Backups",
+                subtitle = "v${com.example.BuildConfig.VERSION_NAME} • Native Android • Safe Backups",
                 onClick = { showAboutDialog = true }
             )
 
@@ -2085,7 +2103,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Info, contentDescription = null, tint = currentThemeOption.primaryColor)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("IOU Ledger v1.0", fontWeight = FontWeight.Bold)
+                    Text("IOU Ledger v${com.example.BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Bold)
                 }
             },
             text = {
@@ -2101,6 +2119,18 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 18.sp
                     )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { openSponsorPage(context) }) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = null,
+                        tint = Color(0xFFDB61A2),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(str("Sponsor", "ادعمنا", "Soutenir", "Patrocinar", "Unterstützen"), color = Color(0xFFDB61A2))
                 }
             },
             confirmButton = {

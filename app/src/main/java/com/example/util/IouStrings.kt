@@ -162,4 +162,9 @@ object IouStrings {
     @Composable fun recycleBinTitle() = str("Recycle Bin", "سلة المهملات", "Corbeille", "Papelera de reciclaje", "Papierkorb")
     @Composable fun archivedTitle() = str("Archived Records", "السجلات المؤرشفة", "Archives", "Registros archivados", "Archiv")
     @Composable fun defaultCurrency() = str("Default Currency", "العملة الافتراضية", "Devise par défaut", "Moneda predeterminada", "Standardwährung")
+
+    // --- Sponsor ---
+    const val SPONSOR_URL = "https://github.com/sponsors/sherifkhalifa"
+    @Composable fun sponsorLabel() = str("Sponsor on GitHub", "ادعم التطبيق على GitHub", "Soutenir sur GitHub", "Patrocinar en GitHub", "Auf GitHub unterstützen")
+    @Composable fun sponsorSubtitle() = str("Support IOU development via GitHub Sponsors", "ادعم تطوير التطبيق عبر GitHub Sponsors", "Soutenir le développement d'IOU via GitHub Sponsors", "Apoya el desarrollo de IOU en GitHub Sponsors", "Unterstütze die Entwicklung über GitHub Sponsors")
 }

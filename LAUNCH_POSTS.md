@@ -32,7 +32,7 @@ multi-currency
 ```
 
 **Before sharing your repo publicly:**
-- [ ] Push a tagged release (`v1.0.x`) with `IOU.apk` attached and concise release notes.
+- [ ] Push a tagged release (`v2.0.x`) with `IOU.apk` attached and concise release notes.
 - [ ] Confirm the **Obtainium** button in `README.md` points to your real repo URL.
 - [ ] Add **one clean hero screenshot or GIF** (`docs/preview.png`) using sample data only.
 - [ ] Choose and add an open-source `LICENSE` file (e.g., MIT or GPL-3.0) if you want open-source distribution or F-Droid review.

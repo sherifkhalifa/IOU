@@ -10,6 +10,10 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
   <a href="https://github.com/sherifkhalifa/IOU/releases/latest">
     <img src="docs/badges/github.svg" alt="Get it on GitHub" height="72" />
   </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/sponsors/sherifkhalifa">
+    <img src="docs/badges/sponsor.svg" alt="Sponsor on GitHub" height="72" />
+  </a>
 </p>
 
 <p>
@@ -21,6 +25,9 @@ Offline-first Android debt ledger for people who lend, borrow, or track shared e
   </a>
   <a href="https://github.com/sherifkhalifa/IOU/releases/latest">
     <img src="https://img.shields.io/github/v/release/sherifkhalifa/IOU?style=flat-square&logo=github" alt="Latest Release" />
+  </a>
+  <a href="https://github.com/sponsors/sherifkhalifa">
+    <img src="https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-DB61A2?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" />
   </a>
 </p>
 
@@ -158,3 +165,9 @@ Requires **JDK 21** and the **Android SDK (API 36)**.
 ```
 
 See [`CHANGELOG.md`](CHANGELOG.md) for version history.
+
+---
+
+## Support Development
+
+If IOU helps you stay organized, you can support ongoing development on [GitHub Sponsors](https://github.com/sponsors/sherifkhalifa).
