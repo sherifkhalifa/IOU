@@ -107,6 +107,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -2238,32 +2239,50 @@ fun SettingsScreen(
     // 12b. Free WebDAV Providers Help Overlay
     if (showWebDavHelpDialog) {
         val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+        val openBrowser: (String) -> Unit = { targetUrl ->
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+            } catch (_: Exception) {
+                Toast.makeText(context, targetUrl, Toast.LENGTH_LONG).show()
+            }
+        }
+        val signUpLabel = str("Register / Sign Up", "إنشاء حساب جديد", "S'inscrire", "Registrarse", "Registrieren")
         val providers = remember {
             listOf(
-                Triple(
-                    "Koofr (10 GB free)",
-                    "https://app.koofr.net/dav/Koofr",
-                    "Use your email + generate an App Password in Preferences → Password."
+                WebDavProviderInfo(
+                    tag = "koofr",
+                    name = "Koofr (10 GB free)",
+                    webDavUrl = "https://app.koofr.net/dav/Koofr",
+                    signupUrl = "https://app.koofr.net/",
+                    note = "Use your email + generate an App Password in Preferences → Password."
                 ),
-                Triple(
-                    "InfiniCLOUD (~20 GB free)",
-                    "https://<your-id>.teracloud.jp/dav/",
-                    "Find your unique URL & User ID on My Page → Apps Connection, then enable & create an App Password."
+                WebDavProviderInfo(
+                    tag = "infinicloud",
+                    name = "InfiniCLOUD (~20 GB free)",
+                    webDavUrl = "https://<your-id>.teracloud.jp/dav/",
+                    signupUrl = "https://infini-cloud.net/en/support_service_signup.html",
+                    note = "Find your unique URL & User ID on My Page → Apps Connection, then enable & create an App Password. New signups use a waitlist."
                 ),
-                Triple(
-                    "Disroot (~2–5 GB free, Nextcloud)",
-                    "https://cloud.disroot.org/remote.php/webdav/",
-                    "Use your Disroot username & password (or an App Password if 2FA is enabled)."
+                WebDavProviderInfo(
+                    tag = "disroot",
+                    name = "Disroot (~2–5 GB free, Nextcloud)",
+                    webDavUrl = "https://cloud.disroot.org/remote.php/webdav/",
+                    signupUrl = "https://user.disroot.org/",
+                    note = "Use your Disroot username & password (or an App Password if 2FA is enabled). Registrations may occasionally pause."
                 ),
-                Triple(
-                    "adminForge (3 GB free, Nextcloud)",
-                    "https://my.adminforge.de/remote.php/dav/files/USERNAME/",
-                    "Replace USERNAME with yours; create an App Password under Settings → Security."
+                WebDavProviderInfo(
+                    tag = "adminforge",
+                    name = "adminForge (3 GB free, Nextcloud)",
+                    webDavUrl = "https://my.adminforge.de/remote.php/dav/files/USERNAME/",
+                    signupUrl = "https://account.adminforge.de/",
+                    note = "Replace USERNAME with yours; create an App Password under Settings → Security."
                 ),
-                Triple(
-                    "Nextcloud (Self-hosted / Free hosts)",
-                    "https://your-server/remote.php/dav/files/USERNAME/",
-                    "Works with any Nextcloud host (App Password recommended)."
+                WebDavProviderInfo(
+                    tag = "nextcloud",
+                    name = "Nextcloud (Self-hosted / Free hosts)",
+                    webDavUrl = "https://your-server/remote.php/dav/files/USERNAME/",
+                    signupUrl = "https://nextcloud.com/signup",
+                    note = "Works with any Nextcloud host (App Password recommended)."
                 )
             )
         }
@@ -2285,44 +2304,63 @@ fun SettingsScreen(
                 ) {
                     Text(
                         str(
-                            "Tap copy on any URL to paste into Server URL above:",
-                            "اضغط نسخ على أي رابط لاستخدامه في خانة رابط الخادم:",
-                            "Touchez copier pour utiliser une URL :",
-                            "Toca copiar para usar cualquier URL:",
-                            "Tippe zum Kopieren der URL:"
+                            "Tap Copy for the Server URL, or Register to open the signup page in your browser:",
+                            "اضغط نسخ لرابط الخادم، أو إنشاء حساب لفتح صفحة التسجيل في المتصفح:",
+                            "Touchez Copier pour l'URL ou S'inscrire pour ouvrir la page d'inscription :",
+                            "Toca Copiar para la URL o Registrarse para abrir el registro en tu navegador:",
+                            "Tippe auf Kopieren für die URL oder Registrieren für die Anmeldeseite:"
                         ),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    providers.forEach { (name, url, note) ->
+                    providers.forEach { provider ->
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(name, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                                    Text(provider.name, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
                                     IconButton(
                                         onClick = {
-                                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(url))
+                                            clipboardManager.setText(androidx.compose.ui.text.AnnotatedString(provider.webDavUrl))
                                             Toast.makeText(context, "Copied URL", Toast.LENGTH_SHORT).show()
                                         }
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "Copy $name URL",
+                                            contentDescription = "Copy ${provider.name} URL",
                                             tint = Color(0xFF2563EB),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
                                 }
-                                Text(url, fontSize = 11.sp, color = Color(0xFF2563EB), lineHeight = 14.sp)
-                                Text(note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 14.sp)
+                                Text(provider.webDavUrl, fontSize = 11.sp, color = Color(0xFF2563EB), lineHeight = 14.sp)
+                                Text(provider.note, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 14.sp)
+                                TextButton(
+                                    onClick = { openBrowser(provider.signupUrl) },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    modifier = Modifier.testTag("webdav_register_${provider.tag}_button")
+                                ) {
+                                    Text(
+                                        text = signUpLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF2563EB)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open ${provider.name} registration page",
+                                        tint = Color(0xFF2563EB),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -3404,3 +3442,11 @@ fun SettingsScreen(
         )
     }
 }
+
+private data class WebDavProviderInfo(
+    val tag: String,
+    val name: String,
+    val webDavUrl: String,
+    val signupUrl: String,
+    val note: String
+)
